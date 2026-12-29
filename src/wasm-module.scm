@@ -139,7 +139,7 @@
            (linked-offset (+ uses-offset (* 8 (length symbol-uses))))
            (words (append (reverse pointers) (reverse codes)
                           (append-map (lambda (u) (list (car u) (+ linked-offset (* 4 (table-ref numbers (cdr u) #f))))) (reverse symbol-uses))
-                          (map (lambda (s) 0) symbols))))
+                          (map (lambda (index) (* 8 index)) symbols))))       ; where the symbols are; then their addresses
       (let loop ((l words))
         (when (pair? l)
           (put-word! data (if (pair? (cdr l)) (cadr l) 0) (car l))
@@ -147,7 +147,7 @@
       (write-module! port data
                      (list (length entries) (vector-length rows) code-table-offset (+ (* 8 (cadr main)) 2) info-offset
                            pointers-offset (length pointers) codes-offset (length codes) uses-offset (length symbol-uses) linked-offset
-                           (map (lambda (index) (* 8 index)) symbols))))))
+                           (length symbols))))))
 
 ;; The function `_load', and all the rest of the module. layout: the list above.
 (define (write-module! port data layout)
@@ -163,7 +163,7 @@
   (define uses-offset (list-ref layout 9))
   (define use-count (list-ref layout 10))
   (define linked-offset (list-ref layout 11))
-  (define symbol-offsets (list-ref layout 12))
+  (define symbol-count (list-ref layout 12))
   (define load (new-function "_load" ">L"))
   (define (data-at offset) `(i32.add (global.get data-base) (i ,offset)))
   (define (over offset count size statements)      ; i goes through a list of the data
@@ -182,12 +182,12 @@
     `((global.set blame (i64.add (i64.shl (i64.extend_i32_u (i32.shr_u (i32.sub ,(data-at info-offset) (global.get descriptions)) (i 3))) (l 8)) (l #xB5)))
       ,@(add-to pointers-offset pointer-count '(global.get data-base))
       ,@(add-to codes-offset code-count '(i32.shl (global.get table-base) (i 3)))
-      ;; The symbols; then what points to them.
-      ,@(append-map (lambda (s)         ; (offset . k)
-                      `((set p (call $link-symbol ,(data-at (car s))))
-                        (global.set ,(+ (length wasm-globals) (cdr s)) p)
-                        (i32.store 0 ,(data-at (+ linked-offset (* 4 (cdr s)))) p)))
-                    (map cons symbol-offsets (iota (length symbol-offsets))))
+      ;; The symbols; then what points to them. A global can only be set by its number, so that is one instruction for each.
+      ,@(over linked-offset symbol-count 4
+              `((set p (call $link-symbol (i32.add (global.get data-base) (i32.load 0 i))))
+                (i32.store 0 i p)))
+      ,@(map (lambda (k) `(global.set ,(+ (length wasm-globals) k) (i32.load ,(+ linked-offset (* 4 k)) (global.get data-base))))
+             (iota symbol-count))
       ,@(over uses-offset use-count 8
               `((set p (i32.add (global.get data-base) (i32.load 0 i)))
                 (i32.store 0 p (i32.add (i32.load 0 (i32.add (global.get data-base) (i32.load 4 i))) (i 2)))))
@@ -203,7 +203,7 @@
               (map (lambda (g) (list "module" (symbol->string (car g)) 3 (list (cadr g) #f))) (list-head given 4))
               (map (lambda (f) (list "base" (function-name f) 0 (function-signature f))) imported))
       defined #f #f
-      (cons (list 'blame 'L 0 #t) (map (lambda (k) (list #f 'i 0 #t)) (iota (length symbol-offsets))))
+      (cons (list 'blame 'L 0 #t) (map (lambda (k) (list #f 'i 0 #t)) (iota symbol-count)))
       (list (list "_load" 0 (function-index load)))
       (list 'global (global-index 'table-base)) (reverse wasm-slots)
       (list 'global (global-index 'data-base)) data
