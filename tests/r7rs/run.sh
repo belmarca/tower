@@ -24,7 +24,7 @@
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-verbose= with= executables= whole=
+verbose= with= executables= whole= limit=180
 while :; do
     case $1 in
         -v) verbose=1; shift ;;
@@ -41,9 +41,9 @@ trap 'exit 1' HUP INT TERM                  # with the line above: clean up then
 if [ "$whole" ]; then                       # the command compiles a program, and runs it
     cat >"$tmp/whole-run" <<END
 program=\$1; shift; out=\$(mktemp "$tmp/whole.XXXXXX")
-OPT=\${OPT:--O0} "$root/bin/tower" --whole "\$program" -o "\$out" && "\$out" "\$@"
+OPT=\${OPT:--O0} "$root/bin/tower" --whole "\$program" -o "\$out" && timeout 180 "\$out" "\$@"
 END
-    with="sh $tmp/whole-run"
+    with="sh $tmp/whole-run" limit=1200        # that is for gcc, too
 fi
 
 # Run one test program, leave its output in $tmp/section.out. The tests of
@@ -54,7 +54,7 @@ case $executables\$section in 6.11-messages) ;; [0-9]*|srfi-*) [ -n "\$with" ] |
 exec >"$tmp/\$section.out" 2>&1
 case \$section in endings|ways|reading|writing|steps|tail) sh "\$1" $executables || echo "status \$?"; exit ;; esac
 if [ -n "\$with" ]; then
-    cd "$here"; TOWER_TEST=yes timeout 180 \$with "\$1" "$tmp" </dev/null || echo "status \$?"
+    cd "$here"; TOWER_TEST=yes timeout $limit \$with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
     OPT=\${OPT:--O1} timeout 1200 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
     cd "$here" &&                       # where eval finds libraries
