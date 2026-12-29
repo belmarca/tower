@@ -108,19 +108,26 @@
             ((number? x) (if (and (exact? x) (integer? x)) (text #\n (number->string x)) (text #\d (r7:number->string (inexact x)))))
             ((symbol? x) (text #\y (symbol->string x)))
             ((keyword? x) (text #\k (keyword->string x)))
-            ((char? x) (letter #\i) (number (char->integer x)))       ; its code, as in Gambit
+            ((char? x) (letter #\h) (number (char->integer x)))       ; scm2host makes its code of it, as in Gambit
             ((f64vector? x) (numbers 29 (f64-bytes x)))
             ((and (number-vector? x) (< (number-vector-kind x) 27)) (numbers (number-vector-kind x) (number-vector-bytes x)))
             ((eq? x (|##void|)) (letter #\v))
             ((eq? x absent) (letter #\a))
             ((vector? x) (letter #\#) (number (vector-length x)) (vector-for-each put x))
             ((and (pair? x) (list? x)) (letter #\() (number (length x)) (for-each put x))
-            ((and (procedure? x) (js-function-under x)) => put)
-            ((procedure? x) (put (js-function-of x)))
+            ((and (pair? x) (chain-length x))
+             => (lambda (n) (letter #\.) (number n) (let loop ((l x)) (if (pair? l) (begin (put (car l)) (loop (cdr l))) (put l)))))
+            ((procedure? x) (letter #\F) (number (js-give (or (js-function-under x) (js-function-of x)))))
             ((scheme-box? x) (by-number #\S (scheme-value x)))
             (else (by-number #\S x))))
     (put values)
     (vector (r7:get-output-bytevector out) (list->vector (reverse buffers)) held)))
+
+(define (chain-length x)                              ; the pairs of an improper list; #f if it goes round
+  (let loop ((l x) (slow x) (n 0))
+    (cond ((not (pair? l)) n)
+          ((and (> n 0) (even? n) (eq? l (cdr slow))) #f)
+          (else (loop (cdr l) (if (and (> n 0) (even? n)) (cdr slow) slow) (+ n 1))))))
 
 (define (js-value b)                                 ; what the bytes b say
   (let ((at 0))
@@ -136,6 +143,7 @@
         ((#\s) (text)) ((#\y) (string->symbol (text))) ((#\k) (string->keyword (text))) ((#\c) (string-ref (text) 0))
         ((#\b) (part)) ((#\t) #t) ((#\f) #f) ((#\v) (|##void|)) ((#\a) absent) ((#\0) '())
         ((#\() (many)) ((#\#) (list->vector (many)))
+        ((#\.) (let* ((items (many)) (tail (value))) (append items tail)))
         ((#\T) (let ((kind (number))) (bytes->number-vector kind (part))))
         ((#\o) (js-take (number)))
         ((#\p) (js-procedure (js-take (number))))

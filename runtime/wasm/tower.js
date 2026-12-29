@@ -303,10 +303,23 @@
     // Arguments and results have a letter each, and then: a number of 4 bytes; or so many bytes of text; or so many values.
     class Flonum { constructor(val) { this.val = val; } }
     // `a' of a foreign object and `codes' of a string are what texts call them in Gambit's machine
-    class Text { constructor(kind, text) { this.kind = kind; this.text = text; } get codes() { return Array.from(this.text, c => c.codePointAt(0)); } }       // s: string, y: symbol, k: keyword, c: character
+    // What is given to a text without scm2host is shaped as Gambit's heap looks to JavaScript, as far as texts look: a pair { a, b } with null for '(),
+    // strings, symbols and keywords (their name is `a', the same object for the same name), a character, a vector as an array, a procedure as a function,
+    // a foreign object with `a', and any other value of ours as an object of its own. scm2host makes of these what a host has.
+    class Text { constructor(kind, text) { this.kind = kind; this.text = text; } toString() { return this.text; } get a() { return this.text; }
+        get codes() { return Array.from(this.text, c => c.codePointAt(0)); } }         // s: string, y: symbol, k: keyword
+    class ScmString extends Text {}
+    class ScmSymbol extends Text {}
+    class ScmKeyword extends Text {}
+    const symbols = new Map(), keywords = new Map();
+    const interned1 = (table, type, kind, s) => { let x = table.get(s); if (!x) table.set(s, x = new type(kind, s)); return x; };
+    const textOf = (kind, s) => kind === "s" ? new ScmString(kind, s) : kind === "y" ? interned1(symbols, ScmSymbol, kind, s)
+        : kind === "k" ? interned1(keywords, ScmKeyword, kind, s) : new Text(kind, s);
+    class Pair { constructor(a, b) { this.a = a; this.b = b; } }
+    class ScmChar { constructor(code) { this.code = code; } }
+    class Scm { constructor(val) { this.val = val; } }                                    // a value of the program that has no shape here
     class Foreign { constructor(val) { this.val = val; this.id = 0; } get a() { return this.val; } }
     class Bytes { constructor(elems) { this.elems = elems; } }                            // where they are in our memory, until the call is over
-    class List { constructor(items) { this.items = items; } }
     class SchemeRef { constructor(n) { this.n = n; } }                                    // a value of Scheme that JavaScript only passes on
     class Failure { constructor(text) { this.text = text; } }
     // An object that a text returns as it is, without host2scm, is that object to @1@ again. The program has it as this, one per object: a
@@ -318,7 +331,7 @@
     // Uint8Array is its bytevector (Bytes).
     const typed = { 20: G.Int8Array, 22: G.Int16Array, 23: G.Uint16Array, 24: G.Int32Array, 25: G.Uint32Array, 26: G.Float32Array, 29: G.Float64Array };
     const kindOf = x => ArrayBuffer.isView(x) && Object.keys(typed).find(k => typed[k] && x instanceof typed[k]);
-    const NULL = new List([]), ABSENT = Object.freeze({ absent: true });
+    const ABSENT = Object.freeze({ absent: true });
     const compiled = [], objects = new Map();                 // objects: on their way, from here to the program or back
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
     let referred;                                 // values of the program that the answer being made speaks of: held until it is fetched
@@ -327,28 +340,29 @@
     const toHost = x =>
         typeof x === "number" || typeof x === "boolean" || x === undefined ? x : x === ABSENT ? null : typeof x === "bigint" ? Number(x)
         : x instanceof Flonum || x instanceof Foreign || x instanceof Raw ? x.val : x instanceof Text ? x.text : x instanceof Bytes ? x.elems
-        : x instanceof List ? x.items.map(toHost) : Array.isArray(x) ? x.map(toHost) : x;
+        : x === null ? [] : x instanceof Pair ? arrayOf(x) : x instanceof ScmChar ? x.code : x instanceof Scm ? x.val : Array.isArray(x) ? x.map(toHost) : x;
+    const arrayOf = p => { const a = []; for (; p instanceof Pair; p = p.b) a.push(toHost(p.a)); if (p !== null) a.push(toHost(p)); return a; };
     const small = x => x >= -536870912 && x <= 536870911;
     const fromHost = x => {
         switch (typeof x) {
             case "undefined": case "boolean": case "function": return x;
             case "number": return (x | 0) === x && small(x) && !Object.is(x, -0) ? x : new Flonum(x);
             case "bigint": return small(x) ? Number(x) : x;
-            case "string": return new Text("s", x);
+            case "string": return textOf("s", x);
         }
         if (x === null) return ABSENT;
         if (Array.isArray(x)) return x.map(fromHost);
         if (x instanceof Uint8Array) return new Bytes(x);
         if (kindOf(x)) return x;
-        return [Flonum, Text, Foreign, Bytes, List].some(c => x instanceof c) || x === ABSENT ? x : new Foreign(x);
+        return [Flonum, Text, Foreign, Bytes, Pair, ScmChar, Scm].some(c => x instanceof c) || x === ABSENT ? x : new Foreign(x);
     };
     const interned = kind => new Proxy({}, {
-        get: (t, name) => new Text(kind, name), getOwnPropertyDescriptor: (t, name) => ({ value: new Text(kind, name), configurable: true, enumerable: true }),
+        get: (t, name) => textOf(kind, name), getOwnPropertyDescriptor: (t, name) => ({ value: textOf(kind, name), configurable: true, enumerable: true }),
     });
     const names = {
         scm2host: toHost, host2scm: fromHost, foreign2host: x => x.val, host2foreign: x => new Foreign(x), Flonum, Foreign, os_fs: fs,
         os_encode_error: e => { const n = gambitErrors[e.code]; if (n === undefined && e.code === undefined) throw e; return -(n || 8888); },
-        symbol_table: interned("y"), keyword_table: interned("k"),
+        symbol_table: interned("y"), keyword_table: interned("k"), Pair, ScmString, ScmSymbol, ScmKeyword,
     };
     const compile = (code, statement) => {
         // A declaration (2): run among the globals, so that what it declares is there for every text
@@ -378,19 +392,22 @@
                 case "i": return size();
                 case "n": return BigInt(word());
                 case "d": { const s = word(); return new Flonum(s === "+inf.0" ? Infinity : s === "-inf.0" ? -Infinity : s === "+nan.0" ? NaN : Number(s)); }
-                case "s": case "y": case "k": case "c": return new Text(kind, word());
+                case "s": case "y": case "k": case "c": return textOf(kind, word());
+                case "h": return new ScmChar(size());
+                case ".": { const items = many(); let l = value(); for (let i = items.length - 1; i >= 0; i--) l = new Pair(items[i], l); return l; }
                 case "b": return buffers(size());
                 case "t": return true;
                 case "f": return false;
                 case "v": return undefined;
                 case "a": return ABSENT;
-                case "0": return NULL;
-                case "(": return new List(many());
+                case "0": return null;
+                case "(": { const items = many(); let l = null; for (let i = items.length - 1; i >= 0; i--) l = new Pair(items[i], l); return l; }
                 case "#": return many();
                 case "T": { const k = size(), n = size(); at += n; return new typed[k](bytes.slice(at - n, at).buffer); }
                 case "o": return unraw(objects.get(size()));
                 case "g": { const n = size(), x = objects.get(n); objects.delete(n); return unraw(x); }     // given for this request only
-                case "S": return new Foreign(texts.ref(size()));
+                case "F": { const n = size(), x = objects.get(n); objects.delete(n); return x.val; }     // a procedure: the function
+                case "S": return new Scm(texts.ref(size()));
                 default: throw new Error("a request that means nothing");
             }
         }
@@ -412,10 +429,14 @@
             else if (kindOf(x)) { out.push(84); number(+kindOf(x)); number(x.byteLength); for (const b of new Uint8Array(x.buffer, x.byteOffset, x.byteLength)) out.push(b); }
             else if (ours(x)) { referred.push(x); out.push(113); number(ours(x)); }
             else if (typeof x === "function") object("p", raw(x));
-            else if (x instanceof Foreign) { if (ours(x.val)) value(x.val); else object("o", x); }
-            else if (x === NULL) out.push(48);
+            // foreign(x) of a value that was only passed on is that value; of a procedure it stays foreign, and its `a' is the procedure
+            else if (x instanceof Foreign) { if (x.val instanceof SchemeRef) value(x.val); else object("o", x); }
+            else if (x === null) out.push(48);
+            else if (x instanceof Pair) { const l = []; let p = x; for (; p instanceof Pair; p = p.b) l.push(p.a); out.push(p === null ? 40 : 46); number(l.length); l.forEach(value); if (p !== null) value(p); }
+            else if (x instanceof ScmChar) put("c", utf8(String.fromCodePoint(x.code)));
+            else if (x instanceof Scm) value(x.val);
             else if (x === ABSENT) out.push(97);
-            else if (x instanceof List || Array.isArray(x)) { const l = x.items || x; out.push(x.items ? 40 : 35); number(l.length); l.forEach(value); }
+            else if (Array.isArray(x)) { out.push(35); number(x.length); x.forEach(value); }
             else object("o", raw(x));
         };
         value(x);
@@ -472,7 +493,7 @@
                 f.copies = null;
                 return id;
             },
-            string: (id, s) => arg(id, new Text("s", s)),
+            string: (id, s) => arg(id, textOf("s", s)),
             object: (id, x) => arg(id, x instanceof Raw ? x.val : x instanceof Foreign ? x : new Foreign(x)),
             // At the address p, n bytes, for argument i. A short bytevector may be kept, such as an address: it gets a copy, and it is put back at the end
             bytes: (id, i, p, n) => {

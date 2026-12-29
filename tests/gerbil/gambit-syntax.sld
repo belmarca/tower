@@ -125,7 +125,7 @@
           (if known (cdr known) run))))
     ;; The text as a body of define-host, as tower.js would compile it (@1@ is the first argument, @name@ something of the loader), or #f if it wants
     ;; what we do not have: then JavaScript compiles it when it runs, and says so.
-    (define-for-syntax text-names '("scm2host" "host2scm" "foreign2host" "host2foreign" "Flonum" "Foreign" "os_fs" "os_encode_error" "symbol_table" "keyword_table"))
+    (define-for-syntax text-names '("scm2host" "host2scm" "foreign2host" "host2foreign" "Flonum" "Foreign" "os_fs" "os_encode_error" "symbol_table" "keyword_table" "Pair" "ScmString" "ScmKeyword" "ScmSymbol"))
     (define-for-syntax text-body
       (r7:lambda (text statement? . called)       ; called: of a function of (js ...), whose promise is waited for
         (let ((n (string-length text)))

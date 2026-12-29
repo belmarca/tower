@@ -89,7 +89,7 @@
 ;; As Gambit's target js answers: a box whose string makes no function keeps what it makes
 (define five-box (##box "5"))
 (show (##host-function-memoized five-box) (##unbox five-box) (##host-function-memoized five-box))
-;; What texts of the ECM's app ask of Gambit's machine: a foreign object's `a', a string's `codes'; and ##foreign?, ##global-var-set!
+;; What texts may ask of Gambit's machine: a foreign object's `a', a string's `codes'; and ##foreign?, ##global-var-set!
 (define held (##inline-host-expression "@host2foreign@([1, 2])"))
 (show (##inline-host-expression "@host2scm@(@1@.a.length)" held) (##inline-host-expression "@host2scm@(@1@.@codes@)" "a\x1F600;")
       (##foreign? held) (##foreign? (vector 1)))

@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -27,6 +27,11 @@ else echo "texts under eval: FAILED"; evaluated; exit 1; fi
 forms() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-forms.wasm" 2>&1; }
 if forms | cmp -s - js-forms.out; then echo "functions, procedures and values of js forms: ok"
 else echo "functions, procedures and values of js forms: FAILED"; forms; exit 1; fi
+# Scheme data as texts see it
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-heap.scm --library "$root/lib/" --wasm -o js-heap.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+heap() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-heap.wasm" 2>&1; }
+if heap | cmp -s - js-heap.out; then echo "pairs, strings and symbols as texts see them: ok"
+else echo "pairs, strings and symbols as texts see them: FAILED"; heap; exit 1; fi
 # What JavaScript and the program hold of each other is released, and only then
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-memory.scm --library "$root/lib/" --wasm -o js-memory.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 if timeout 300 node --max-old-space-size=200 "$root/runtime/wasm/tower.js" "$tmp/js-memory.wasm" >"$tmp/memory.out" 2>&1; then echo "what JavaScript holds is released: ok"
