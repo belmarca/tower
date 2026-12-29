@@ -1,6 +1,6 @@
 # Side modules: a program in WebAssembly loads more of itself
 
-**A design of 29 December 2026. Built so far: steps 1 and 2 of *Order*, for programs in R7RS (and `--gambit`).**
+**A design of 29 December 2026. Built so far: steps 1 to 3 of *Order* (but `js` bodies in a module), for programs in R7RS (and `--gambit`).**
 
     tower-r7rs --wasm --with-modules program.scm -o program.wasm            # modules can be loaded into it
     tower-r7rs --wasm --base program.wasm module.scm -o module.wasm        # a module for it
@@ -53,6 +53,10 @@ A module's definitions are variables for all, as with `load`. A symbol in a cons
 name that the program defines, unless it has a `#` (Gerbil's full names say whose they are): the compiler refuses. Two modules that define the same name share the
 variable; nothing checks that yet. Loading a file a second time does nothing.
 
+A thread that waits for a file waits as for a promise of JavaScript. A file that cannot be fetched is an error of who asked, and the next one tries again. A
+thread that asks while another one runs the module's top level waits for that. A thread that only calls `thread-yield!` keeps promises from being settled, with
+or without modules; one that waits or sleeps does not.
+
 ## What the collector must know
 
 The static data of a side module are roots, as those of the base are. The runtime keeps a table of them, `[address][bytes]`, and goes through it where it now goes through its own. Descriptions for backtraces stay outside of it. Each module
@@ -60,7 +64,7 @@ brings its own table of code, for backtraces and `$note` of functions; to find a
 
 ## Loading
 
-1. The program imports a module: `(load-module "std/text/markup/html")` in what Gerbil's compiler writes. (Not yet: today it is `%load-module`, above.)
+1. The program imports a module: `(load-module "std/text/markup/html")` in what Gerbil's compiler writes. (Not yet: today it is `(%import-modules (list file ...))` of `(tower core)`, lib/modules.scm.)
 2. If it is there already, nothing happens. If not, the loader fetches the file *and those it imports, which the build has written into a list*, all at once. The thread waits as for a promise; others run.
 3. Each is instantiated, in the order of imports: place for data, slots, symbols, roots. Then its top-level forms run, as those of any program.
 4. A module's top level registers it with Gerbil; Gerbil's own loader is not needed.
@@ -113,6 +117,22 @@ by path and kind.
 
 Which files of Gerbil a module is made of, when it runs: `foo~0` or `foo` is code; `foo~1`, `~2`, `foo~bar~1` and `foo~0~types` are for the expander only, as `.ssi`
 and `.ssxi` are. What a module needs are the `(load-module "X")` forms of its code at phase 0 only; a module with only macros needs no file.
+
+## The balance: load time and fast actions
+
+Transfers and loads are as small as they can be, **as long as loading on demand does not hurt the use** (Drew, 29 December). For a web application:
+
+- **No waterfalls.** When something is asked for, it and all that it needs are fetched at once, from the lists of imports: one round trip.
+- **Not too many small files.** Pieces that are always used together are one file: the build groups them, by the graph of imports and by the profile if there is
+  one. To measure: many small files against few grouped ones, in bytes after brotli and in the time to start.
+- **Load ahead.** `(preload-module ...)` fetches and compiles but runs nothing, with low priority, so that a program can do it when the page is drawn, when it is
+  idle or when the pointer is over a link. Never by itself for everything.
+- **Compile while it comes** (`WebAssembly.compileStreaming`), and let the engine keep the compiled code: a file has a stable address, its name has its hash, and
+  the server gives it the type `application/wasm`. A second visit does not compile again.
+- What runs in an event handler or while the page is drawn is no stub: the profile has it.
+
+Numbers to give: the bytes and files before the first form of the program runs, and the time to it; the delay of the first use of a piece on demand, split into
+fetch, compile, instantiate and run; also with a simulated network (40 ms there and back, 20 Mbit/s), as node on a local disk hides the cost.
 
 ## What the JavaScript bridge needs (with step 3)
 

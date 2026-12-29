@@ -1288,6 +1288,13 @@
         (set p (i32.add p (i 32)))
         (br again)))
       (return (i 0)))
+    ;; (%fetch-module path): the loader starts to fetch the file, so that %load-module finds it. The number of a promise to wait for, or 0 if
+    ;; it is there; lib/modules.scm. The same system call, with the number -3.
+    (procedure (%fetch-module path) ((error i))
+      ,(unless-ok (kind? 'path 16) (trap '%fetch-module 'path '(l 5)))
+      (set error (call path_readlink (i -3) ,(string-start 'path) ,(address (count-of 'path)) (i32.add hp (i 8)) (i 0) (i 24)))
+      (if error (,(return-word '(call $error error))))
+      ,(return-word (fix '(i64.extend_i32_u (i32.load 0 (i 24))))))
     ;; (%load-module path): the loader (tower.js) reads the file, instantiates it and lets it link itself. A list of the procedure
     ;; that runs it, as in runtime/c/module.c, or a symbol that says what went wrong; () if it has been loaded before. It asks by
     ;; the same system call as %javascript, with the number -2.

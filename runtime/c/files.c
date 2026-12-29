@@ -133,6 +133,12 @@ SEGMENT(rt_javascript)
     RETURN(FIX(-ENOSYS));
 }
 
+/* (%fetch-module path): a file is here when it is asked for */
+SEGMENT(rt_fetch_module)
+{
+    RETURN(FIX(0));
+}
+
 /* Returns the process, or an error. fd: see `ended` and `output` below. */
 static sword start_program(char **words, int output, int fd[2])
 {

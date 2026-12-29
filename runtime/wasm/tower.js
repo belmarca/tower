@@ -51,6 +51,7 @@
             sleep: ms => { Atomics.wait(pause, 0, 0, ms); },
             exit: status => process.exit(status),
             load: path => fs.readFileSync(path),
+            fetch: path => fs.promises.readFile(path),
             bodies: path => import(process.getBuiltinModule("node:url").pathToFileURL(path).href),
             read: (fd, bytes) => { if (input === null) input = openInput(); return fs.readSync(input, bytes, 0, bytes.length, null); },
             write: (fd, bytes) => fs.writeSync(fd, bytes, 0, bytes.length),
@@ -169,6 +170,14 @@
         let at = 0;
         return {
             args: ["program.wasm"].concat(options.args || []), directory, module, failed,
+            // Side modules: from `files', else from the network, beside the program
+            load: path => files.get(find(path)),
+            fetch: async path => {
+                if (files.has(whole(path))) return files.get(whole(path));
+                const answer = await G.fetch(options.base ? new URL(path, options.base) : path);
+                if (!answer.ok) throw new Error(answer.status + " " + answer.statusText);
+                return answer.arrayBuffer();
+            },
             bodies: () => options.js ? Promise.resolve(options.js) : Promise.reject(new Error("the program has js bodies: pass what program.js exports as the option js")),
             environment: () => options.environment || {},
             exit: status => { if (!write) lines.flush(); ended({ status, files }); },
@@ -258,7 +267,9 @@
         G.tower = async (program, options = {}) => {
             const module = program instanceof WebAssembly.Module ? program
                 : await WebAssembly.compile(typeof program === "string" || program instanceof URL ? await (await fetch(program)).arrayBuffer() : program);
-            return new Promise((ended, failed) => start(browserHost(module, options, ended, failed)));
+            // Where its modules are: beside it, if we have its address
+            const base = options.base || (typeof program === "string" || program instanceof URL) && G.location && new URL(program, G.location.href);
+            return new Promise((ended, failed) => start(browserHost(module, base ? { ...options, base } : options, ended, failed)));
         };
         return;
     }
@@ -531,6 +542,21 @@
     let program;                                    // { module, exports }
     const loaded = new Set();                       // paths: a module is loaded once
     const about = module => { const [s] = WebAssembly.Module.customSections(module, "tower"); return s ? text(new Uint8Array(s)) : ""; };
+    // (%fetch-module path): the number of a promise while the file comes, 0 once it is here. A failure is kept until %load-module tells it.
+    const fetched = new Map();                      // path -> { id } while it comes, then { module } or { error }
+    function fetchModule(p, n) {
+        const path = text(bytesAt(p, n));
+        if (loaded.has(path)) return 0;
+        let f = fetched.get(path);
+        if (f) return f.id;
+        fetched.set(path, f = { id: 0 });
+        const coming = expect(Promise.resolve()
+            .then(() => host.fetch ? host.fetch(path) : host.load(path))
+            .then(bytes => WebAssembly.compile(bytes))
+            .then(module => { f.module = module; }, error => { f.error = error; })
+            .then(() => { f.id = 0; promises.delete(coming.id); }));           // whoever waits finds no such promise, and goes on
+        return f.id = coming.id;
+    }
     function loadModule(p, n, buffer, size) {
         const path = text(bytesAt(p, n));
         let module, sizes;
@@ -538,7 +564,10 @@
         try {
             const wanted = /^\(tower-base (-?\d+) /.exec(about(program.module));
             if (!wanted) throw new Error("this program was not made for modules: see --with-modules");
-            module = new WebAssembly.Module(host.load(path));
+            const f = fetched.get(path);
+            if (f && !f.id) fetched.delete(path);
+            if (f && f.error) throw f.error;
+            module = f && f.module || new WebAssembly.Module(host.load(path));
             sizes = /^\(tower-module (-?\d+) (\d+) (\d+)\)/.exec(about(module));
             if (!sizes || sizes[1] !== wanted[1]) throw new Error("not a module for this program");
         } catch (e) {
@@ -616,6 +645,7 @@
         path_readlink: guarded((directory, p, n, buffer, size, result) => {
             if (directory === -1) { put32(result, javascript(p, n, buffer, size)); return; }
             if (directory === -2) { put32(result, loadModule(p, n, buffer, size)); return; }
+            if (directory === -3) { put32(result, fetchModule(p, n)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);

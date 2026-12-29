@@ -154,11 +154,23 @@ done
     # another program, which assigns a variable: its modules do not fit
     build/tower-r7rs tests/wasm/modules/other.scm --library lib/ --wasm --with-modules -o "$tmp/other.wasm" 2>>"$tmp/modules.log" &&
         build/tower-r7rs tests/wasm/modules/second.scm --library lib/ --wasm --base "$tmp/other.wasm" -o "$tmp/foreign.wasm" 2>>"$tmp/modules.log" || exit 1
+    # modules that are fetched while threads run: a program of its own, so modules of its own
+    mkdir -p "$tmp/fetch" &&
+        build/tower-r7rs tests/wasm/fetch.scm --library lib/ --wasm --with-modules -o "$tmp/fetch.wasm" 2>>"$tmp/modules.log" || exit 1
+    for m in side second; do
+        build/tower-r7rs tests/wasm/modules/$m.scm --library lib/ --wasm --base "$tmp/fetch.wasm" -o "$tmp/fetch/$m.wasm" 2>>"$tmp/modules.log" || exit 1
+    done
+    cp "$tmp/foreign.wasm" "$tmp/fetch/foreign.wasm"
 ) || { echo "tests/wasm/modules.scm: does not compile"; tail -n 5 "$tmp/modules.log"; : >"$tmp/failed"; }
 for engine; do
     case $engine in *jsc|*browser.py*) continue ;; esac                  # those cannot read the files of the modules yet
     if timeout 60 $engine "$loader" "$tmp/modules.wasm" "$tmp" 2>&1 | cmp -s - tests/wasm/modules.out; then echo "tests/wasm/modules.scm, $engine: ok"
     else echo "tests/wasm/modules.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+    if timeout 60 $engine "$loader" "$tmp/fetch.wasm" "$tmp/fetch" 2>&1 | { cat; echo "status 0"; } | cmp -s - tests/wasm/fetch.out; then echo "tests/wasm/fetch.scm, $engine: ok"
+    else echo "tests/wasm/fetch.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+    [ "$engine" = node ] || continue
+    if timeout 60 node tests/wasm/page.js "$loader" "$tmp/fetch.wasm" "$tmp/fetch" 2>&1 | { cat; echo "status 0"; } | cmp -s - tests/wasm/fetch.out; then echo "tests/wasm/fetch.scm, as in a page: ok"
+    else echo "tests/wasm/fetch.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
 
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?

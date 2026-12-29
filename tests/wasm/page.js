@@ -2,7 +2,9 @@
 // and comes back by _resume. Unlike browser.py this needs no browser. A program.js next to program.wasm is imported and passed, as a page does it.
 const fs = require("node:fs"), vm = require("node:vm"), { pathToFileURL } = require("node:url");
 const [loader, program, ...args] = process.argv.slice(2);
-const page = vm.createContext({ document: {}, console, setTimeout, clearTimeout, performance, TextEncoder, TextDecoder, WebAssembly });
+// The network of the page is our disk
+const fetch = path => fs.promises.readFile(path).then(b => ({ ok: true, arrayBuffer: () => b }), () => ({ ok: false, status: 404, statusText: "Not Found" }));
+const page = vm.createContext({ document: {}, console, setTimeout, clearTimeout, performance, TextEncoder, TextDecoder, WebAssembly, URL, fetch });
 vm.runInContext(fs.readFileSync(loader, "utf8"), page);
 globalThis.towerObjects = () => page.towerObjects();       // bodies imported here see our globals, not those of the page
 const bodies = program.replace(/\.wasm$/, "") + ".js";
