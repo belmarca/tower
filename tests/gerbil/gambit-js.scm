@@ -153,7 +153,10 @@
       (javascript answer #f)
       (if (memv (bytevector-u8-ref answer 0) '(119 33))
           (begin (%let-go!) (js-value answer))
-          (let ((value (js-value answer))) (%let-go!) value)))))
+          (let ((value (with-exception-catcher (lambda (e) (%let-go!) (raise e))     ; an answer that means nothing
+                                               (lambda () (js-value answer)))))
+            (%let-go!)
+            value)))))
 (define (js-number b at) (let loop ((i 3) (n 0)) (if (< i 0) n (loop (- i 1) (+ (* 256 n) (bytevector-u8-ref b (+ at i)))))))
 (define (js-wait promise)                  ; for the loader, waiting for it is waiting for this input. Other threads run meanwhile
   (waiting promise #f (wait-for-input (+ 16777216 promise)))
