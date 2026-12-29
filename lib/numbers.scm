@@ -315,20 +315,6 @@
 
 ;;; ---------------------------------------------------------------- Elementary functions
 
-;; Argument reduction and polynomials are those of fdlibm (Sun Microsystems,
-;; 1993; its notice is in the file COPYRIGHT). Results differ from the correctly rounded ones by at most 1 ulp, in
-;; tests against the C library. sin and cos lose precision, gradually, when |x|
-;; exceeds 10^6 or so.
-
-;; c0 + z c1 + z^2 c2 ...
-(define (%polynomial z coefficients)
-  (if (null? (cdr coefficients))
-      (car coefficients)
-      (+ (car coefficients) (* z (%polynomial z (cdr coefficients))))))
-
-(define %ln2-high 6.93147180369123816490e-01) ; 32 bits: exact when multiplied by an exponent
-(define %ln2-low 1.90821492927058770002e-10)
-
 (define (sqrt x)
   (let ((r (flsqrt (exact->inexact x))))
     (if (and (fixnum? x) (>= x 0))
@@ -337,51 +323,6 @@
         r)))
 
 (include "elementary.scm")
-
-(define %pi 3.141592653589793)
-
-;; (atan y): between -pi/2 and pi/2. (atan y x): the angle of the point (x, y).
-(define (atan y . x)
-  (let ((y (exact->inexact y)))
-    (if (null? x)
-        (%atan y)
-        (let ((x (exact->inexact (car x))))
-          (cond ((and (= x 0) (= y 0)) (if (%negative-sign? x) (if (%negative-sign? y) (- %pi) %pi) y))
-                ((= x 0) (if (> y 0) (/ %pi 2) (/ %pi -2)))
-                ((> x 0) (%atan (/ y x)))
-                ((%negative-sign? y) (- (%atan (/ y x)) %pi))
-                (else (+ (%atan (/ y x)) %pi)))))))
-
-;; Reduce to |x| < 7/16 with atan x = atan c + atan ((x - c) / (1 + x c)). The
-;; constants atan c have a high and a low part.
-(define (%atan x)
-  (cond ((= x 0) x)                     ; keep the sign of -0.
-        ((< x 0) (- (%atan (- x))))
-        ((< x 0.4375) (- x (* x (%atan-tail x))))
-        ((< x 0.6875)
-         (%atan-from 4.63647609000806093515e-01 2.26987774529616870924e-17
-                     (/ (- (* 2. x) 1.) (+ 2. x))))
-        ((< x 1.1875)
-         (%atan-from 7.85398163397448278999e-01 3.06161699786838301793e-17
-                     (/ (- x 1.) (+ x 1.))))
-        ((< x 2.4375)
-         (%atan-from 9.82793723247329054082e-01 1.39033110312309984516e-17
-                     (/ (- x 1.5) (+ 1. (* 1.5 x)))))
-        ((>= x 2.4375)
-         (%atan-from 1.57079632679489655800e+00 6.12323399573676603587e-17 (/ -1. x)))
-        (else x)))                      ; nan
-
-(define (%atan-from high low x)
-  (- high (- (- (* x (%atan-tail x)) low) x)))
-
-(define (%atan-tail x)                  ; 1 - atan(x) / x
-  (let ((z (* x x)))
-    (* z (%polynomial z '(3.33333333333329318027e-01 -1.99999999998764832476e-01
-                          1.42857142725034663711e-01 -1.11111104054623557880e-01
-                          9.09088713343650656196e-02 -7.69187620504482999495e-02
-                          6.66107313738753120669e-02 -5.83357013379057348645e-02
-                          4.97687799461593236017e-02 -3.65315727442169155270e-02
-                          1.62858201153657823623e-02)))))
 
 ;; A fixnum when both arguments are and b >= 0. Integer powers of exact numbers are computed by repeated squaring,
 ;; those of flonums by %flonum-power.
