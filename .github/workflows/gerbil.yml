@@ -166,7 +166,7 @@ jobs:
       - name: Gerbil3, gxrun, installed and gxexec
         run: |
           out=$GITHUB_WORKSPACE/out
-          status=0; GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS=install sh tests/gerbil/bootstrap.sh "$out" > "$RUNNER_TEMP/bootstrap.log" 2>&1 || status=$?
+          status=0; GERBIL=$GITHUB_WORKSPACE/gerbil-src JOBS=2 STEPS=install sh tests/gerbil/bootstrap.sh "$out" > "$RUNNER_TEMP/bootstrap.log" 2>&1 || status=$?
           grep -E 'Gerbil|passed|FAILED|passes now' "$RUNNER_TEMP/bootstrap.log" >> "$GITHUB_STEP_SUMMARY" || true; tail -n 30 "$RUNNER_TEMP/bootstrap.log"; exit $status
       - name: Pack the output
         if: success()
