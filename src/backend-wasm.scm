@@ -170,8 +170,14 @@
     (set-image-info! c-image wasm-info)
     (let ((result (f))) (set-image-info! c-image before) result)))
 (define (wasm-note-function! f description names) (set! wasm-debug-entries (cons (list f description names) wasm-debug-entries)))
+;; Many frames hold variables of the same names: one list for all of them. Nothing changes them.
+(define wasm-frame-name-words (make-table))       ; the list, written, as a symbol -> its word
+(define (wasm-names-constant! names)
+  (let ((key (string->symbol (with-output-to-string (lambda () (write names))))))
+    (or (table-ref wasm-frame-name-words key #f)
+        (let ((word (info-constant! names))) (table-set! wasm-frame-name-words key word) word))))
 (define (wasm-note-frame! f vars line origin)
-  (wasm-among-descriptions (lambda () (wasm-note-function! f (origin-data origin line) (info-constant! (names-of-frame vars))))))
+  (wasm-among-descriptions (lambda () (wasm-note-function! f (origin-data origin line) (wasm-names-constant! (names-of-frame vars))))))
 
 ;; Who is to blame if something fails here: #f, this procedure; (origin spot ...), see `placed' in lower.scm; or (tree . tree), a word
 (define wasm-blamed #f)
@@ -852,6 +858,7 @@
   (set! array-of-closures (image-data c-image))
   (forget-inlined!)
   (set! wasm-info (new-array 'info 0)) (set! wasm-debug-entries '()) (set! wasm-descriptions (make-table)) (set! wasm-restarts (make-table))
+  (set! wasm-frame-name-words (make-table))
   (set! wasm-no-names (wasm-among-descriptions (lambda () (info-constant! '()))))
   (set! wasm-entries (make-table)) (set! wasm-general (make-table)) (set! wasm-named (make-table))
   (set! wasm-rest-labels (make-table)) (set! wasm-parameter-counts (make-table)) (set! wasm-retries (make-table))
