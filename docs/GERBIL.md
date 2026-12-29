@@ -118,12 +118,16 @@ a typed array (not those of 64 bits, which pass as they are), and an error of Ja
 function returns is waited for. The limits:
 
 - A `(js-sync p)` procedure can only be called during a call that the program makes, not from an event while it waits.
-- Nor during a call that has a bytevector among its arguments, which JavaScript gets without a copy: the error says that a define-host needs the flag
+- Nor during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
   `calls-back`. Pass a copy made in JavaScript, or call the procedure afterwards.
 - A program that JavaScript holds a procedure of does not end by itself.
 - Under `eval`, and for functions with `await` or `...`, each call is some microseconds.
 - A table is not made into an object of JavaScript, as Gambit does; it passes as it is.
-- A typed array from JavaScript is a copy, and so is one that JavaScript gets, except that of a `u8vector`.
+- A bytevector (`u8vector`) goes to JavaScript as an array of its own, never a view of the program's memory, so JavaScript may keep it. What it writes
+  during the call is in the bytevector when the call returns; what it writes until a promise that the call gave has settled is there when the program
+  goes on, byte by byte, so that what Scheme wrote elsewhere in it meanwhile stays. The copy costs some 7 us at 64 KB and 200 us at 1 MB. Gambit
+  shares the memory instead, so we differ: what is written later, without such a promise, is lost; each call gives a new array; and a bytevector
+  inside a list or a vector is not written back. Typed arrays of the other kinds, both ways, are copies too, and what is written into them is lost.
 - The modules are compiled by `gxc` for its target `js`, with `std/js` and `six-expand` built for it (`tests/gerbil/webapp/build.sh`).
 - `tower --gambit` reads `#&x`, which is in what `gxc` leaves.
 **`(js-import "./x.ss")`** imports a module of the program. `tests/gerbil/modules.py` puts an app's modules into the program, with `gambit-modules.scm`

@@ -46,8 +46,9 @@ yield never leave a queue empty, so nobody would steal, and those in the short q
 
 In WebAssembly, JavaScript gets a turn only when the program leaves to it. A program with js bodies leaves when all its threads
 wait, and also after it has run for 8 ms (`wasm-breath` in `src/wasm-runtime.scm`) with threads that are ready: at the next
-alarm, which a thread reaches by what it allocates and by its loops. It goes on by a task of the event loop, the same thread first,
-so a page is painted while it renders, and input and timers come. Not while JavaScript is on the stack, nor under
+alarm, which a thread reaches by what it allocates and by its loops. It goes on by a task of the event loop, so a page is painted
+while it renders, and input and timers come. The same thread goes on: the order of the threads and their time slices are as without
+the turn. Not while JavaScript is on the stack, nor under
 `(declare (not interrupts-enabled))`. A program that has made no thread yet, nor asked for `(current-thread)`, has none to set
 aside and gets no turn: in Gambit mode, the first thread that is started or waited for makes one.
 

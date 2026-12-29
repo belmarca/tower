@@ -16,7 +16,9 @@
 ;; A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once it is loaded then; else there is an error,
 ;; which the call raises as any other. That is also so for a call of a sync function when the program is not in a call (src/host-js.scm).
 ;; What such a call goes through must be there: the glue of each define-host that calls back or gives out a sync function, and what takes
-;; an error out of it (%js-back). What the procedures that JavaScript is given call, nobody knows: the profile has to see them.
+;; an error out of it (%js-back). What the procedures that JavaScript is given call, nobody knows: the profile has to see them. It notes which
+;; run during such a call, as "!name", and those are never cold. And what raises and reports an error must be there as well, with all that it
+;; refers to: an error in such a call goes to its caller.
 (define (wasm-callback-procedures procs)
   (define (gives-sync? f) (any (lambda (p) (and (js-function-type? (cdr p)) (js-sync-type? (cdr p)))) (js-function-params f)))
   (define ops (map (lambda (f) (js-op (js-function-number f))) (filter (lambda (f) (or (js-function-calls-back f) (gives-sync? f))) js-functions)))
@@ -37,8 +39,9 @@
                (let walk ((x (list-ref (table-ref bodies name #f) 5)))
                  (cond ((symbol? x) (if (not (memq x wasm-raising)) (refer! (symbol->string x))))
                        ((and (pair? x) (not (eq? (car x) 'quote))) (walk (car x)) (walk (cdr x))))))))
+  (define callbacks (wasm-callback-procedures procs))
   (for-each (lambda (p) (table-set! bodies (symbol->string (cadr p)) p)) procs)
-  (for-each refer! (cons "%cold-wait" (wasm-callback-procedures procs)))
+  (for-each refer! (cons "%cold-wait" (if (null? callbacks) '() (append (map symbol->string (cons '%on-error wasm-raising)) callbacks))))
   (table-keys seen))
 
 (define wasm-calls-of (make-table))       ; index of a function -> its calls, as wasm-late-calls
@@ -70,22 +73,30 @@
                        (table-set! wasm-recorded-number procedure n)
                        (set! wasm-recorded (cons procedure wasm-recorded))
                        n))))
-          `((i32.store8 ,n (global.get wasm-profile) (i 1)))))))
+          ;; 1: it has run; 3: during a call from JavaScript, too
+          `((i32.store8 ,n (global.get wasm-profile)
+                        ,(if (null? js-functions) '(i 1)
+                             `(i32.or (i32.load8_u ,n (global.get wasm-profile))
+                                      (i32.add (i 1) (i32.shl (i32.ne (global.get depth) (i 0)) (i 1)))))))))))
 
-;; The list of --cold: two tables, of the hot and of those that are forced to be cold. A name that the program does not have means a stale list.
+;; The list of --cold: two tables, of the hot and of those that are forced to be cold. "!name" ran during a call from JavaScript, which cannot
+;; wait: it is hot whatever else the list says. A name that the program does not have means a stale list.
 (define (wasm-read-profile candidates)
   (define hot (make-table))
   (define forced (make-table))
+  (define during-calls '())
   (for-each (lambda (line)
               (if (not (string=? line ""))
-                  (let* ((minus? (char=? (string-ref line 0) #\-))
-                         (name (if minus? (substring line 1 (string-length line)) line)))
+                  (let* ((mark (string-ref line 0))
+                         (name (if (or (char=? mark #\-) (char=? mark #\!)) (substring line 1 (string-length line)) line)))
                     (if (not (table-ref candidates name #f))
                         (begin (write-string (string-append "error: " wasm-cold-names ": the program has no procedure " name
                                                             "; the list is stale: record it again\n") stderr)
                                (exit 65)))
-                    (table-set! (if minus? forced hot) name #t))))
+                    (if (char=? mark #\!) (set! during-calls (cons name during-calls)))
+                    (table-set! (if (char=? mark #\-) forced hot) name #t))))
             (map string-trim (string-split (read-file wasm-cold-names) #\newline)))
+  (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) during-calls)
   (cons hot forced))
 
 ;; The procedures that are cold: a table of their names. functions: all of them; runtime?: is f one of the runtime, or a general function?
@@ -127,7 +138,7 @@
       (return (i32.load 0 (i 24))))
 ;; (%wasm-cold-load slot reporting), for lib/cold.scm, when the stub of that slot could not load the file at once: 0, it is there; -1, it cannot
     ;; be had; -2, it is of another build; else the number of a promise for it (-5, which gets the slot too, to say what waits). reporting: 1 while the error that it could not be loaded is
-    ;; reported; if it fails then, the program ends. During a call from JavaScript, where nothing can wait: -2, or the name of the procedure (-6).
+    ;; reported; if the file cannot be had then, outside a call, the program ends. During a call from JavaScript, where nothing can wait: -2, or the name of the procedure (-6).
     (procedure (%wasm-cold-load what reporting) ((bytes i) (n i))
       ,@(if (null? js-functions) '()
             `((if (global.get depth)
