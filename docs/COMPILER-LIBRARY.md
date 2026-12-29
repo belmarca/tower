@@ -308,9 +308,9 @@ And for both: `(ast-map f x)`, `(ast-for-each f x)`, `(ast->data x)`, where `x` 
 
 ## How it is built
 
-- **One description of each grammar**, in src/nodes.scm. Constructors, predicates, accessors, maps, the printer and the reader and checker of core follow from it; the tables above are printed from it. The passes of the compiler itself take lists apart with `match`.
+- **One description of each grammar**, in src/nodes.scm. Constructors, predicates, accessors, maps, the printer and the reader and checker of core follow from it. The passes of the compiler itself take lists apart with `match`.
 - **Several compilations in one process** do not disturb each other: the same input gives the same bytes, whatever was compiled before. The state of the compiler is in 300 global variables and 36 tables, and this has not changed; but
   each compilation brings its own values for them, which are put in place when it starts or goes on, and taken away when it stops (src/state.scm). Nobody registers a variable: a macro finds, in the sources of the compiler, those that are assigned.
   The compiler itself is not slower for that.
 - **One at a time:** a compilation in one thread waits until that of another has stopped. During a pass, others may run.
-- **Not yet:** in executables, which would have to contain the compiler ([ROADMAP](ROADMAP.md)); specialization; programs in the core language; host code and separately compiled modules in what `compile-file` compiles.
+- **Not yet:** in executables, which would have to contain the compiler ([ROADMAP](ROADMAP.md)); and programs in the core language.
