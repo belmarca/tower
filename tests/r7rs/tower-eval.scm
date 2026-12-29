@@ -6,11 +6,13 @@
 (define of-the-program 2)
 (define base (environment '(scheme base)))
 
-;; It knows nothing about the program.
+;; It knows the program: its libraries, and its top level as (interaction-environment). What the program never assigns stays as it is.
 (check one => 1)
-(check-error (environment '(inside)))
-(check-error (eval 'of-the-program (interaction-environment)))
-(check (eval '(begin (define of-the-program 3) of-the-program) (interaction-environment)) => 3)
+(check (eval 'one (environment '(inside))) => 1)
+(check (eval 'of-the-program (interaction-environment)) => 2)
+(check-error (eval 'of-the-program base))
+(check-error (eval '(begin (define of-the-program 3) of-the-program) (interaction-environment)))
+(check (eval '(begin (define of-eval 3) (+ of-eval of-the-program)) (interaction-environment)) => 5)
 (check of-the-program => 2)
 ;; Constants are the objects given.
 (define data (list "a" 100000000000000000000 1/2))
