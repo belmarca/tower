@@ -138,6 +138,8 @@
 (define late (list 'late))
 (define (wait-for-end t limit)            ; #f if it was too late
   (cond ((over? t) #t)
+        ((and (eq? (thread-end t) 'running) (not limit))      ; the core's wait raises nothing, so no handler; then as `thread-join!' of (srfi 18)
+         (let ((s (thread-running t))) (waiting t #f (%wait-for-end s #f)) (%abandon-all! s) #t))
         ((eq? (thread-end t) 'running)
          (not (eq? late (waiting t limit (guard (x (#t #f)) (s:thread-join! (thread-running t) limit late))))))
         ((and limit (>= (current-second) (s:time->seconds limit))) #f)
