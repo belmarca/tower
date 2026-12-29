@@ -305,4 +305,5 @@
   (include "gambit-vectors.scm")
   (include "gambit-more.scm")
   (include "gambit-repl.scm")
-  (include "gambit-js.scm"))
+  (include "gambit-js.scm")
+  (include "gambit-start.scm"))

@@ -53,7 +53,6 @@
   (14 thread-link set-thread-link!))
 (define (make-thread-of thunk name group actor end) (new-thread thunk name group #f actor #f (|##void|) end #f #f #f #f #f #f))
 (define |##primordial-thread| (make-thread-of #f 'primordial primordial-group #f 'running))
-(set-thread-link! |##primordial-thread| (ring-add! (group-threads primordial-group) |##primordial-thread|))
 
 ;; Tower makes threads when somebody first asks for the current one, and from then on locks its ports: so we ask only when a second one is wanted
 (define several? #f)
@@ -166,7 +165,7 @@
 (define (actor-thread-locals t) (vector-ref (thread-actor t) 1))
 (define (actor-thread-locals-set! t x) (vector-set! (thread-actor t) 1 x))
 
-(define-record-type thread-state (new-state kind value limit) thread-state? (kind state-kind) (value state-value) (limit state-limit))
+(define-record-type <thread-state> (new-state kind value limit) thread-state? (kind state-kind) (value state-value) (limit state-limit))
 (define (thread-state t)
   (if (not (thread? t)) (raise-type-error 'THREAD thread-state (list t) 1))
   (let ((end (thread-end t)) (what (thread-waiting t)) (limit (thread-limit t)))

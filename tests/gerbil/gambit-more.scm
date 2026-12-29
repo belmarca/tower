@@ -364,8 +364,8 @@
 (define (open-output-process x) (let ((p (start-process x 2 'open-output-process))) (close-input-port p) p))
 (define (with-process open)
   (lambda (x f) (let* ((p (open x)) (result (f p))) (close-port p) (process-status p) result)))
-(define call-with-input-process (with-process open-input-process))
-(define call-with-output-process (with-process open-output-process))
+(define (call-with-input-process x f) ((with-process open-input-process) x f))     ; no call at load: that makes what it mentions not inlinable
+(define (call-with-output-process x f) ((with-process open-output-process) x f))
 (define (start-process x direction who)
   (let* ((l (if (string? x) (list path: x) x)) (path (option path: l "")) (arguments (option arguments: l '())))
     (define (redirected? name default bit) (if (option (string->keyword name) l default) bit 0))
