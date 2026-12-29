@@ -54,6 +54,11 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(if clause? 2 0)', '0', 'clauses'),
     ('clause-for-the-rest', 'numbers of arguments that have no clause of their own are thought to be wrong', 'src/clauses.scm',
      '(else (reverse (cons (list params #t body) found)))', '(else (reverse found))', 'clauses'),
+    # Procedures in place of a call in the IR: tests/compiler/in-place.scm must find these.
+    ('in-place-captured', 'an inlined body takes the first captured variable of its closure for all', 'src/improve.scm',
+     '(list-ref (captured-values self) (cadr x))', '(car (captured-values self))', 'in-place'),
+    ('in-place-branches', 'a result #f of an inlined body goes to the wrong branch of the test after the call', 'src/inline.scm',
+     "((equal? a ''#f) (list 'goto no))", "((equal? a ''#f) (list 'goto yes))", 'in-place'),
     ('closure-cycles', 'closures that contain each other are left incomplete', 'src/lower.scm',
      '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n'),
     ('parameter-cells', 'assigned parameters of procedures that are not loops, but call themselves in tail position, get no cell', 'src/lower.scm',
@@ -231,7 +236,7 @@ def plant(bug):
     shutil.rmtree(copy, ignore_errors=True)
     for part in ('bin', 'lib', 'runtime', 'src', 'tests/compiler/fuzz'):
         shutil.copytree(f'{ROOT}/{part}', f'{copy}/{part}', ignore=shutil.ignore_patterns('__pycache__'))
-    for test in ('leaves', 'calls', 'lists', 'clauses'):
+    for test in ('leaves', 'calls', 'lists', 'clauses', 'in-place'):
         shutil.copy(f'{ROOT}/tests/compiler/{test}.scm', copy + '/tests/compiler')
     os.makedirs(copy + '/build')
     shutil.copy(ROOT + '/build/seed', copy + '/build')
@@ -323,7 +328,7 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'variants':
         status, out, err = run([ROOT + '/tests/modules/variants.sh', copy], 1800, COMPILER_MEMORY)
         return 'NOT CAUGHT' if status == 0 else 'caught by tests/modules/variants.sh: ' + '; '.join(re.findall('variants.sh, (.*): FAILED', out.decode())[:2])
-    if mode in ('leaves', 'calls', 'lists', 'clauses'):
+    if mode in ('leaves', 'calls', 'lists', 'clauses', 'in-place'):
         for command, seconds in (['bin/tower', '--whole', f'tests/compiler/{mode}.scm', '-o', f'build/{mode}'], 1800), ([f'build/{mode}', '5000'], 60):
             os.chdir(copy)
             status, out, err = run(command, seconds, COMPILER_MEMORY)

@@ -306,11 +306,11 @@
   (set! places? #t)
   (set! searching? #t)
   (reach! '%main)
-  (for-each escape! roots)
-  (for-each (lambda (p) (if (table-ref bound-globals (cadr p) #f) (escape! (cadr p)))) procs)        ; the library calls these, or C does
+  (for-each always-keep! roots)
+  (for-each (lambda (p) (if (table-ref bound-globals (cadr p) #f) (always-keep! (cadr p)))) procs)          ; the library calls these, or C does
   (go-through-work!)
   ;; Host code that nobody calls stays: if it is wrong, the C compiler has to say so.
-  (for-each (lambda (p) (if (and (not (notes-reached? (table-ref procedure-notes (cadr p) #f))) (calls-host? (list-ref p 5))) (escape! (cadr p)))) procs)
+  (for-each (lambda (p) (if (and (not (notes-reached? (table-ref procedure-notes (cadr p) #f))) (calls-host? (list-ref p 5))) (always-keep! (cadr p)))) procs)
   (go-through-work!)
   ;; Procedures of the program that never return are most often those that raise an error. What follows their calls is kept: the variables
   ;; that it needs are in the backtrace.
@@ -325,6 +325,8 @@
   (set! searching? #f)
   (choose-raw-fields!)
   (filter (lambda (p) (notes-reached? (table-ref procedure-notes (cadr p) #f))) procs))
+(define kept-procedures '())             ; these must be there, whoever mentions them: labels
+(define (always-keep! label) (set! kept-procedures (cons label kept-procedures)) (escape! label))
 (define (calls-host? x)                   ; is there any in this piece of IR?
   (and (pair? x) (not (eq? (car x) 'quote))
        (or (and (symbol? (car x)) (find-host-function (car x)) #t)
@@ -342,4 +344,4 @@
 (define (forget-places!)
   (set! places? #f) (set! searching? #f) (set! fields-forgotten? #f) (set! any-field-read? #f) (set! raw-fields? #f)
   (set! procedure-notes (make-table)) (set! global-slots (make-table)) (set! record-types (make-table))
-  (set! work '()))
+  (set! work '()) (set! kept-procedures '()))

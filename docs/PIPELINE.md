@@ -20,6 +20,7 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
       | clean                                  src/improve.scm
       | places: types of the whole program     src/places.scm          repeated until nothing changes
       | specialize-types, sweep                src/improve.scm, src/facts.scm
+      |   and inline, in the same walk         src/inline.scm
       | check                                  src/ir-check.scm        always; a mistake stops the compiler
       v
       | leaves, direct, counted, segments      src/backend-c.scm and its neighbours
@@ -184,6 +185,41 @@ We suggest the second, with one second round, only where the first has found som
     5. facts again, for the procedures that 4 has changed
     6. lower
 
-Step 4 is missing today, and we have measured what that costs: places.scm finds the procedure for half of the unknown calls in `conform`, but saves only 3% of the instructions, because nothing is inlined after that.
+Built, with two differences: lowering comes before 3, as the facts are about the IR; and 4 and 5 are one walk, not two. That is the next section.
+
+### Inlining where the facts have named the procedure
+
+    (define-record shape area-of)
+    (define (square-area x) (if (< x 0) 0 (* x x)))
+    (define square (make-shape square-area))
+    (define (total shape l) (if (null? l) 0 (+ ((shape-area-of shape) (car l)) (total shape (cdr l)))))
+
+Which procedure `(shape-area-of shape)` is, only places.scm can say: all shapes of this program hold `square-area`. So the optimizer of core left the call, and we have in `total`
+
+    (let t.9059 (car l.3985)
+      (call v.9060 (known square-area) (t.9059)
+        (let t.9061 (%cdr l.3985) ...)))
+
+`specialize-types` walks through `total` for the last time and comes to this call. Now the body of `square-area` takes its place (src/inline.scm), and the walk goes on *in the body*,
+knowing about `x` what it knows about `t.9059`:
+
+    (let t.9059 (car l.3985)
+      (join join.9710 (v.9060)
+          (let t.9061 (%cdr l.3985) ...)
+        (if (< t.9059 '0)
+            (goto join.9710 '0)
+            (let t.9711 (* t.9059 t.9059) (goto join.9710 t.9711)))))
+
+- **One walk.** The body is the one from before its own types were known, so nothing is rewritten twice, and there is no second round of facts. They stay right: what is known here about the
+  arguments is at least what is known about the parameters, which stand for all calls.
+- **What holds after it:** a procedure that was called at one place, and has at most 200 operations, is a part of its caller; one of at most 5 is, too, wherever it is known. If nobody mentions a procedure any more, it is gone:
+  `improve-what-is-used` goes from the main program to what is mentioned, and improves only that.
+- **What stays the same:** the order of evaluation, as arguments are atoms already; tail calls, as a body in place of a tail call keeps its own; and what errors say, as each operation takes its origin with it ([IR.md](IR.md)).
+  Backtraces can only gain frames: the body of a procedure that was called in tail position is now in the frame of its caller, and both are named.
+- **What is not inlined:** a procedure that calls itself, directly or through others, unless there is one call from outside; one with a loop, but in tail position; one that never returns; one with several
+  results and calls inside, where the call is no tail call: then the back end copies what follows. And nothing for which the program says `(declare (not inline))`; `(inlining-limit n)` counts here, too ([HINTS.md](HINTS.md)).
+- **It is taken back** if the procedure could be a leaf before ([DIRECT.md](DIRECT.md)), and cannot be with the body in it.
+
+What it saves, and what was not worth it, is in [PERFORMANCE.md](PERFORMANCE.md), *Inlining in the IR*.
 
 **A rule for all passes:** each one can be left out by an option, the program must still be right, and `tools/` can say what each saves in instructions and costs in time. A pass that saves nothing is removed.

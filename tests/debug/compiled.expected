@@ -71,10 +71,10 @@ SEGMENT(f_fact_r1) {
                             (let t (%cdr l)
                             (goto filter t t t)))))
                             (let t (%open-pair v)
-                            (call v (known %detached) (t t
-                                                                    t)
+                            (let t (%global %type:%pieces)
+                            (let t (%record t t t t)
                             (let t (%cdr l)
-                            (goto filter t v t))))))
+                            (goto filter t t t)))))))
                         (let t (%cdr l)
                         (goto filter t t t)))))
                     (if (null? l)

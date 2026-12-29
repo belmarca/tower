@@ -406,7 +406,7 @@
 ;; What `if` tests: for a variable whose value is a test, that test. Then the
 ;; branches know what it tells, and most often the variable is not needed.
 (define (tested s)
-  (let ((value (and (record? s) (var-value s))))
+  (let ((value (if (record? s) (var-value s) (and (eq? (car s) 'proc) ''#t))))
     (if (and (pair? value) (or (eq? (car value) 'quote) (and (op-flag? (car value) 'test) (op-flag? (car value) 'pure))))
         value
         s)))
@@ -491,8 +491,12 @@
     (else 1)))
 
 ;; With new variables and labels for those bound in t.
-(define (copy-tail t)
+(define (copy-tail t) (copy-code t '() '() #f #f #f))
+;; The same for the body of another procedure (inline.scm): with these arguments for its parameters, and self for its closure. Its code comes from `at', a list of `spot's. leave:
+;; the code in place of (return a), which is not in tail position there; or #f, if it is.
+(define (copy-code t params args self at leave)
   (define new (make-table))
+  (define copies '())                    ; ((origin . copy) ...): a `spot' belongs to one procedure
   (define (v x)
     (if x
         (let ((n (copy-var x)))
@@ -502,17 +506,34 @@
         x))
   (define (l x) (let ((n (copy-label x))) (table-set! new (label-id x) n) n))
   (define (a x) (if (record? x) (table-ref new (if (label? x) (label-id x) (var-id x)) x) x))
-  (define (s x) (map-atoms a x))
+  (define (s x)
+    (case (if at (car* x) #f)
+      ((self) self)
+      ((free) (list-ref (captured-values self) (cadr x)))
+      (else (map-atoms a x))))
+  (define (o origin)
+    (cond ((not at) origin)
+          ((null? origin) at)
+          ((assq origin copies) => cdr)
+          (else (let ((copy (origin-inside (spot-inlinee (car origin)) (spot-line (car origin)) (o (cdr origin)))))
+                  (set! copies (cons (cons origin copy) copies))
+                  copy))))
+  (for-each (lambda (p a) (table-set! new (var-id p) a)) params args)
   (let copy ((t t))
     (case (car t)
-      ((let) (let* ((e (s (caddr t))) (x (v (cadr t)))) (node4 'let x e (copy (cadddr t)) (cddddr t))))
-      ((do) (node3 'do (s (cadr t)) (copy (caddr t)) (cdddr t)))
-      ((call) (let* ((f (s (caddr t))) (args (map a (cadddr t))) (x (v (cadr t)))) (node5 'call x f args (copy (list-ref t 4)) (cdr (cddddr t)))))
-      ((if) (let* ((c (s (cadr t))) (x (copy (caddr t)))) (node4 'if c x (copy (cadddr t)) (cddddr t))))
+      ((let) (let* ((e (s (caddr t))) (x (v (cadr t)))) (node4 'let x e (copy (cadddr t)) (o (cddddr t)))))
+      ((do) (node3 'do (s (cadr t)) (copy (caddr t)) (o (cdddr t))))
+      ((call) (let* ((f (s (caddr t))) (args (map a (cadddr t))) (x (v (cadr t)))) (node5 'call x f args (copy (list-ref t 4)) (o (cdr (cddddr t))))))
+      ((if) (let* ((c (s (cadr t))) (x (copy (caddr t)))) (node4 'if c x (copy (cadddr t)) (o (cddddr t)))))
       ((join) (let* ((body (begin (l (cadr t)) (copy (list-ref t 4)))) (params (map v (caddr t))))
                 (list 'join (a (cadr t)) params (copy (cadddr t)) body)))
       ((loop) (let* ((inits (map a (cadddr t))) (j (l (cadr t))) (params (map v (caddr t)))) (list 'loop j params inits (copy (list-ref t 4)))))
-      ((tail) (node3 'tail (s (cadr t)) (map a (caddr t)) (cdddr t)))
+      ((tail)
+       (let ((f (s (cadr t))) (args (map a (caddr t))) (at (o (cdddr t))))
+         (if (and leave (not (equal? f '(known %trap))))
+             (let ((r (new-var temporary-v))) (node5 'call r f args (leave r) at))
+             (node3 'tail f args at))))
+      ((return) (if leave (leave (a (cadr t))) (list 'return (a (cadr t)))))
       (else (cons (car t) (map a (cdr t)))))))
 
 (define (specialize-types t)
@@ -524,7 +545,10 @@
                       ((if claim define-word! define-type!) (cadr t) result-type)
                       (if (cadr t) (set-var-value! (cadr t) s))
                       (node4 'let (cadr t) s (after-claim (cadr t) claim (specialize-types (cadddr t))) (cddddr t)))))))
-    ((do) (let ((s (specialize-op (cadr t)))) (node3 'do s (specialize-types (caddr t)) (cdddr t))))
+    ((do)
+     (let ((next (caddr t)))
+       (cond ((and (eq? (car (cadr t)) '%line) (eq? (car next) 'call) (inlined-call next (cadr (cadr (cadr t))))) => specialize-types)
+             (else (let ((s (specialize-op (cadr t)))) (node3 'do s (specialize-types next) (cdddr t)))))))
     ((call)
      (match t
        ((_ v f args rest . at)
@@ -537,6 +561,7 @@
                    (define-type! result 'any)
                    (node5 'call result f args
                           (specialize-types (node4 'let v (list '%need-flonum result (list 'quote (or op 'inexact))) rest at)) at)))
+                ((and (not flonum?) (inlined-call t #f)) => specialize-types)
                 (else
                  (let* ((type (if flonum? 'flo (call-fact f args)))
                         (type (cond ((not (and (any-complex?) (eq? type 'any))) type)
@@ -555,9 +580,10 @@
     ((tail)
      (if (arithmetic-call (cadr t))
          (let ((v (new-var 'result))) (specialize-types (node5 'call v (cadr t) (caddr t) (list 'return v) (cdddr t))))
-         (let ((f (known-callee (cadr t) (caddr t))))
-           (note-result! (call-fact f (caddr t)))
-           (if (eq? f (cadr t)) t (node3 'tail f (caddr t) (cdddr t))))))
+         (let ((f (known-callee (cadr t) (caddr t))) (new (inlined-call t #f)))
+           (cond (new (specialize-types new))
+                 (else (note-result! (call-fact f (caddr t)))
+                       (if (eq? f (cadr t)) t (node3 'tail f (caddr t) (cdddr t))))))))
     ((return) (note-result! (fact-of (cadr t))) t)
     ((tail-apply return-to) (note-result! 'any) t)
     ((if)
@@ -730,7 +756,32 @@
 (define (improve procs items roots)
   (forget-places!)
   (if (not items) (map (lambda (p) (improve-procedure (clean-procedure p))) procs)
-      (map improve-procedure (find-places! (map clean-procedure procs) items roots))))
+      (let ((procs (find-places! (map clean-procedure procs) items roots)))
+        (count-calls! procs)
+        (improve-what-is-used procs))))
+
+;; Inlining may have left nobody who mentions a procedure: then it is gone.
+(define (improve-what-is-used procs)
+  (define improved (make-table))         ; label -> improved procedure, or #t: it will be
+  (define waiting '())
+  (define (use! label)
+    (when (and (not (table-has? improved label)) (table-has? procedure-notes label))
+      (table-set! improved label #t)
+      (set! waiting (cons label waiting))))
+  (define (uses! x)
+    (when (and (pair? x) (not (eq? (car x) 'quote)))
+      (if (memq (car x) '(known proc closure)) (use! (cadr x)))
+      (let loop ((l x)) (when (pair? l) (uses! (car l)) (loop (cdr l))))))
+  (for-each use! (cons '%main kept-procedures))
+  (let loop ()
+    (when (pair? waiting)
+      (let* ((label (car waiting)) (new (improve-procedure (notes-proc (table-ref procedure-notes label #f)))))
+        (set! waiting (cdr waiting))
+        (table-set! improved label new)
+        (for-each (lambda (c) (use! (caddr c))) (or (table-ref clause-entries label #f) '()))
+        (uses! (list-ref new 5))
+        (loop))))
+  (filter pair? (map (lambda (p) (table-ref improved (cadr p) #f)) procs)))
 
 ;; The same for a program or module that is linked to the library.
 (define (improve-module procs items roots)
@@ -746,10 +797,16 @@
      (list 'proc label params rest? nfree (clean body) info))))
 
 (define (improve-procedure proc)
+  (let ((new (improve-with-budget proc inline-limit-here)))
+    (or (and (pair? already-inlined) (not (might-be-leaf? new))
+             (let ((old (improve-with-budget proc 0))) (and (might-be-leaf? old) old)))     ; see inline.scm
+        new)))
+(define (improve-with-budget proc budget)
   (match proc
     ((_ label params rest? nfree body info)
      (set! split-budget (if (and exact-names (or flonums-near? (eq? complex-numbers 'used) (mentions-flonums? body))) split-limit 0))
      (set! complex-here? #f)
+     (set! already-inlined '()) (set! inline-budget budget) (set! origins #f)
      (set! mentions (and (> split-budget 0) (make-table)))
      (if mentions (count-mentions! body))
      (let* ((body (find-types proc)) (body (sweep (if complex-here? (complex-as-doubles body) body))) (known (this-known))
