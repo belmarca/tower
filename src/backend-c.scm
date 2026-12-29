@@ -386,7 +386,7 @@
         (%fx-sum-fits? t "!FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
         (%fx-difference-fits? t "!FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
         (%fx-product-fits? t "!FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
-        (%fl+ d "#1 + #2") (%fl- d "#1 - #2") (%fl* d "#1 * #2") (%fl/ d "#1 / #2")
+        (%fl+ d "#1 + #2") (%fl- d "#1 - #2") (%fl* d "#1 * #2") (%fl/ d "#1 / #2") (%fl*alone d "ROUNDED(#1 * #2)")
         (%fl= t "#1 == #2") (%fl< t "#1 < #2") (%fl> t "#1 > #2")
         (%fl<= t "#1 <= #2") (%fl>= t "#1 >= #2") (%root? t "#1 == #1") ; is (flsqrt #2) a number?
         (fixnum->flonum d "(double)UNFIX($1)")
