@@ -1,7 +1,7 @@
 # Adding a target
 
-C is the only target today. This describes what another one would need, to keep the
-design honest: when a change makes a line here false, that is a cost to weigh.
+C is the target that has everything. A second one, WebAssembly, is being made: see the end. This describes what another
+one would need, to keep the design honest: when a change makes a line here false, that is a cost to weigh.
 
 ## What is shared
 
@@ -76,3 +76,60 @@ This is the order in which the C target was made; each step can be tested alone.
 4. Files and strings: the compiler can compile itself for the new target.
    `make check-gambit` shows how to compare: it must produce the same bytes.
 5. `call/cc`, then threads: `tests/threads/stress.scm`.
+
+## WebAssembly
+
+How it works inside, why, and what went wrong on the way: [runtime/wasm/AGENTS.md](../runtime/wasm/AGENTS.md).
+
+    build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm     # the core language
+    node runtime/wasm/tower.js prog.wasm argument ...                    # or deno run -A, gjs, jsc
+
+The compiler writes the bytes of the module itself: no C compiler, assembler or linker takes part. `src/backend-wasm.scm` makes trees of
+WebAssembly from the IR, `src/wasm.scm` turns them into bytes, and `src/wasm-runtime.scm` is the runtime, written as such trees. Values, objects,
+frames and continuations are those of the C target, on a stack of our own in memory; segments are functions that call each other with
+`return_call`. So the engine must have tail calls and bulk memory operations. What a program wants from the system are functions of WASI, preview 1;
+`runtime/wasm/tower.js` provides the few that we use, in any JavaScript engine.
+
+*Memory.* The collector copies (`lib/collector.scm`, a low-level procedure; the rest is in `wasm-runtime.scm`). There are two spaces of the same
+size, which grow to twice that or more when three eighths are alive; at most 4 GB in all. It runs only where a test for space has failed at the start of a
+function, whose arguments are then in a frame: so no value is in a variable of WebAssembly, where nobody could find it.
+
+*Threads* run on one processor, by the same `lib/threads.scm`. There are no signals, so a test for space also serves as a clock: after each quarter of
+a megabyte, or 16384 tests, it looks whether the turn is over. Only programs that can start threads pay for this in loops that allocate nothing.
+
+*Files* are those of WASI, with the error numbers of Linux. `tower.js` also provides `/proc/self/environ`, `/proc/self/cmdline` and `/proc/self/exe`.
+With gjs, files are read and written as a whole. The shell jsc has no directories, no input, no environment, and its status for any failure is 3.
+
+*In a browser* the same loader defines a function, for a page or a worker; nothing else is needed:
+
+    <script src="tower.js"></script>
+    <script>
+        tower("prog.wasm", { args: ["argument"], files: { "/data/x.txt": "hello" }, write: (fd, bytes) => show(new TextDecoder().decode(bytes)) })
+            .then(({ status, files }) => ...)
+    </script>
+
+The files that the program finds and writes are in memory; the comment at the top of `tower.js` has the details. While all threads of the program wait, it has
+left (*Waiting in a page*, below), and the page goes on. While it computes, the page stands still: for more than a moment, use a worker. Chromium and Firefox run all of
+`tests/wasm/run.sh`, but for one test that wants `/usr`, and the compiler compiles itself there, too:
+
+    tests/wasm/run.sh "tests/wasm/browser.py chromium" "tests/wasm/browser.py -w firefox"          # -w: in a worker
+
+*Itself.* The compiler can be such a program, and then needs nothing but an engine:
+
+    build/tower-compiler src/main.scm --library lib/ --wasm -o tower.wasm
+    node runtime/wasm/tower.js tower.wasm src/main.scm --library lib/ --wasm -o again.wasm       # the same bytes
+
+*For debuggers.* Backtraces and descriptions of procedures are those of the C target. The descriptions stand behind the other data, where the collector
+does not look, with a table that has two numbers for each function that calls return to. Programs are not slower for it, but a quarter larger.
+
+*Scheme.* `build/tower-r7rs` takes `--wasm`, too, and `eval` works.
+
+*Host procedures* can have a body for this target, an expression in the core language: see [HOST.md](HOST.md#another-target).
+
+*JavaScript* cannot be called from a program. The design of that is [HOST-JS.md](HOST-JS.md).
+
+*Waiting in a page.* JavaScript does nothing else while a program runs, and a page cannot sleep. So when all threads wait, the program leaves WebAssembly: its
+threads are in memory, on no stack of the engine, so it only has to return, and the loader enters again by `_resume` when the time is up. Elsewhere it sleeps in place.
+
+Missing, and said so by the program when it needs it: other programs (WASI has none: "Function not implemented"), signals, C, and modules that are
+loaded when a program runs. `tests/wasm/run.sh` compares programs with the C target.

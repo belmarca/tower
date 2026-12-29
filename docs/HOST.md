@@ -2,8 +2,8 @@
 
 **Language: Tower Scheme and core.** The examples are in the core language. In Scheme it is the extension `(tower host)`: programs without imports have it, others import it, with [small differences](R7RS.md#tower-host). [Which language?](LANGUAGES.md)
 
-A program can call code written in the language of its *host*, and be called by it. For the C target, the only one
-today, that is C: libraries, the operating system, or a few lines written in place. Nothing in the interface is
+A program can call code written in the language of its *host*, and be called by it. For the C target
+that is C: libraries, the operating system, or a few lines written in place. Nothing in the interface is
 about C, except the text of the bodies, which is tagged with the name of the target. (To write fast code on bytes and
 words that is for all targets, and in our own language, see [LOWLEVEL.md](LOWLEVEL.md).)
 
@@ -393,6 +393,16 @@ the address and thread sanitizers.
 ## Another target
 
 *For JavaScript there is a design of its own: [HOST-JS.md](HOST-JS.md).*
+
+*WebAssembly* has no other language to write bodies in. There the body of a procedure or constant is one expression in the core language, with the
+operations of the compiler, and the parameters as variables:
+
+```scheme
+(define-host (rename (from string) (to string)) int (c "rename(from, to)") (wasm "(%change-files 3 from to)"))
+```
+
+Strings are converted, as bytes; that an argument has its type shows only when the expression uses it. A declaration has the body `(wasm "")`, as there is nothing to
+declare. Types, structures and procedures for the host are not possible: an error says so.
 
 A back end for JavaScript would provide, in `src/host-js.scm`:
 
