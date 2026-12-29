@@ -869,7 +869,8 @@
   (for-each wasm-write-procedure! procs)
   (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
-        (back (and (pair? js-signatures) (wasm-runtime-function '_back))))
+        (back (and (pair? js-signatures) (wasm-runtime-function '_back)))
+        (sync (and (pair? js-signatures) (wasm-runtime-function '_sync))))
     (let loop ()
       (when (pair? wasm-todo)
         (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop))))
@@ -897,4 +898,4 @@
         (let* ((table (+ wasm-info-place (* 8 (array-size wasm-info)))) (functions (wasm-code-table data)))
           (set! wasm-globals (wasm-runtime-globals (+ table (* 8 functions)) end n wasm-info-place table functions))))
       (wasm-write port wasm-base data (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)) (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
-                                                                        (if back (list (list "_back" 0 (wasm-function-index back))) '()))))))
+                                                                        (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '()))))))

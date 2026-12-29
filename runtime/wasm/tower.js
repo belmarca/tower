@@ -264,7 +264,7 @@
     }
     const host = given ? given : isGjs ? gjsHost() : isNode ? nodeHost(process) : shellHost();
     const fs = host.files || wholeFiles(host.simpleFiles), C = fs.constants;
-    const exit = status => { if (fs.flushAll) fs.flushAll(); host.exit(status); throw Object.assign(new Error("exit " + status), { towerExit: true }); };
+    const exit = status => { ended = true; if (fs.flushAll) fs.flushAll(); host.exit(status); throw Object.assign(new Error("exit " + status), { towerExit: true }); };
 
     // ---- WASI
     const errors = { EACCES: 2, EAGAIN: 6, EBADF: 8, EBUSY: 10, EEXIST: 20, EFBIG: 22, EINVAL: 28, EIO: 29, EISDIR: 31, ELOOP: 32, EMFILE: 33, EMLINK: 34, ENAMETOOLONG: 37,
@@ -278,7 +278,7 @@
     const EVENTS = 0x2000000;            // the descriptor on which a program waits for calls of its procedures from JavaScript
     // Procedures of the program that JavaScript holds, and calls of them. allowed: during how many bodies may they be called right now
     const functions = new Map(), incoming = [], calls = new Map();
-    let allowed = 0, called = 0, frame = 0, running = false, exports = null;
+    let allowed = 0, called = 0, frame = 0, running = false, ended = false, exports = null;
     const view = () => new DataView(memory.buffer), bytesAt = (p, n) => new Uint8Array(memory.buffer, p >>> 0, n >>> 0);          // numbers come as signed
     const put32 = (p, n) => view().setUint32(p >>> 0, n, true), put64 = (p, n) => view().setBigUint64(p >>> 0, BigInt(n), true);
 
@@ -515,7 +515,7 @@
     // Run the program until it ends, or leaves
     const run = enter => {
         if (!host.failed) return turn(enter);
-        try { turn(enter); } catch (e) { host.failed(e); }              // also when it has ended, which nobody hears any more
+        try { turn(enter); } catch (e) { if (!e.towerExit) ended = true; host.failed(e); }              // also when it has ended, which nobody hears any more
     };
     // The texts of prog.js find the program that runs by the name tower$text: each entry sets it, and puts back what was there
     const enterWith = enter => {
@@ -755,9 +755,10 @@
             if (f && f.ref && !f.ref.deref()) { forget(id); dropped.push(id); }
         }) : null;
         // The record of a call holds the function until the call is over: so it is not collected while the call waits
-        const make = (id, result) => { const self = (...args) => {
+        const make = (id, result, sync) => { const self = (...args) => {
             const f = functions.get(id);
             if (!f) throw new Error("this procedure of Scheme has been released");
+            if (sync && ended) throw new Error("the program of this procedure of Scheme has ended");
             if (running && !allowed) throw new Error("a procedure of Scheme is called while the program runs: its define-host needs the flag calls-back");
             const n = called = called % 0x40000000 + 1, c = { args, self, value: undefined, error: null };
             calls.set(n, c);
@@ -766,6 +767,15 @@
                 frame = n;
                 allowed = 0;                    // the procedure's own calls say for themselves
                 try { enterWith(() => exports._back(id)); } finally { frame = outer; allowed = may; calls.delete(n); }
+                if (c.error) throw c.error;
+                return c.value;
+            }
+            if (sync) {                         // the program has returned: we enter it, and it answers before anything else runs
+                running = true;
+                frame = n;
+                try { enterWith(() => exports._sync(id)); }
+                catch (e) { if (!e.towerExit) { ended = true; if (host.failed) host.failed(e); } throw e; }
+                finally { running = false; frame = 0; allowed = 0; calls.delete(n); wake(); }      // wake: it may have made threads ready
                 if (c.error) throw c.error;
                 return c.value;
             }
@@ -795,12 +805,12 @@
             rt: {
                 string: readString,
                 object: n => objects[n],
-                function: (id, result) => {
+                function: (id, result, sync) => {
                     if (!id) return null;
                     const f = functions.get(id);
                     let g = f.ref && f.ref.deref();
                     if (!g) {
-                        g = make(id, result);
+                        g = make(id, result, sync);
                         f.ref = G.WeakRef ? new WeakRef(g) : { deref: () => g };
                         if (registry) registry.register(g, id);
                     }

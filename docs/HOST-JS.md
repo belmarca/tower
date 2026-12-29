@@ -1,6 +1,6 @@
 # JavaScript as a host
 
-**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes, objects, promises, procedures and errors work; `(tower js)` is still [a design](#the-design-of-the-rest).
+**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. All of it works: values, objects, promises, procedures, errors, and the library `(tower js)`.
 
 Tower already has an interface to the language of its host: [HOST.md](HOST.md). A body is tagged with its target, `(c "hypot")`, and nothing else in the forms is about C. So JavaScript gets no interface of its own. It gets a tag, `js`,
 and what we know about types and errors stays true.
@@ -87,12 +87,25 @@ The same procedure gives the same function, so `removeEventListener` works. It i
 `promise` and `function`.
 
 - **During a call**, as by `array.sort(f)`: the procedure runs at once, on top of the call. The `define-host` needs the flag `calls-back`, as for C; without it the function throws in JavaScript.
-  That is so also for a handler that the body sets off without meaning to call it, as `el.click()` or `focus()` do: a page reports the exception and goes on, and the handler has not run. Inside, no thread switch happens, so waiting (`sleep`,
-  a channel, a promise) is an error; leaving by a continuation made outside is one, too, and so is calling a continuation again. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
+  That is so also for a handler that the body sets off without meaning to call it, as `el.click()` or `focus()` do: a page reports the exception and goes on, and the handler has not run. Inside, no thread switch happens (`thread-yield` returns at once; output, and input that is there, are no waiting), so waiting (`sleep`,
+  a channel, a promise) is the error "would block in a synchronous call"; leaving by a continuation made outside is one, too, and so is calling a continuation again. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
   again in Scheme as it was.
 - **Later**, as by an event or a timer: a new thread runs the procedure, which may wait; JavaScript gets a promise of the result if it is not `void`, and the promise is rejected by an error.
 
 A program that has given JavaScript a procedure does not end when its last form is done, but goes on while JavaScript holds one, until `(exit)`. (In node, when nothing can call anymore, it ends then.)
+
+**At once: `(function (T ...) R sync)`.** An event handler that calls `preventDefault`, a getter, a comparator that is kept, the render function of a framework: they are called when the program is not in a call, and the caller cannot
+take a promise. With `sync` after the result type, the function answers at once then, too:
+
+```scheme
+(define-host (on-submit! (e element) (f (function (element) void sync))) void (js "e.addEventListener('submit', f);"))
+(on-submit! form (lambda (event) (prevent-default! event)))
+```
+
+When JavaScript has its turn, the program has saved its threads and returned, so nothing of ours is on the stack: the loader enters it, and the procedure runs in a thread of its own, with the parameters of the program. The rules are those of a call:
+no other thread runs, threads that it makes or wakes run at the next turn, an error that it does not handle is thrown in JavaScript, and waiting is an error, "would block in a synchronous call", also for a mutex that a waiting thread holds.
+Output and files that are ready are no waiting. It may call bodies with `calls-back`, which may call back. During a call, a `sync` function is as any other: a body without `calls-back` cannot call it. After the end of the program it throws.
+Without `sync` nothing changes. The two are different functions, also for one procedure. For C, where a callback is always at once, `sync` says nothing.
 
 **Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. `(js-error-object e)`, of `(tower host)`, is what was thrown, a `js` object. A result of the wrong type is an error, too.
 
@@ -105,11 +118,9 @@ import * as js from "./prog.js";
 const { status } = await tower("prog.wasm", { js });
 ```
 
-## The design of the rest
+## `(tower js)`
 
-A design of 29 December 2026.
-
-**A second layer**, `(tower js)`, is a library for code that is known only at run time, a REPL, or exploring. It is written with the first.
+A second layer, written with the first: for code that is known only when the program runs, a REPL, or exploring.
 
 ```scheme
 (import (tower js))
@@ -119,13 +130,23 @@ A design of 29 December 2026.
 (js-call document "querySelector" "h1")         ; => #<js object>, or #f for null
 (define add (js-function "(a, b) => a + b"))    ; from text: the page must allow that
 (add 1 2)                                       ; => 3
+(define clicked (js-procedure (lambda (event) (display "click"))))
+(js-call button "addEventListener" "click" clicked)     ; ... and later removeEventListener with the same
+(js-await (js-call (js-global "globalThis") "fetch" "a.txt"))
 ```
 
-An interface in the style of another system (Gambit's `##inline-host-expression`, say) can be written with `js-function` as a library, too, and is no part of this.
+Values are converted by what they are, at each call:
 
-## Order
+| To JavaScript | From JavaScript |
+|:--|:--|
+| string, character, symbol: a string | a string |
+| exact integer: a number, or a BigInt if a number cannot hold it; another real: a number | a number, as an exact integer if it is a whole number that a number holds exactly; a BigInt, if it is a fixnum |
+| boolean; unspecified: `undefined` | a boolean; `null` and `undefined`: `#f` |
+| bytevector: a `Uint8Array`, a copy | |
+| list, vector: an array | arrays and all other objects: `js` objects |
+| procedure: a function, as `js-procedure` makes; a `js` object: itself | a function: a `js` object |
 
-1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release (built). 3. `(promise T)` (built). 4. `function` (built). 5. `(tower js)`.
+A conversion costs a call into JavaScript for each value, more for each element of a list. Where the code is known, a `define-host` with types is many times faster.
 
 ## Open
 

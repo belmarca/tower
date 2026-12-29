@@ -60,7 +60,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (null? js-functions) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.
@@ -196,6 +196,7 @@
      ;; For `start-over' in %read and %write, which passes -1 - this number: file descriptor * 2 + (1 if for output).
      ($wait-for-file ((sp i) (hp i) (file i)) "" ()
        (if (i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving)) ((call $poll (l 2000000)) ,(wasm-return-word '(l #x35))))
+       ,@(if (null? js-functions) '() (js-no-waiting '(l 5)))
        (call $save-thread sp)
        ,(wasm-set-field '(global.get thread) wasm-thread-waits-field (wasm-fix '(i64.extend_i32_u (i32.shr_u file (i 1)))))
        (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) ,(wasm-fix '(i64.extend_i32_u file)) (global.get thread))
@@ -896,6 +897,7 @@
      (procedure (%yield) ()
        ,(wasm-space-for '(i 0))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
+       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
        (call $look-around)
        (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))) (,(wasm-return-word '(l #x35))))
        (call $save-thread sp)

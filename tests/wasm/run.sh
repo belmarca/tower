@@ -41,6 +41,13 @@ check() {                               # check program argument engine ...
     done
 }
 
+# Is what comes in what the file says?
+same() {
+    [ -f "$1" ] || { echo "$1: no expected output"; return 1; }
+    cat >"$tmp/said"
+    cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300; return 1; }
+}
+
 jobs=0
 while read -r program size; do
     check "$program" "$size" "$@" </dev/null &
@@ -101,35 +108,41 @@ for name in memory javascript; do
     for engine; do
         case $engine in *jsc) end=-- ;; *) end= ;; esac
         case $name,$engine in javascript,*jsc) continue ;; esac                  # that shell has no timers
-        if timeout 60 $engine "$loader" $end "$tmp/$name.wasm" 2>&1 | cmp -s - tests/wasm/$name.out; then echo "tests/wasm/$name.scm, $engine: ok"
+        if timeout 60 $engine "$loader" $end "$tmp/$name.wasm" 2>&1 | same tests/wasm/$name.out; then echo "tests/wasm/$name.scm, $engine: ok"
         else echo "tests/wasm/$name.scm, $engine: FAILED"; : >"$tmp/failed"; fi
     done
 done
 # Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
-for test in js js-r7rs js-objects js-promise js-callbacks; do
-    compiler=tower-compiler; [ $test = js-r7rs ] && compiler=tower-r7rs
+for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-sync js-library; do
+    compiler=tower-compiler; case $test in js-r7rs|js-library) compiler=tower-r7rs ;; esac
     build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
     for engine; do
         case $engine in *jsc|*browser.py*) continue ;; esac
-        if { timeout 60 $engine "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/$test.out; then echo "tests/wasm/$test.scm, $engine: ok"
+        if { timeout 60 $engine "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | same tests/wasm/$test.out; then echo "tests/wasm/$test.scm, $engine: ok"
         else echo "tests/wasm/$test.scm, $engine: FAILED"; : >"$tmp/failed"; fi
         [ "$engine" = node ] || continue
-        if { timeout 60 node tests/wasm/page.js "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/$test.out; then echo "tests/wasm/$test.scm, as in a page: ok"
+        if { timeout 60 node tests/wasm/page.js "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | same tests/wasm/$test.out; then echo "tests/wasm/$test.scm, as in a page: ok"
         else echo "tests/wasm/$test.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
     done
+done
+# After the end of the program, a sync function throws. Only as in a page: in node, the process ends with the program.
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-compiler tests/wasm/js-ended.scm --library lib/ --wasm -o "$tmp/ended.wasm" && { timeout 60 node tests/wasm/page.js "$loader" "$tmp/ended.wasm" 2>&1; echo "status $?"; } | same tests/wasm/js-ended.out
+    then echo "tests/wasm/js-ended.scm, as in a page: ok"; else echo "tests/wasm/js-ended.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
 # Calls that wait while their functions are collected
 for engine; do
     [ "$engine" = node ] || continue
-    if build/tower-compiler tests/wasm/js-events.scm --library lib/ --wasm -o "$tmp/events.wasm" && { timeout 60 node --expose-gc "$loader" "$tmp/events.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/js-events.out
+    if build/tower-compiler tests/wasm/js-events.scm --library lib/ --wasm -o "$tmp/events.wasm" && { timeout 60 node --expose-gc "$loader" "$tmp/events.wasm" 2>&1; echo "status $?"; } | same tests/wasm/js-events.out
     then echo "tests/wasm/js-events.scm, node: ok"; else echo "tests/wasm/js-events.scm, node: FAILED"; : >"$tmp/failed"; fi
 done
 # cond-expand (compilation-target ...): one program, both targets
 for engine; do
     [ "$engine" = node ] || continue
-    if build/tower-r7rs tests/wasm/cond-expand.scm --library lib/ --wasm -o "$tmp/ce.wasm" && { timeout 60 node "$loader" "$tmp/ce.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/cond-expand.out
+    if build/tower-r7rs tests/wasm/cond-expand.scm --library lib/ --wasm -o "$tmp/ce.wasm" && { timeout 60 node "$loader" "$tmp/ce.wasm" 2>&1; echo "status $?"; } | same tests/wasm/cond-expand.out
     then echo "tests/wasm/cond-expand.scm, WebAssembly: ok"; else echo "tests/wasm/cond-expand.scm, WebAssembly: FAILED"; : >"$tmp/failed"; fi
-    if bin/tower tests/wasm/cond-expand.scm -o "$tmp/ce" && { "$tmp/ce" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/cond-expand.c.out
+    if bin/tower tests/wasm/cond-expand.scm -o "$tmp/ce" && { "$tmp/ce" 2>&1; echo "status $?"; } | same tests/wasm/cond-expand.c.out
     then echo "tests/wasm/cond-expand.scm, C: ok"; else echo "tests/wasm/cond-expand.scm, C: FAILED"; : >"$tmp/failed"; fi
     printf '(import (scheme base))\n(cond-expand (,#t 1))\n' >"$tmp/pure.scm"
     case $(bin/tower --r7rs "$tmp/pure.scm" -o "$tmp/pure" 2>&1) in *"an extension of Tower"*) echo "cond-expand with a comma, --r7rs: refused: ok" ;; *) echo "cond-expand with a comma, --r7rs: FAILED"; : >"$tmp/failed" ;; esac
