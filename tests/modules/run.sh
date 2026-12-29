@@ -13,7 +13,7 @@ tmp=$(mktemp -d) || exit 1
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 unset TOWER_CACHE
-[ "$TOWER_GC" = generational ] && modules=.tower/generational || modules=.tower      # where compiled modules are
+[ "$TOWER_GC" = generational ] && modules=.tower/generational/core || modules=.tower/core      # where compiled modules are: `variant' in src/run.scm
 failed=0
 fail() { failed=$((failed + 1)); echo "FAILED: $1"; }
 
@@ -128,7 +128,7 @@ as_from_nothing() {     # is all C what it would be if nothing had been compiled
 compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
     result=$("$tower" run main.scm 2>&1)
-    echo "$1: $result; compiled:" $(find $modules -maxdepth 1 \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" | sed 's/.*\///; s/\.[a-z]*$//' | sort)
+    echo "$1: $result; compiled:" $(find $modules -name '*.parts' -prune -o \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" -print | sed 's/.*\///; s/\.[a-z]*$//' | sort)
 }
 {
     compiled "at first"
@@ -172,6 +172,9 @@ for i in 1 2 3 4 5; do
 done
 ls $modules | grep new && fail "directories left behind"
 echo "modules: several compilers at the same time ok"
+
+#@ variants
+"$here/variants.sh" || failed=$((failed + 1))
 
 #@ main-kept long
 # ---- The main program is kept, too
