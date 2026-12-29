@@ -11,6 +11,9 @@
   (for-each %await-module paths)
   (for-each %import-module paths))
 
+;; A list for a path: only fetched.
+(define (%fetch-module path) (%load-module (list path)))
+
 ;; The loader starts to fetch it, unless it has: then the number of a promise, waited for as a file is (see lib/js.scm); 0 when it is there.
 (define (%await-module path)
   (let ((n (%fetch-module path)))
