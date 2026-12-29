@@ -22,6 +22,7 @@ Gerbil bootstraps from Gambit, always. Tower is a back end that one can choose, 
 | [Gambit mode](#gambit-mode): `--gambit` compiles Scheme written for Gambit, such as what `gxc` writes | `tests/gerbil/gambit.sld`, `tests/gerbil/gambit-*.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | Gambit's threads are Tower's own green threads, on one processor or several | `lib/threads.scm`, `tests/gerbil/gambit-threads.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | `(declare (not interrupts-enabled))`: no other thread runs meanwhile, in both back ends | `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| In a page, the event loop has a turn after 8 ms of computing, so the page is painted meanwhile | `src/wasm-runtime.scm`, `runtime/wasm/tower.js`, `docs/THREADS.md` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | [Smaller programs](#smaller-programs): `--small`, `--no-eval`, `--no-function-names`, `--short-backtraces`, `--keep` | `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 
 #1 shows all of it in one diff until the others are merged. What is left of it then will be split, too.
