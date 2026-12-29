@@ -119,7 +119,7 @@ left (*Promises*, below), and the page goes on. While it computes, the page stan
     tests/wasm/run.sh "tests/wasm/browser.py chromium" "tests/wasm/browser.py -w firefox"          # -w: in a worker
 
 *Size.* A module has what the program reaches, the whole Scheme front end if it mentions `eval`, and the names of its functions for the engine's
-profiler. For a program that is sent to a browser: `--no-eval` ([R7RS.md](R7RS.md)) `--no-function-names` and `--short-backtraces`, which leaves the variables out of backtraces: errors still say which procedure, file and line.
+profiler. For a program that is sent to a browser: `--no-eval` ([R7RS.md](R7RS.md)) `--no-function-names` and `--short-backtraces`, which leaves the variables out of backtraces: errors still say which procedure, file and line. `--small`, for C too, makes fewer copies of code: none of a procedure with optional arguments for each number of them, none of a loop's first round, and versions for flonums only in loops. That is 6% of a large program after brotli, and benchmarks run as fast (what it changes: `use-small-code!` in `src/compile.scm`).
 
 *Itself.* The compiler can be such a program, and then needs nothing but an engine:
 
