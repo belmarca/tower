@@ -119,6 +119,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
 - [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1308 pass, 13 fail that ask for more than the report (docs/R7RS.md)
+- [x] The report sentence by sentence, chapters 2 to 7, as programs that run compiled, with `load`, in the REPL and with `--r7rs`: `tests/r7rs/*-rules.scm`, `ways.sh`
+- [ ] Powers that are not integers: `exp(b log a)` in doubles is off by some units in the last place, `(expt 2 .5)` gives 1.414213562373095. The logarithm
+      needs some more bits than a double has, as in fdlibm's `pow`
+- [ ] `(integer->char #xD800)` should be an error, as no string can hold it: the test is in the primitive (src/backend-c.scm)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
 - [x] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
