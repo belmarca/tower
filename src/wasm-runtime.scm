@@ -42,6 +42,7 @@
 (define waiters 2096)                    ; file descriptor * 2 + (1 if for output), a fixnum; thread
 (define subscriptions 2112)              ; for poll_oneoff
 (define raised 2132)                     ; 1 if the js body just called has thrown: src/host-js.scm
+(define handles 2144)                    ; objects of JavaScript: see `js-runtime-functions' there
 (define left 2128)                       ; 1 if the program has only returned to let JavaScript go on: see $schedule
 (define tables-with-values (list woken others sleepers waiters))
 (define (table-place t) `(i32.load 0 (i ,t))) (define (table-bytes t) `(i32.load 4 (i ,t))) (define (table-first t) `(i32.load 8 (i ,t))) (define (table-count-of t) `(i32.load 12 (i ,t)))
@@ -57,6 +58,7 @@
     (space i 0) (spare i 0) (size i ,first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
+    ,@(if (null? js-functions) '() '((crowded i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.
@@ -194,7 +196,7 @@
      ;; A test has failed. On top of the stack is a frame that starts again what needs so many bytes. Returns into it, with that much space.
      ($pause ((sp i) (hp i) (bytes i)) "" ((f L) (now L))
        (if (i32.lt_s bytes (i 0)) ((return_call $wait-for-file sp hp (i32.sub (i -1) bytes))))
-       (if ,(no-room? 'bytes) ((return_call $collect sp hp bytes)))
+       (if ,(if (null? js-functions) (no-room? 'bytes) `(i32.or ,(no-room? 'bytes) (global.get crowded))) ((return_call $collect sp hp bytes)))
        ;; The test was one of quiet code, so it was room that was lacking. What else waits goes on waiting, for a test of other code.
        (if (global.get quiet) ((global.set quiet (i 0)) ,alarm ,(return-word '(l #x35))))
        (global.set limit (i ,wasm-reserve)) (global.set alarms (i 0))
@@ -219,6 +221,7 @@
                  (return_call $schedule hp)))))
        ,(return-word '(l #x35)))
      ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old i) (old-size i) (failed i) (end i) (free L) (from L) (from-end L))
+       ,@(if (null? js-functions) '() '((global.set crowded (i 0))))
        (set n (i32.sub (global.get high) sp))
        (set old-size (global.get size))
        (set old (select (global.get space) (global.get spare) (i32.lt_u (global.get space) (global.get spare))))      ; the lower one
@@ -250,6 +253,7 @@
        (set free (call %copy-symbol-values! (i64.extend_i32_u (global.get table)) (i64.extend_i32_u (global.get slots)) free from from-end))
        (set free (call %copy-reachable! (i64.extend_i32_u (global.get spare)) (l 0) free from from-end))      ; and what these point to
        ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ roots (* 8 i)) (i 0)))) root-globals (iota (length root-globals)))
+       ,@(if (null? js-functions) '() '((call $js-sweep from from-end)))
        (set hp (i32.wrap_i64 free))
        (set alive (i32.add n (i32.sub hp (global.get spare))))
        (set from (i64.extend_i32_u (choose i new (choose i (i32.eq new old) old (i32.add new (global.get size))) (global.get space))))
@@ -625,6 +629,7 @@
        (if (i32.eq (global.get leaving) (i 1)) ((global.set leaving (i 0)) ,alarm))
        (return))
      ;; Tables. First: at least so many bytes more, all zero, and the entries in order from 0 on.
+     ,@(js-runtime-functions)
      ($enlarge ((t i) (more i)) "" ((old i) (bytes i) (new i) (first i))
        (set old (i32.load 0 t)) (set bytes (i32.load 4 t)) (set first (i32.shl (i32.load 8 t) (i 3)))
        (set new (call $place (i32.add (i32.shl bytes (i 1)) more)))

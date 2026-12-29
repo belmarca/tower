@@ -16,6 +16,12 @@
 
 (define js-functions '())                ; in reverse order
 
+;; A type of define-host-type, or `js', number 0, which is anything: class, release: text, or ""
+(define-record js-type name number class release)
+(define js-types (list (make-js-type 'js 0 "" "")))
+(define (find-js-type base) (find (lambda (t) (eq? (js-type-name t) base)) js-types))
+(define (js-descriptor t) (symbol-append '%type: (js-type-name t)))
+
 ;; ---- How a body is read ----------------------------------------------------------------------------------------
 
 ;; A dotted name is applied to the parameters. A text with `;' or the word `return' is statements. All else is an expression.
@@ -62,7 +68,7 @@
 (define (check-js-type type result? form)
   (let ((base (if (type-is? type 'maybe) (cadr type) type)))
     (if (not (or (assq base js-numbers) (assq base js-big-numbers) (memq base '(double float bool char char32 string bytes buffer))
-                 (and result? (eq? type 'void))))
+                 (find-js-type base) (and result? (eq? type 'void))))
         (host-error (string-append "host type " (with-output-to-string (lambda () (write type))) " is not possible with a js body yet, in") form))))
 
 ;; Is v acceptable? The same as for C; strings may hold a 0.
@@ -76,6 +82,7 @@
     (define check
       (cond ((assq base js-numbers) => (lambda (e) (integer (cadr e) (caddr e))))
             ((assq base js-big-numbers) => (lambda (e) (integer (cadr e) (caddr e))))
+            ((find-js-type base) => (lambda (t) (unless-ok (if (eq? base 'js) `(%js-any? ,v) `(%js-object? ,v ,(js-descriptor t))))))
             (else (case base
                     ((double float) `(if (flonum? ,v) ,v (if (fixnum? ,v) (fixnum->flonum ,v) ,trap)))
                     ((bool) v)
@@ -90,7 +97,10 @@
 (define (js-operands type i)
   (let* ((base (if (type-is? type 'maybe) (cadr type) type))
          (word `($n ,i)) (address `(i32.wrap_i64 ,word)))
-    (cond ((assq base js-numbers) (list (cons "D" `(f64.convert_i64_s ,(unfix word)))))
+    (cond ((find-js-type base)            ; the slot of the object, which its record holds: 0 for #f
+           (let ((slot `(i32.wrap_i64 ,(unfix `(i64.load 14 (i32.wrap_i64 ,word))))))
+             (list (cons "i" (if (type-is? type 'maybe) `(choose i (i64.eq ,word (l #x05)) (i 0) ,slot) slot)))))
+          ((assq base js-numbers) (list (cons "D" `(f64.convert_i64_s ,(unfix word)))))
           ((assq base js-big-numbers) (list (cons "L" (unfix word))))
           ((js-text-type? base)           ; where the bytes are, and how many: -1 for #f
            (let ((length `(i32.wrap_i64 (i64.shr_u (i64.load 0 (i32.sub ,address (i 2))) (l 16)))))
@@ -107,6 +117,7 @@
     (cond ((eq? base 'void) (list "" 'n 'none (lambda (call) call)))
           ((assq base js-numbers) (list "D" 'w 'fix (lambda (call) (fix `(i64.trunc_f64_s ,call)))))
           ((assq base js-big-numbers) (list "L" 'w 'fix (lambda (call) (fix call))))
+          ((find-js-type base) (list "i" 'w 'fix (lambda (call) (fix `(i64.extend_i32_u ,call)))))           ; the slot of the object
           ((js-text-type? base) (list "i" 'w 'fix (lambda (call) (fix `(i64.extend_i32_u ,call)))))       ; the number of the answer
           (else (case base
                   ((double float) (list "D" 'd 'flo (lambda (call) call)))
@@ -142,15 +153,40 @@
                       params given))
          (checked (map (lambda (i) (js-op (string-append "a" (number->string i)))) indices))
          (call (cons op checked))
-         (failed `(%js-raise '#(,name) (%js-error)))     ; taken before the call: threads may switch at it
+         (failed `(%js-raise '#(,name) (%js-error)))     ; what was thrown is taken before the call: threads may switch at it
          (base (if (type-is? result 'maybe) (cadr result) result))
          (answer (js-op "r")))
     (list given
           `(let ,(map list checked values)
              ,(if (eq? result 'void)
                   `(begin ,call (if (%js-failed?) ,failed (if #f #f)))
-                  `(let ((,answer ,call))
-                     (if (%js-failed?) ,failed ,(if (js-text-type? base) `(%js-answer ,answer) answer))))))))
+                  (let ((rest (lambda (value)
+                                `(let ((,answer ,call))
+                                   (if (%js-failed?) ,failed ,value)))))
+                    (cond ((js-text-type? base) (rest `(%js-answer ,answer)))
+                          ((find-js-type base)    ; its record is made before the call, so that nothing can come between: see $js-adopt
+                           => (lambda (t)
+                                `(let ((,(js-op "f") (%record ,(js-descriptor t) 0)))
+                                   ,(rest `(%js-adopt ,answer ,(js-op "f"))))))
+                          (else (rest answer)))))))))
+
+;; (define-host-type name (js "Class") [(release (js "text"))]). The class may be "", or a name that is no class: then there is nothing to check.
+(define (expand-js-type form)
+  (let* ((name (car form))
+         (release? (lambda (x) (and (pair? x) (eq? (car x) 'release))))
+         (release (find release? (cdr form)))
+         (class (host-code-text (select-js-body (filter (lambda (x) (not (release? x))) (cdr form)) form)))
+         (release (if release (host-code-text (select-js-body (cdr release) form)) ""))
+         (number (+ host-type-count 1)))
+    (host-syntax (not (type-value name)) "this host type exists already:" form)
+    (host-syntax (< number 256) "too many host types:" form)
+    (set! host-type-count number)
+    (set! host-types (cons (make-host-type name #f #f number) host-types))
+    (let ((t (make-js-type name number class release)))
+      (set! js-types (cons t js-types))
+      `(begin
+         (define ,(js-descriptor t) (%record #t ',name '(address) (lambda (it) (%js-release it))))
+         (define (,(theirs (symbol-append name '?)) x) (%record? x ,(js-descriptor t)))))))
 
 (define (select-js-body bodies form)
   (let ((target host-target))
@@ -164,7 +200,7 @@
 (define (append-map* f a b) (apply append (map f a b)))
 
 ;; What the program asks of the loader besides the bodies: see lib/js.scm
-(define js-runtime-imports '(("take" . "ii>") ("length" . "i>i") ("error" . ">i")))
+(define js-runtime-imports '(("take" . "ii>") ("length" . "i>i") ("error" . ">i") ("message" . "i>i") ("drop" . "i>")))
 
 (define (js-signature f)
   (string-append (string-append* (append-map* (lambda (p i) (map car (js-operands (cdr p) i))) (js-function-params f) (iota (length (js-function-params f)))))
@@ -192,12 +228,72 @@
    (list (runtime '%js-failed? 't `(i32.load 0 (i ,raised)) '(i 0))
          (runtime '%js-error 'w (fix `(i64.extend_i32_u (call ,(js-op "error")))) '(l 5))
          (runtime '%js-length 'w (fix `(i64.extend_i32_u (call ,(js-op "length") (i32.wrap_i64 ,(unfix '$1))))) '(l 5))
-         (runtime '%js-take! 'n `(call ,(js-op "take") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))) '(seq)))))
+         (runtime '%js-message 'w (fix `(i64.extend_i32_u (call ,(js-op "message") (i32.wrap_i64 ,(unfix '$1))))) '(l 5))
+         (runtime '%js-take! 'n `(call ,(js-op "take") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))) '(seq))
+         (runtime '%js-adopt 'w `(call $js-adopt (i32.wrap_i64 ,(unfix '$1)) $2) '(l 5))
+         (runtime '%js-release 'n '(call $js-release $1) '(seq))
+         ;; Has this record a field 4?
+         (list '%js-carries? 't #f '(i64.gt_u (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 2))) (l 16)) (l 4))))))
 
 (add-primitive! '%js-failed? 0 'bool)
 (add-primitive! '%js-error 0 'fix)
 (add-primitive! '%js-length 1 'fix)
 (add-primitive! '%js-take! 2 'none)
+(add-primitive! '%js-message 1 'fix)
+(add-primitive! '%js-adopt 2 'any)
+(add-primitive! '%js-release 1 'none)
+(add-primitive! '%js-carries? 1 'bool)
+
+;; What the runtime has for objects, src/wasm-runtime.scm: the table at `handles', [address][bytes][new since the last collection][how many may be new].
+;; Entry n is the record that stands for the object in slot n, or 0. The collector does not look there: an object that nobody else refers to is gone, and
+;; its slot is emptied. So the same object has the same record, and `eq?' works.
+(define (js-runtime-functions)
+  (define at `(i32.add (i32.load 0 (i ,handles)) (i32.shl slot (i 3))))
+  `(($js-adopt ((slot i) (fresh L)) "L" ((p i) (w L) (bytes i) (new i))         ; the record of the slot; if it has none, fresh
+      (if (i32.eqz slot) ((return (l #x05))))
+      (set bytes (i32.load 4 (i ,handles)))
+      (if (i32.ge_u (i32.shl slot (i 3)) bytes)
+          ((set new (i32.add (i32.shl slot (i 4)) (i 4096)))
+           (set p (call $place new))
+           (memory.copy p (i32.load 0 (i ,handles)) bytes)
+           (i32.store 0 (i ,handles) p) (i32.store 4 (i ,handles) new)))
+      (set p ,at)
+      (set w (i64.load 0 p))
+      (if (i64.ne w (l 0)) ((return w)))
+      (i64.store 14 (i32.wrap_i64 fresh) ,(fix '(i64.extend_i32_u slot)))
+      (i64.store 0 p fresh)
+      (set new (i32.add (i32.load 8 (i ,handles)) (i 1)))
+      (i32.store 8 (i ,handles) new)
+      ;; Many new objects: collect at the next test for space, so that the dead ones do not stay.
+      (if (i32.gt_u new (choose i (i32.gt_u (i32.load 12 (i ,handles)) (i ,js-crowd)) (i32.load 12 (i ,handles)) (i ,js-crowd)))
+          ((global.set crowded (i 1)) ,alarm))
+      (return fresh))
+    ($js-release ((record L)) "" ((slot i))
+      (set slot (i32.wrap_i64 ,(unfix '(i64.load 14 (i32.wrap_i64 record)))))
+      (if (i32.eqz slot) ((return)))
+      (i64.store 14 (i32.wrap_i64 record) (l 0))
+      (i64.store 0 ,at (l 0))
+      (call ,(js-op "drop") slot)
+      (return))
+    ($js-sweep ((from L) (from-end L)) "" ((slot i) (end i) (w L) (a L) (first L) (alive i))   ; after all that can be reached has been copied
+      (set end (i32.shr_u (i32.load 4 (i ,handles)) (i 3)))
+      (block done (loop again
+        (if (i32.ge_u slot end) ((br done)))
+        (set w (i64.load 0 ,at))
+        (if (i64.ne w (l 0))
+            ((set a (i64.sub w (l 2)))
+             (if (i32.and (i64.ge_u a from) (i64.lt_u a from-end))
+                 ((set first (i64.load 0 (i32.wrap_i64 a)))
+                  (if (i64.eq (i64.and first (l 255)) (l #x65))
+                      ((i64.store 0 ,at (i64.add (i64.shr_u first (l 8)) (l 2))) (set alive (i32.add alive (i 1))))
+                      ((i64.store 0 ,at (l 0)) (call ,(js-op "drop") slot))))
+                 ((set alive (i32.add alive (i 1)))))))
+        (set slot (i32.add slot (i 1)))
+        (br again)))
+      (i32.store 8 (i ,handles) (i 0))
+      (i32.store 12 (i ,handles) alive)
+      (return))))
+(define js-crowd 10000)
 
 ;; ---- prog.js ----------------------------------------------------------------------------------------------------------
 
@@ -235,6 +331,9 @@
                   (else (set! before (append before (list (string-append "const b" i " = rt.bytes(" a ", n" i ");"))))
                         (set! after (append after (list (string-append "rt.back(b" i ", " a ");"))))
                         (set! given (append given (list (string-append "b" i)))))))
+               ((find-js-type b)
+                (set! in (append in (list a)))
+                (set! given (append given (list (string-append "rt.object(" a ")")))))
                (else
                 (set! in (append in (list a)))
                 (set! given (append given (list (case b
@@ -245,6 +344,11 @@
     (let* ((call (string-append "tower$" (number->string (js-function-number f)) "(" (string-join given ", ") ")"))
            (range (lambda (e) (string-append (if (cadr e) (number->string (cadr e)) "null") ", " (if (caddr e) (number->string (caddr e)) "null"))))
            (answer (cond ((eq? base 'void) (string-append call ";"))
+                         ((find-js-type base)
+                          => (lambda (t)
+                               (let ((n (number->string (js-type-number t))))
+                                 (string-append "return rt.keep(" call ", " n ", " (if (equal? (js-type-class t) "") "null" (string-append "tower$class" n)) ", " maybe
+                                                ", \"" (symbol->string base) "\");"))))
                          ((assq base js-numbers) => (lambda (e) (string-append "return rt.int(" call ", " (range e) ", \"" (symbol->string base) "\");")))
                          ((assq base js-big-numbers) => (lambda (e) (string-append "return rt.big(" call ", " (range e) ", \"" (symbol->string base) "\");")))
                          (else (case base
@@ -259,7 +363,25 @@
       (string-append "    " (number->string (js-function-number f)) ": (" (string-join in ", ") ") => { "
                      (if (null? before) "" (string-append (string-join before " ") " ")) try " },\n"))))
 
-(define (js-code) (let ((l (reverse js-functions))) (string-append (string-append* (map js-body l)) "\nexport default rt => ({\n" (string-append* (map js-glue l)) "});\n")))
+(define (js-type-text t)
+  (let ((n (number->string (js-type-number t))) (name (symbol->string (js-type-name t))) (class (js-type-class t)) (release (js-type-release t)))
+    (string-append
+     (if (equal? class "") ""
+         (string-append "// " name "\nconst tower$class" n " = x => { const c = (\n" class "\n); return typeof c !== \"function\" || x instanceof c; };\n"))
+     (if (equal? release "") ""
+         (string-append "// releases a " name "\nconst tower$release" n
+                        (case (js-text-kind release)
+                          ((name) (string-append " = it => " release "(it);\n"))
+                          ((expression) (string-append " = it => (\n" release "\n);\n"))
+                          (else (string-append " = function (it) {\n" release "\n};\n"))))))))
+(define (js-code)
+  (let ((l (reverse js-functions)) (types (reverse js-types)))
+    (string-append (string-append* (map js-type-text types)) (string-append* (map js-body l))
+                   "\nexport default rt => {\n"
+                   (string-append* (map (lambda (t) (let ((n (number->string (js-type-number t))))
+                                                      (if (equal? (js-type-release t) "") "" (string-append "    rt.release(" n ", tower$release" n ");\n"))))
+                                        types))
+                   "    return {\n" (string-append* (map js-glue l)) "    };\n};\n")))
 (define (js-module-name) (string-append "js:" (number->string (bitwise-and (content-hash (js-code)) #xFFFFFFFFFFFFFFF) 16)))
 
 (define (js-file)

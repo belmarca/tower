@@ -1,6 +1,6 @@
 # JavaScript as a host
 
-**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes and errors work; objects, promises, callbacks and `(tower js)` are still [a design](#the-design-of-the-rest).
+**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes, objects and errors work; promises, callbacks and `(tower js)` are still [a design](#the-design-of-the-rest).
 
 Tower already has an interface to the language of its host: [HOST.md](HOST.md). A body is tagged with its target, `(c "hypot")`, and nothing else in the forms is about C. So JavaScript gets no interface of its own. It gets a tag, `js`,
 and what we know about types and errors stays true.
@@ -33,11 +33,25 @@ In expressions and statements the parameters are variables of the same names, wh
 | `bytes` | `Uint8Array` | **a copy**, for as long as JavaScript wants it |
 | `buffer` | `Uint8Array` | a copy, copied back when the call is over, also if it threw |
 | `(maybe string)`, `(maybe bytes)` | T or `null`; a result may be `undefined` | `#f` |
+| a type of `define-host-type` | the object | opaque to us; see below |
+| `js` | anything | an object to us, too: a number as well as a `Date`; `(maybe js)` gives `#f` for `null` and `undefined` |
 | `void` | | only for results |
+
+**Objects.**
+
+```scheme
+(define-host-type element (js "HTMLElement") (release (js "remove")))      ; class, and what to do at the end: both may be left out
+(define-host (element-by-id (id string)) (maybe element) (js "document.getElementById(id)"))
+(define-host (set-text! (e element) (text string)) void (js "e.textContent = text;"))
+```
+
+`element?` is true of them. If the class is one, a result is checked with `instanceof`. For us an object is a number, and a slot in a table of the loader. The same object of the same type is the same value, so `eq?` works. When our collector
+finds that nobody has it any more, the slot is emptied, and the `release` of the type runs; it must not be async, and an exception in it is only printed. Many new objects start a collection, so that the dead ones do not stay.
+`(host-release! x)` does it now. A cycle through both sides is never found, as with all pairs of collectors.
 
 **JavaScript never gets a view of our memory.** The collector moves objects, and memory can grow, which detaches all views.
 
-**Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. So is a result of the wrong type.
+**Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. `(js-error-object e)`, of `(tower host)`, is what was thrown, a `js` object. A result of the wrong type is an error, too.
 
 **Two files.** The compiler writes the bodies as ordinary functions into `prog.js`, next to `prog.wasm`; no `new Function`, which many pages forbid (Content-Security-Policy). `prog.wasm` imports them with the types of their parameters, from a module
 whose name holds a hash of `prog.js`, so two files that do not belong together are refused at once. A program without `js` bodies writes no `.js`, imports nothing new, and still runs where there is no JavaScript. In node, deno and gjs the loader
@@ -53,9 +67,6 @@ const { status } = await tower("prog.wasm", { js });
 A design of 29 December 2026.
 
 ```scheme
-(define-host-type element (js "HTMLElement"))
-(define-host (element-by-id (id string)) (maybe element) (js "document.getElementById(id)"))
-(define-host (set-text! (e element) (text string)) void (js "e.textContent = text;"))
 (define-host (on-click! (e element) (f (function () void))) void (js "e.addEventListener('click', f);"))
 
 (define-host (fetch-text (url string)) (promise string)                                  ; the only new type
@@ -81,15 +92,10 @@ An interface in the style of another system (Gambit's `##inline-host-expression`
 | Type | In JavaScript | |
 |:--|:--|:--|
 | `(function (T ...) T)` | a function | see *Being called* |
-| a type of `define-host-type` | the object | opaque; the body, if it is a class, is checked with `instanceof` |
-| `js` | anything | an opaque object, for the second layer |
 
-## Objects, and who releases them
+## Procedures of ours that they hold
 
-- **An object of theirs that we hold** is a number for us, and a slot in a table for them. When our collector finds that nobody has the number any more, the slot is emptied, as `release` is called for C. `(host-release! x)` does it now.
-  The same object gets the same slot, so `eq?` works.
-- **A procedure of ours that they hold** is kept until JavaScript drops the function (`FinalizationRegistry`), or `host-release!`.
-- A cycle through both sides is never found. This is so for all pairs of collectors; the manual must say it.
+A procedure that JavaScript holds is kept until it drops the function (`FinalizationRegistry`), or `host-release!`.
 
 ## Being called
 
@@ -102,11 +108,11 @@ A result of type `(promise T)` makes the *thread* wait, not the program: `(fetch
 
 ## More about errors
 
-A promise that is rejected is an error at the place of the call, too. `(js-error-object e)` is what was thrown. An error in a procedure of ours that JavaScript has called is thrown there.
+A promise that is rejected is an error at the place of the call, too. An error in a procedure of ours that JavaScript has called is thrown there.
 
 ## Order
 
-1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release. 3. `(promise T)`. 4. `function`. 5. `(tower js)`.
+1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release (built). 3. `(promise T)`. 4. `function`. 5. `(tower js)`.
 
 ## Open
 

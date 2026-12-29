@@ -7,7 +7,7 @@
 ;; Not part of programs that contain `eval': there is no C compiler for them.
 
 (define host-forms '(define-host define-host-constant define-host-type define-host-struct define-for-host host-declare host-link))
-(define host-procedures '(host-value? host-address host-release! host-released?))
+(define host-procedures '(host-value? host-address host-release! host-released? js-error-object))
 
 (define their-identifiers '())           ; ((symbol . identifier) ...) of the form being expanded, that of what it defines first
 (define current-host-form #f)

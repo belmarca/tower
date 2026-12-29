@@ -409,6 +409,10 @@ writes `prog.js`, which exports `module` (that name) and as default a function: 
 - **An exception must not pass through WebAssembly.** The wrapper catches it, keeps it and sets the word at 2132 (`raised`). The program looks there right after the call, and takes the message **in the same segment** (`%js-error` as an argument of
   `%js-raise`). It first did so in `%js-raise`, after a test for space: another thread then found the flag set, and raised the wrong error.
 - **A result nobody uses** would leave the call out: templates of imports are dropped, not skipped.
+- **Objects** are records whose address is a slot in the loader's table. Our table from slot to record, at `handles`, is one the collector does not look at; `$js-sweep` follows the forwarding words after copying, and tells the loader
+  what has died. The record for a result is allocated *before* the call, and `$js-adopt` stores it in the same segment: so no thread and no collection can come between, and no count of hand-outs is needed.
+- **A collection can be asked for** by failing the next test for space (`alarm`), with the global `crowded`. Setting `limit` to the largest number does not work: threaded code adds to it.
+- None of this is in a program without `js` bodies: `$pause`, `$collect` and the globals are as before.
 
 ## 18. Calling JavaScript, and promises
 

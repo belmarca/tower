@@ -619,15 +619,34 @@
     const ascii = s => { if (s.length > 32) return false; for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) return false; return true; };
     const jsRuntime = () => {
         const answers = new Map();                  // strings and bytes on their way to the program: a string of ASCII, or bytes
-        let last = 0, thrown;
+        let last = 0, thrown, pending = "";
         const keep = x => { last = (last + 1) % 0x40000000 || 1; answers.set(last, x); return last; };
         const keepText = s => keep(ascii(s) ? s : encode(s));
-        const wrong = (type, x) => new TypeError("the result is not of type " + type + ": " + shown(x));
+        // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
+        const objects = [null], types = [], free = [], slots = [], releases = [];
+        const fill = (x, type) => {
+            const n = free.length ? free.pop() : objects.length;
+            objects[n] = x;
+            types[n] = type;
+            return n;
+        };
+        G.towerObjects = () => objects.length - 1 - free.length;        // how many slots are in use: for tests and debugging
+        const wrong = (type, x) => Object.assign(new TypeError("the result is not of type " + type + ": " + shown(x)), { ours: true });
         const none = x => x === null || x === undefined;
         const largest = 1n << 60n;                  // fixnums are of 61 bits
         return {
             rt: {
                 string: readString,
+                object: n => objects[n],
+                release: (type, f) => { releases[type] = f; },
+                keep: (x, type, isOne, maybe, name) => {
+                    if (none(x)) { if (maybe) return 0; if (type) throw wrong(name, x); }
+                    else if (isOne && !isOne(x)) throw wrong(name, x);
+                    const known = slots[type] || (slots[type] = new Map());
+                    let n = known.get(x);
+                    if (n === undefined) known.set(x, n = fill(x, type));
+                    return n;
+                },
                 bytes: (p, n) => n < 0 ? null : bytesAt(p, n).slice(),
                 back: (bytes, p) => { if (bytes) bytesAt(p, bytes.length).set(bytes); },
                 fail: e => { thrown = e; view().setUint32(RAISED, 1, true); },
@@ -638,7 +657,7 @@
                 },
                 big: (x, low, high, type) => {
                     if (typeof x !== "bigint" || low !== null && x < 0n) throw wrong(type, x);
-                    if (x >= largest || x < -largest) throw new RangeError("the result does not fit in a fixnum: " + x);
+                    if (x >= largest || x < -largest) throw Object.assign(new RangeError("the result does not fit in a fixnum: " + x), { ours: true });
                     return x;
                 },
                 bool: x => { if (typeof x !== "boolean") throw wrong("bool", x); return x ? 1 : 0; },
@@ -667,11 +686,22 @@
                     if (typeof x === "string") for (let i = 0; i < x.length; i++) m[p + i] = x.charCodeAt(i);
                     else m.set(x, p);
                 },
+                // A slot of its own, which is not among `slots': nobody else can know it before the program does
                 error: () => {
                     const e = thrown;
                     thrown = undefined;
                     view().setUint32(RAISED, 0, true);
-                    return keepText(messageOf(e));
+                    if (e && e.ours) { pending = messageOf(e); return 0; }          // we have found it: there is nothing of theirs to hold
+                    return fill(e, -1);
+                },
+                message: n => keepText(n ? messageOf(objects[n]) : pending),
+                drop: n => {
+                    const x = objects[n], type = types[n];
+                    if (type >= 0) slots[type].delete(x);
+                    objects[n] = undefined;
+                    free.push(n);
+                    // Not to be thrown through the collector, which is what calls us
+                    if (releases[type]) try { releases[type](x); } catch (e) { console.error(e); }
                 },
             },
         };
