@@ -277,7 +277,7 @@
           (srfi 69) (only (srfi 160 f64) f64vector f64vector? f64vector-length f64vector-ref f64vector-set! make-f64vector f64vector->list)
           (prefix (only (tower threads) thread-yield thread-interrupt! new-mutex mutex-lock! mutex-unlock!) t:)
           (prefix (only (tower core) %new-thread %begin-thread! %report-failure %rewind! %winds thread-result set-thread-result! set-thread-pending! thread-waiting thread-more
-                        thread-slot set-thread-slot! %abandon! %abandon-all! %own! %enter-mutex! %unlock! %wait-until %wait-for-end %late? %from-now %queue-add %no-queue %queue-empty?
+                        thread-slot set-thread-slot! %abandon! %abandon-all! %own! %end-thread %enter-mutex! %unlock! %wait-until %wait-for-end %late? %from-now %queue-add %no-queue %queue-empty?
                         %notify-one! %notify-all! %adopt!) t:) (prefix (srfi 18) s:)
           (only (tower host) define-host host-declare host-value? host-address host-release! host-released?) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-not bitwise-xor first-set-bit bit-count bitwise-nand bitwise-nor bitwise-andc1 bitwise-andc2 bitwise-orc1 bitwise-orc2 bitwise-eqv bitwise-if any-bit-set? every-bit-set? bit-field copy-bit bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))

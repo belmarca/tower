@@ -37,7 +37,7 @@
 (define-syntax prev-of (syntax-rules () ((_ t) (|##vector-ref| t 14))))
 (define-syntax next-of (syntax-rules () ((_ t) (|##vector-ref| t 15))))
 (define (join-group! t)
-  (let ((r (group-threads (thread-thread-group t))))
+  (let ((r (|##vector-ref| (field t 3) 5)))               ; the ring of its group
     (with-groups (let ((last (prev-of r))) (%set-record-word! t 14 last) (%set-record-word! t 15 r) (%set-record-word! last 15 t) (%set-record-word! r 14 t)))))
 (define (leave-group! t)
   (if (next-of t)
@@ -62,14 +62,19 @@
   (5 thread-actor set-thread-actor!) (6 macro-thread-mailbox set-thread-mailbox!) (7 thread-specific thread-specific-set!) (8 thread-end set-thread-end!)
   (9 thread-result set-thread-result!) (10 thread-leave set-thread-leave!) (11 thread-waiting set-thread-waiting!) (12 thread-limit set-thread-limit!)
   (13 thread-condvar set-thread-condvar!) (14 thread-prev set-thread-prev!) (15 thread-next set-thread-next!))
+;; Where making, starting, ending and joining a thread read and write a field of a thread that they know to be one: no test, no call.
+(define-syntax field (syntax-rules () ((_ t i) (|##vector-ref| t i))))
+(define-syntax field! (syntax-rules () ((_ t i x) (%set-record-word! t i x))))
+(define-syntax running-of (syntax-rules () ((_ t) (field t 4))))
+(define-syntax end-of (syntax-rules () ((_ t) (field t 8))))
 (define (make-thread-of thunk name group actor end) (new-thread thunk name group #f actor #f (|##void|) end #f #f #f #f #f #f #f))
 (define |##primordial-thread| (make-thread-of #f 'primordial primordial-group #f 'running))
-(define (current-thread) (let ((s (%thread))) (or (and s (t:thread-result s)) |##primordial-thread|)))
+(define (current-thread) (let ((s (%thread))) (or (and s (|##vector-ref| s 5)) |##primordial-thread|)))       ; 5: the result of a thread of the core
 
 ;; Tower makes threads when somebody first asks for the current one, and from then on locks its ports: so we ask only when a second one is wanted
 (define (primordial!)
-  (if (not (thread-running |##primordial-thread|))
-      (let ((s (s:current-thread))) (t:set-thread-result! s |##primordial-thread|) (set-thread-running! |##primordial-thread| s))))
+  (if (not (running-of |##primordial-thread|))
+      (let ((s (s:current-thread))) (t:set-thread-result! s |##primordial-thread|) (field! |##primordial-thread| 4 s))))
 (define (core-thread) (primordial!) (%thread))       ; ours, as the core knows it
 
 (define (make-thread-in thunk name group)
@@ -80,28 +85,28 @@
 (define make-thread                       ; thunk [name group]
   (case-lambda
     ((thunk) (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE 'make-thread (list thunk) 1))
-             (make-thread-in thunk (|##void|) (thread-thread-group (current-thread))))
+             (make-thread-in thunk (|##void|) (field (current-thread) 3)))
     ((thunk . l) (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE 'make-thread (cons thunk l) 1))
                  (make-thread-in thunk (given l (|##void|)) (given (but-first l) (thread-thread-group (current-thread)))))))
 ;; No name: Tower keeps a list of those that have one, and each new one looks through it
 (define (tower-thread! t)
-  (or (thread-running t)
+  (or (running-of t)
       (begin (primordial!)
              (let ((s (t:%new-thread (lambda () (run-thread t)) '() leave-winds t:%report-failure)))
-               (t:set-thread-pending! s 'new) (t:set-thread-result! s t) (set-thread-running! t s) s))))
+               (t:set-thread-pending! s 'new) (t:set-thread-result! s t) (field! t 4 s) s))))
 (define (leave-winds) (t:%rewind! (t:%winds) '()))
 (define (make-root-thread thunk . l) (apply make-thread thunk l))
 (define (construct-actor-thread state locals) (make-thread-of #f #f primordial-group (vector state locals) 'new))
 (define (thread-init! t thunk . l)
   (set-thread-thunk! t thunk) (set-thread-name! t (given l (|##void|))) (set-thread-group! t (given (but-first l) (thread-thread-group (current-thread)))) (set-thread-end! t 'ready)
   t)
-(define (over? t) (let ((end (thread-end t))) (or (eq? end 'normal) (eq? end 'raised) (eq? end 'terminated))))
+(define (over? t) (let ((end (end-of t))) (or (eq? end 'normal) (eq? end 'raised) (eq? end 'terminated))))
 (define (macro-thread-end-condvar t)     ; #f when it is over. Whoever joins a thread waits for this, says `thread-state'
   (and (not (over? t)) (or (thread-condvar t) (begin (set-thread-condvar! t (make-condition-variable)) (thread-condvar t)))))
 (define (finish! t end result)
   (if (not (over? t))
       (begin
-        (set-thread-result! t result) (set-thread-waiting! t #f) (set-thread-end! t end) (set-thread-leave! t #f)
+        (field! t 9 result) (field! t 11 #f) (field! t 8 end) (field! t 10 #f)
         (leave-group! t))))
 
 (define (thread-type-name) 'THREAD)
@@ -109,25 +114,30 @@
   (syntax-rules () ((_ test? type who x i arguments ...) (if (not (test? x)) (raise-type-error (type) who (list x arguments ...) i)))))
 (define (thread-start! t)
   (check thread? thread-type-name thread-start! t 1)
-  (if (not (eq? (thread-end t) 'ready))
-      (raise (make-gambit-exception (if (eq? (thread-end t) 'new) 'uninitialized-thread-exception 'started-thread-exception) 'procedure thread-start! 'arguments (list t))))
+  (if (not (eq? (end-of t) 'ready))
+      (raise (make-gambit-exception (if (eq? (end-of t) 'new) 'uninitialized-thread-exception 'started-thread-exception) 'procedure thread-start! 'arguments (list t))))
   (let ((s (tower-thread! t)))
     (if (not (next-of t)) (join-group! t))           ; made otherwise than by `make-thread'
-    (set-thread-end! t 'running)
+    (field! t 8 'running)
     (t:%begin-thread! s)
     t))
-;; It ends by returning, or by calling (thread-leave t) from anywhere in it. Like Gambit, we run no `after' of `dynamic-wind' on the way out: we
-;; take the winds away first (those of Tower are bound to #t, see lib/r7rs/threads.scm).
-(define (leave! t how) (%with-binding #t '() (lambda () ((thread-leave t) how))))
-;; The core's thread of t runs this; its parameters are those of when it was made. Outside of its own handlers is that of the primordial thread.
+;; It ends by returning, or by (leave! t how) from anywhere in it, how being (end . result): then its stack is left where it is, as the core does
+;; with a thread that fails, and like Gambit we run no `after' of `dynamic-wind' (but for a graft). `thread-leave' is the dynamic state that it began with, while it
+;; runs: no winds, the parameters of when it was made, and outside of its own handlers that of the primordial thread. How may also be a thunk,
+;; grafted on its last continuation: it runs in that state, and may leave once more.
+(define (leave! t how)
+  (if (procedure? how) (t:%rewind! (t:%winds) '()))       ; to go there, as a continuation does, the afters run; to end otherwise, they do not
+  (%set-dynamic! (thread-leave t))
+  (let ((how (if (procedure? how) (cons 'normal (how)) how)))
+    (finish! t (car how) (cdr how))
+    (t:%end-thread (%thread) #t t)))       ; the result of the core's thread stays ours
 (define (run-thread t)
-  (%set-dynamic! (cons '(#t) (cons (cons 'handlers (cons base-handler (%handlers))) (%dynamic))))       ; no winds yet
-  (let ((how (r7:call/cc (lambda (k)
-               (set-thread-leave! t k)
-               (cons 'normal ((thread-thunk t)))))))
-    (let ((how (if (procedure? how) (cons 'normal (how)) how)))     ; what is grafted on its last continuation; it may leave once more
-      (finish! t (car how) (cdr how))
-      t)))
+  (let* ((d (%dynamic))                    ; its first entry: the handlers that the core has just bound
+         (base (cons '(#t) (cons (cons 'handlers (cons base-handler (cdr (car d)))) d))))
+    (field! t 10 base)
+    (%set-dynamic! base))
+  (finish! t 'normal ((field t 1)))
+  t)
 (define (base-handler x) (|##primordial-exception-handler| x))
 (define (|##thread-end-with-uncaught-exception!| x)
   (let* ((t (current-thread)) (leave (thread-leave t))) (if leave (leave! t (cons 'raised x)) (|##repl-exception-handler-hook| x #f))))
@@ -151,31 +161,42 @@
         ((eq? t (current-thread)) (if (thread-leave t) (leave! t (cons 'terminated #f)) (exit 0)))
         ((not (eq? (thread-end t) 'running))        ; the core ends it too: its mutexes are abandoned
          (finish! t 'terminated #f) (if (thread-running t) (s:thread-terminate! (thread-running t))))
-        (else (interrupt! t (lambda () (if (thread-leave t) (leave! t (cons 'terminated #f))))) (wait-for-end t #f)))
+        (else (interrupt! t (lambda () (if (thread-leave t) (leave! t (cons 'terminated #f))
+                                        (begin (finish! t 'terminated #f) (t:%end-thread (%thread) #t t)))))     ; it has hardly begun
+              (wait-for-end t #f)))
   (|##void|))
 
 ;; While it waits, a thread says for what.
 (define-syntax waiting
   (syntax-rules ()
     ((_ what limit form)
-     (let ((t (current-thread))) (set-thread-limit! t limit) (set-thread-waiting! t what) (let ((r form)) (set-thread-waiting! t #f) (set-thread-limit! t #f) r)))))
+     (let ((t (current-thread))) (%set-record-word! t 12 limit) (%set-record-word! t 11 what) (let ((r form)) (%set-record-word! t 11 #f) (%set-record-word! t 12 #f) r)))))
 (define late (list 'late))
 (define (after-end s) (if (t:thread-more s) (t:%abandon-all! s)))       ; that this is done when we return
 (define (until-of limit) (and limit (t:%from-now (max 0 (- (s:time->seconds limit) (current-second))))))       ; nanoseconds, as the core counts
 (define (wait-for-end t limit)            ; #f if it was too late
   (cond ((over? t) #t)
-        ((eq? (thread-end t) 'running)
-         (let ((s (thread-running t))) (and (waiting t limit (t:%wait-for-end s (until-of limit))) (begin (after-end s) #t))))
+        ((eq? (end-of t) 'running)
+         (let ((s (running-of t))) (and (waiting t limit (t:%wait-for-end s (until-of limit))) (begin (after-end s) #t))))
         ((and limit (>= (current-second) (s:time->seconds limit))) #f)
         (else (s:thread-sleep! .01) (wait-for-end t limit))))         ; it has not been started yet
-(define (thread-join! t . l)
-  (define (fail kind . fields) (raise (apply make-gambit-exception kind 'procedure thread-join! 'arguments (cons t l) fields)))
-  (if (not (thread? t)) (raise-type-error 'THREAD thread-join! (cons t l) 1))
-  (if (pair? l) (check-limit '|#f or REAL or TIME object| thread-join! (cons t l) 2 (car l)))
-  (cond ((not (wait-for-end t (limit-of (given l #f)))) (if (and (pair? l) (pair? (cdr l)) (not (absent? (cadr l)))) (cadr l) (fail 'join-timeout-exception)))
-        ((eq? (thread-end t) 'normal) (thread-result t))
-        ((eq? (thread-end t) 'raised) (fail 'uncaught-exception 'reason (thread-result t)))
-        (else (fail 'terminated-thread-exception))))
+(define (join-failed t arguments kind . fields) (raise (apply make-gambit-exception kind 'procedure thread-join! 'arguments arguments fields)))
+(define (joined t arguments)              ; t is over: its result, or why it has none
+  (case (end-of t)
+    ((normal) (field t 9))
+    ((raised) (join-failed t arguments 'uncaught-exception 'reason (field t 9)))
+    (else (join-failed t arguments 'terminated-thread-exception))))
+(define thread-join!                      ; t [timeout [value]]
+  (case-lambda
+    ((t) (if (not (thread? t)) (raise-type-error 'THREAD thread-join! (list t) 1))
+         (wait-for-end t #f)
+         (if (eq? (end-of t) 'normal) (field t 9) (joined t (list t))))
+    ((t . l)
+     (if (not (thread? t)) (raise-type-error 'THREAD thread-join! (cons t l) 1))
+     (check-limit '|#f or REAL or TIME object| thread-join! (cons t l) 2 (car l))
+     (cond ((wait-for-end t (limit-of (car l))) (joined t (cons t l)))
+           ((and (pair? (cdr l)) (not (absent? (cadr l)))) (cadr l))
+           (else (join-failed t (cons t l) 'join-timeout-exception))))))
 (define (thread-sleep! x)
   (if (not (or (real? x) (time? x))) (raise-type-error '|REAL or TIME object| thread-sleep! (list x) 1))
   (let ((limit (limit-of x))) (waiting #f limit (s:thread-sleep! limit)) (|##void|)))
@@ -229,7 +250,7 @@
 (define-syntax state-word (syntax-rules () ((_ m) (|##vector-ref| m 1))))
 (define-syntax cas! (syntax-rules () ((_ m old new) (%record-word-cas! m 1 old new))))
 (define (free? s) (or (not s) (eq? s 'abandoned)))
-(define (dead? o) (and (not (boolean? o)) (not (symbol? o)) (not (pair? o)) (eq? (t:thread-waiting o) #t)))      ; o: a state
+(define (dead? o) (and (not (boolean? o)) (not (symbol? o)) (not (pair? o)) (eq? (|##vector-ref| o 3) #t)))      ; o: a state; 3: who waits for its end
 ;; Lock m, which is free or has an owner that has ended, for owner. -> 'locked, 'abandoned, or #f if it is neither
 (define (grab! m owner)
   (let ((s (state-word m)))
