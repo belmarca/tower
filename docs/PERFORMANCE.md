@@ -458,7 +458,7 @@ Before building more passes for the IR, we have counted what they could remove: 
 | an allocation that does not leave its procedure | 118 | 31 of about 1200 | |
 | a test whose result is known from an earlier one | 36 | 27 of 3323 | the facts have found the others |
 
-So common subexpressions, escape analysis and further implied tests are not worth a pass now: below 1% of the operations each. These are places in the code, not how often they are executed.
+So common subexpressions, escape analysis and further implied tests are not worth a pass now. Without what gcc finds, that is less than 1% of the operations and tests; of the allocations 1% and 3%. These are places in the code, not how often they are executed.
 
 ## Dead ends
 
