@@ -21,6 +21,7 @@ rather larger):
 | lib/base.scm: `iota` | the same, and its part of both libraries | 92 (218) | 16 (29) |
 | runtime/c/heap.c | that file | 90 (201) | 16 (22) |
 | src/backend-c.scm, so that the C of every procedure is another | the libraries | 255 (711) | 62 (285) |
+| runtime/c/vm.h, which all C includes | everything | | 158 (1070) |
 
 What it does:
 
@@ -46,6 +47,9 @@ compiled again: so they are in assembler, 0.6 s instead of 4 to 5.
 writes the same C from the same sources, which is compared at the end. That is the same proof as before: a compiler made from the C that the seed has written writes this C again. Only the order is another
 one, so nobody waits for the seed. Without a good compiler, as in a new clone or after `make fresh`, the seed comes first. That is also the way if the compiler is to use something that the last
 good one does not know.
+
+**`make check`** uses the same store. With `-j6` and `JOBS=3` on the busy machine (load 16 to 35), the first one after a change of vm.h took 1771 s of processor time, as 1596 objects were new; the
+next one 512 s, 2:12 elapsed. How long it takes on a machine that has nothing else to do was not measured.
 
     make quick      while you work              make twice     after a change of conventions
     make            before you commit           make fresh     when the last good compiler is of no use
