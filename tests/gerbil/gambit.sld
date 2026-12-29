@@ -9,7 +9,7 @@
 ;;; Tower does not use): a vector for which `vector?' is false.
 
 (define-library (gambit)
-  (export (rename n:make-vector make-vector) (rename n:make-list make-list) (rename n:make-string make-string) |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
+  (export define-values let-values let*-values (rename n:make-vector make-vector) (rename n:make-list make-list) (rename n:make-string make-string) |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
     |##car| |##cdr| |##set-car!| |##set-cdr!| |##cadr| |##eq?| |##pair?| |##null?| |##vector?| |##procedure?| |##memq| |##length| |##apply| |##list| |##cons| |##not|
     |##append| |##void| |##eof| |##vector-ref| |##vector-set!| |##vector-length| |##vector->list| |##make-vector| |##vector| |##list-tail| |##equal?| |##eqv?|
     |##number?| |##string?| |##symbol?| (rename |n:##fx+| |##fx+|) (rename |n:##fx-| |##fx-|) (rename |n:##fx*| |##fx*|) (rename |n:##fx=| |##fx=|) (rename |n:##fx<| |##fx<|) (rename |n:##fx>| |##fx>|) (rename |n:##fx<=| |##fx<=|) (rename |n:##fx>=| |##fx>=|) (rename |n:##fxand| |##fxand|) (rename |n:##fxior| |##fxior|) |##fxzero?| |##fxmodulo|
@@ -67,7 +67,7 @@
     string-prefix? string-suffix? |##string-prefix?| |##string-suffix?| |##string-contains| |##string-set!| |##char=?| |##gensym| |##fxmax| |##least-fixnum|
     |##cpxnum?| |##ratnum?| |##mutable?| inexact->exact bitwise-and bitwise-ior arithmetic-shift condition-variable-signal! |##make-source| |##source?|
     |##source-code| |##source-locat| file-info? file-info-type file-info-mode file-info-size file-info-last-modification-time |##file-info| |##file-info-type|
-    |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| object->string make-list
+    |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| create-temporary-directory file-last-modification-time tty? object->string make-list
     (rename |n:##fxxor| |##fxxor|) f64vector f64vector? f64vector-length
     any concatenate count every filter! first fold fold-right partition partition! remove remove! second
     vector-any vector-every vector-fold vector-fold-right promise?
@@ -141,14 +141,131 @@
     make-random-source random-source? random-source-state-ref random-source-state-set! random-source-pseudo-randomize! random-source-make-integers random-u8vector
     string-prefix-ci? string-suffix-ci? string=?-hash string-ci=?-hash substring-fill! subvector-fill! vector-cas! readtable? thread-base-priority |##unbound?| |##flonum?| continuation-graft continuation-return
     write-char write-string newline write-u8 write-bytevector char-ready? read-string peek-u8 read-u8 u8-ready? read-bytevector! read-bytevector xcons
-    open-tcp-client open-tcp-server tcp-server-socket-info tcp-client-self-socket-info tcp-client-peer-socket-info tcp-client-local-socket-info socket-info? socket-info-family socket-info-port-number socket-info-address
-    open-string-pipe current-thread-group |##make-repl-channel-ports| macro-repl-channel-last-owner-set! macro-repl-channel-input-port macro-repl-channel-output-port macro-repl-channel-error-port
-    |##default-thread-make-repl-channel| |##thread-make-repl-channel-set!| |##thread-repl-channel-get!| |##repl-input-port| |##repl-output-port| |##repl-error-port|
-    |##repl-channel-acquire-ownership!| |##repl-channel-release-ownership!| |##repl-channel-newline| |##repl-channel-really-exit?| |##repl-channel-display-monoline-message| |##repl-channel-display-multiline-message|
-    |##repl-channel-read-command| |##repl-channel-write-results| macro-repl-context-level macro-repl-context-depth macro-repl-context-cont macro-repl-context-initial-cont macro-repl-context-reason
-    macro-repl-context-prev-level macro-repl-context-prev-depth |##repl-debug| |##default-repl-context-prompt| |##repl-context-prompt| |##repl-context-prompt-set!| |##repl-context-command-set!|
-    |##repl-context-return| |##default-repl-context-command| |##repl-cmd-d| |##user-interrupt!| |##user-interrupt-current-thread!| |##read-six| |##cte-top-cte| |##macro-lookup| |##macro-expand| |##continuation-first-frame| |##continuation-next-frame| |##continuation-creator| |##thread-continuation-capture| |##cmd-b| |##cmd-y| |##cmd-i| |##cmd-e| |##cmd-st|)
-  (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
+    macro-abandoned-mutex-exception? macro-cfun-conversion-exception-arguments macro-cfun-conversion-exception-code macro-cfun-conversion-exception-message macro-cfun-conversion-exception-procedure
+    macro-cfun-conversion-exception? macro-datum-parsing-exception-kind macro-datum-parsing-exception-parameters macro-datum-parsing-exception-readenv macro-datum-parsing-exception?
+    macro-deadlock-exception? macro-divide-by-zero-exception-arguments macro-divide-by-zero-exception-procedure macro-divide-by-zero-exception? macro-error-exception-message
+    macro-error-exception-parameters macro-error-exception? macro-expression-parsing-exception-kind macro-expression-parsing-exception-parameters macro-expression-parsing-exception-source
+    macro-expression-parsing-exception? macro-file-exists-exception-arguments macro-file-exists-exception-procedure macro-file-exists-exception? macro-fixnum-overflow-exception-arguments
+    macro-fixnum-overflow-exception-procedure macro-fixnum-overflow-exception? macro-heap-overflow-exception? macro-inactive-thread-exception-arguments macro-inactive-thread-exception-procedure
+    macro-inactive-thread-exception? macro-initialized-thread-exception-arguments macro-initialized-thread-exception-procedure macro-initialized-thread-exception?
+    macro-invalid-hash-number-exception-arguments macro-invalid-hash-number-exception-procedure macro-invalid-hash-number-exception? macro-invalid-utf8-encoding-exception-arguments
+    macro-invalid-utf8-encoding-exception-procedure macro-invalid-utf8-encoding-exception? macro-join-timeout-exception-arguments macro-join-timeout-exception-procedure macro-join-timeout-exception?
+    macro-keyword-expected-exception-arguments macro-keyword-expected-exception-procedure macro-keyword-expected-exception? macro-length-mismatch-exception-arg-id
+    macro-length-mismatch-exception-arguments macro-length-mismatch-exception-procedure macro-length-mismatch-exception? macro-mailbox-receive-timeout-exception-arguments
+    macro-mailbox-receive-timeout-exception-procedure macro-mailbox-receive-timeout-exception? macro-module-not-found-exception-arguments macro-module-not-found-exception-procedure
+    macro-module-not-found-exception? macro-multiple-c-return-exception? macro-no-such-file-or-directory-exception-arguments macro-no-such-file-or-directory-exception-procedure
+    macro-no-such-file-or-directory-exception? macro-noncontinuable-exception-reason macro-noncontinuable-exception? macro-nonempty-input-port-character-buffer-exception-arguments
+    macro-nonempty-input-port-character-buffer-exception-procedure macro-nonempty-input-port-character-buffer-exception? macro-nonprocedure-operator-exception-arguments
+    macro-nonprocedure-operator-exception-code macro-nonprocedure-operator-exception-operator macro-nonprocedure-operator-exception-rte macro-nonprocedure-operator-exception?
+    macro-not-in-compilation-context-exception-arguments macro-not-in-compilation-context-exception-procedure macro-not-in-compilation-context-exception?
+    macro-number-of-arguments-limit-exception-arguments macro-number-of-arguments-limit-exception-procedure macro-number-of-arguments-limit-exception? macro-os-exception-arguments
+    macro-os-exception-code macro-os-exception-message macro-os-exception-procedure macro-os-exception? macro-permission-denied-exception-arguments macro-permission-denied-exception-procedure
+    macro-permission-denied-exception? macro-range-exception-arg-id macro-range-exception-arguments macro-range-exception-procedure macro-range-exception? macro-rpc-remote-error-exception-arguments
+    macro-rpc-remote-error-exception-message macro-rpc-remote-error-exception-procedure macro-rpc-remote-error-exception? macro-scheduler-exception-reason macro-scheduler-exception?
+    macro-sfun-conversion-exception-arguments macro-sfun-conversion-exception-code macro-sfun-conversion-exception-message macro-sfun-conversion-exception-procedure macro-sfun-conversion-exception?
+    macro-stack-overflow-exception? macro-started-thread-exception-arguments macro-started-thread-exception-procedure macro-started-thread-exception? macro-terminated-thread-exception-arguments
+    macro-terminated-thread-exception-procedure macro-terminated-thread-exception? macro-type-exception-arg-id macro-type-exception-arguments macro-type-exception-procedure
+    macro-type-exception-type-id macro-type-exception? macro-unbound-global-exception-code macro-unbound-global-exception-rte macro-unbound-global-exception-variable macro-unbound-global-exception?
+    macro-unbound-key-exception-arguments macro-unbound-key-exception-procedure macro-unbound-key-exception? macro-unbound-os-environment-variable-exception-arguments
+    macro-unbound-os-environment-variable-exception-procedure macro-unbound-os-environment-variable-exception? macro-unbound-serial-number-exception-arguments
+    macro-unbound-serial-number-exception-procedure macro-unbound-serial-number-exception? macro-uncaught-exception-arguments macro-uncaught-exception-procedure macro-uncaught-exception-reason
+    macro-uncaught-exception? macro-uninitialized-thread-exception-arguments macro-uninitialized-thread-exception-procedure macro-uninitialized-thread-exception?
+    macro-unknown-keyword-argument-exception-arguments macro-unknown-keyword-argument-exception-procedure macro-unknown-keyword-argument-exception? macro-unterminated-process-exception-arguments
+    macro-unterminated-process-exception-procedure macro-unterminated-process-exception? macro-wrong-number-of-arguments-exception-arguments macro-wrong-number-of-arguments-exception-procedure
+    macro-wrong-number-of-arguments-exception? macro-wrong-number-of-values-exception-vals macro-wrong-number-of-values-exception? macro-wrong-processor-c-return-exception?
+    acosh address-info-family address-info-protocol address-info-socket-info address-info-socket-type address-info? address-infos all-bits-set? any-bits-set? apropos asinh atanh balanced-quotient
+    balanced-remainder balanced/ (rename missing:bit-field-any? bit-field-any?) (rename missing:bit-field-clear bit-field-clear) (rename missing:bit-field-every? bit-field-every?) (rename missing:bit-field-replace bit-field-replace) (rename missing:bit-field-replace-same bit-field-replace-same) (rename missing:bit-field-reverse bit-field-reverse) (rename missing:bit-field-rotate bit-field-rotate) (rename missing:bit-field-set bit-field-set) (rename missing:bit-swap bit-swap) (rename missing:bits bits) (rename missing:bits->list bits->list)
+    (rename missing:bits->vector bits->vector) (rename missing:bitwise-fold bitwise-fold) (rename missing:bitwise-for-each bitwise-for-each) bitwise-merge (rename missing:bitwise-unfold bitwise-unfold) call-with-input-vector call-with-output-vector ceiling/ (rename missing:char-set char-set) char-set->list char-set->string char-set-adjoin
+    char-set-adjoin! char-set-any char-set-complement char-set-complement! char-set-copy char-set-count char-set-cursor char-set-cursor-next char-set-delete char-set-delete! char-set-diff+intersection
+    char-set-diff+intersection! char-set-difference char-set-difference! char-set-every char-set-filter char-set-filter! char-set-fold char-set-for-each char-set-hash char-set-intersection
+    char-set-intersection! char-set-map char-set-ref char-set-size char-set-unfold char-set-unfold! char-set-union char-set-union! char-set-xor char-set-xor! char-set<= char-set= command-args
+    command-name compilation-target conjugate copy-bit-field cosh cpu-time create-fifo create-link create-temporary-directory current-processor (rename missing:datum->syntax datum->syntax) (rename missing:delete! delete!) euclidean-quotient
+    euclidean-remainder euclidean/ f32vector-append f32vector-concatenate f32vector-copy f32vector-copy! f32vector-fill! f32vector-set f32vector-shrink! f32vector-swap! f64vector-append
+    f64vector-concatenate f64vector-copy f64vector-copy! f64vector-fill! f64vector-set f64vector-shrink! f64vector-swap! file-attributes file-creation-time file-device file-group file-inode
+    file-last-access-and-modification-times-set! file-last-access-time file-last-change-time file-last-modification-time file-mode file-number-of-links file-owner flacos flacosh flasin flasinh flatan
+    flatanh flcos flcosh fldenominator fleven? flexpm1 flexpt flhypot flilogb flinteger? fllog1p flnumerator flodd? flscalbn flsin flsinh flsquare fltan fltanh fxandc1 fxandc2 fxbit-count fxbit-set?
+    fxeqv fxeven? fxfirst-set-bit fxif fxnand fxnor fxodd? fxorc1 fxorc2 fxsquare fxwrap* fxwrap+ fxwrap- fxwrapabs fxwraparithmetic-shift fxwraparithmetic-shift-left fxwraplogical-shift-right
+    fxwrapquotient fxwrapsquare get-output-vector input-port-byte-position input-port-bytes-buffered input-port-readtable integer-nth-root (rename missing:list->bits list->bits) list-set object->u8vector open-dummy
+    open-event-queue open-file open-input-vector open-output-vector open-string open-u8vector open-udp open-vector open-vector-pipe
+    output-port-byte-position output-port-char-position output-port-line output-port-width process-times processor-id processor? random-f64vector readtable-case-conversion?
+    readtable-case-conversion?-set readtable-comment-handler readtable-comment-handler-set readtable-eval-allowed? readtable-eval-allowed?-set readtable-keywords-allowed?
+    readtable-keywords-allowed?-set readtable-max-unescaped-char readtable-max-unescaped-char-set readtable-max-write-length readtable-max-write-length-set readtable-max-write-level
+    readtable-max-write-level-set readtable-sharing-allowed? readtable-start-syntax readtable-start-syntax-set readtable-write-cdr-read-macros? readtable-write-cdr-read-macros?-set
+    readtable-write-extended-read-macros? readtable-write-extended-read-macros?-set real-time round-remainder s16vector-append s16vector-concatenate s16vector-copy s16vector-copy! s16vector-fill!
+    s16vector-set s16vector-shrink! s16vector-swap! s32vector-append s32vector-concatenate s32vector-copy s32vector-copy! s32vector-fill! s32vector-set s32vector-shrink! s32vector-swap!
+    s64vector-append s64vector-concatenate s64vector-copy s64vector-copy! s64vector-fill! s64vector-set s64vector-shrink! s64vector-swap! s8vector-append s8vector-concatenate s8vector-copy
+    s8vector-copy! s8vector-fill! s8vector-set s8vector-shrink! s8vector-swap! script sinh step string-contains-ci string-set string-swap! subf32vector subf32vector-fill! subf32vector-move!
+    subf64vector subf64vector-fill! subf64vector-move! subs16vector subs16vector-fill! subs16vector-move! subs32vector subs32vector-fill! subs32vector-move! subs64vector subs64vector-fill!
+    subs64vector-move! subs8vector subs8vector-fill! subs8vector-move! subu16vector subu16vector-fill! subu16vector-move! subu32vector subu32vector-fill! subu32vector-move! subu64vector
+    subu64vector-fill! subu64vector-move! (rename missing:syntax->datum syntax->datum) (rename missing:syntax->list syntax->list) syntax->vector system-stamp system-version tanh thread (rename missing:thread-base-priority-set! thread-base-priority-set!) thread-group-resume! thread-group-suspend!
+    thread-group-terminate! (rename missing:thread-priority-boost thread-priority-boost) (rename missing:thread-priority-boost-set! thread-priority-boost-set!) (rename missing:thread-quantum thread-quantum) (rename missing:thread-quantum-set! thread-quantum-set!) thread-resume! thread-state-running-processor thread-suspend! tty-mode-set!
+    tty-text-attributes-set! tty-type-set! tty? u16vector-append u16vector-concatenate u16vector-copy u16vector-copy! u16vector-fill! u16vector-set u16vector-shrink! u16vector-swap! u32vector-append
+    u32vector-concatenate u32vector-copy u32vector-copy! u32vector-fill! u32vector-set u32vector-shrink! u32vector-swap! u64vector-append u64vector-concatenate u64vector-copy u64vector-copy!
+    u64vector-fill! u64vector-set u64vector-shrink! u64vector-swap! u8vector-set udp-destination-set! udp-read-subu8vector udp-read-u8vector udp-write-subu8vector udp-write-u8vector (rename missing:vector->bits vector->bits)
+    vector-inc! vector-set with-input-from-process with-input-from-u8vector with-input-from-vector with-output-to-process with-output-to-u8vector with-output-to-vector (rename missing:write-shared write-shared) (rename missing:write-simple write-simple) |##*|
+    |##+| |##-| |##/| |##<=| |##<| |##=| |##>=| |##>| |##abort| |##abs| |##acosh| |##acos| |##address-infos| |##all-bits-set?| |##angle| |##any-bit-set?| |##any-bits-set?| |##any| |##append!|
+    |##append-reverse!| |##append-reverse| |##apropos| |##arithmetic-shift| |##asinh| |##asin| |##atanh| |##atan| |##balanced-quotient| |##balanced-remainder| |##balanced/| |##bit-count|
+    |##bit-field-any?| |##bit-field-clear| |##bit-field-every?| |##bit-field-replace-same| |##bit-field-replace| |##bit-field-reverse| |##bit-field-rotate| |##bit-field-set| |##bit-field| |##bit-set?|
+    |##bit-swap| |##bitwise-andc1| |##bitwise-andc2| |##bitwise-and| |##bitwise-eqv| |##bitwise-fold| |##bitwise-for-each| |##bitwise-if| |##bitwise-ior| |##bitwise-merge| |##bitwise-nand|
+    |##bitwise-nor| |##bitwise-orc1| |##bitwise-orc2| |##bitwise-unfold| |##boolean=?| |##boolean?| |##box| |##bytevector-append| |##bytevector-copy!| |##bytevector-copy| |##bytevector-length|
+    |##bytevector-u8-ref| |##bytevector-u8-set!| |##bytevector?| |##bytevector| |##caaaar| |##caaadr| |##caaar| |##caadar| |##caaddr| |##caadr| |##cadaar| |##cadadr| |##cadar| |##caddar| |##cadddr|
+    |##call-with-input-process| |##call-with-input-string| |##call-with-input-u8vector| |##call-with-input-vector| |##call-with-output-process| |##call-with-output-string|
+    |##call-with-output-u8vector| |##call-with-output-vector| |##call-with-port| |##car+cdr| |##cdaaar| |##cdaadr| |##cdaar| |##cdadar| |##cdaddr| |##cdadr| |##cddaar| |##cddadr| |##cddar| |##cdddar|
+    |##cddddr| |##ceiling-quotient| |##ceiling-remainder| |##ceiling/| |##ceiling| |##char-alphabetic?| |##char-ci<=?| |##char-ci>=?| |##char-ci>?| |##char-lower-case?| |##char-numeric?|
+    |##char-ready?| |##char-set->list| |##char-set->string| |##char-set-adjoin!| |##char-set-adjoin| |##char-set-any| |##char-set-complement!| |##char-set-complement| |##char-set-contains?|
+    |##char-set-copy| |##char-set-count| |##char-set-cursor-next| |##char-set-cursor| |##char-set-delete!| |##char-set-delete| |##char-set-diff+intersection!| |##char-set-diff+intersection|
+    |##char-set-difference!| |##char-set-difference| |##char-set-every| |##char-set-filter!| |##char-set-filter| |##char-set-fold| |##char-set-for-each| |##char-set-hash| |##char-set-intersection!|
+    |##char-set-intersection| |##char-set-map| |##char-set-ref| |##char-set-size| |##char-set-unfold!| |##char-set-unfold| |##char-set-union!| |##char-set-union| |##char-set-xor!| |##char-set-xor|
+    |##char-set<=| |##char-set=| |##char-set?| |##char-set| |##char-upper-case?| |##char-whitespace?| |##char?| |##circular-list?| |##circular-list| |##clear-bit-field| |##command-args|
+    |##command-line| |##command-name| |##compilation-target| |##complex?| |##concatenate!| |##concatenate| |##configure-command-string| |##conjugate| |##cons*| |##continuation-return|
+    |##continuation?| |##copy-bit-field| |##copy-bit| |##cosh| |##cos| |##create-directory| |##create-fifo| |##create-link| |##create-temporary-directory| |##current-directory| |##current-error-port|
+    |##current-input-port| |##current-output-port| |##current-processor| |##current-readtable| |##current-user-interrupt-handler| |##delete-directory| |##delete| |##denominator| |##digit-value|
+    |##directory-files| |##display-exception| |##display| |##division| |##dotted-list?| |##drop-right!| |##drop-right| |##drop| |##eighth| |##eof-object?| |##eof-object| |##eq?-hash| |##equal?-hash|
+    |##eqv?-hash| |##euclidean-quotient| |##euclidean-remainder| |##euclidean/| |##even?| |##every-bit-set?| |##every| |##exact->inexact| |##exact-integer-sqrt| |##exact-integer?| |##exact?| |##exact|
+    |##exit| |##expt| |##exp| |##extract-bit-field| |##f32vector-append| |##f32vector-concatenate| |##f32vector-copy!| |##f32vector-copy| |##f32vector-fill!| |##f32vector-set| |##f32vector-shrink!|
+    |##f32vector-swap!| |##f64vector->list| |##f64vector-append| |##f64vector-concatenate| |##f64vector-copy!| |##f64vector-copy| |##f64vector-fill!| |##f64vector-set| |##f64vector-shrink!|
+    |##f64vector-swap!| |##fifth| |##file-info-attributes| |##file-info-last-access-time| |##file-info?| |##file-last-access-and-modification-times-set!| |##filter| |##finite?| |##first| |##flacosh|
+    |##flacos| |##flasinh| |##flasin| |##flatanh| |##flatan| |##flcosh| |##flcos| |##fldenominator| |##fleven?| |##flexpm1| |##flexpt| |##flexp| |##flhypot| |##flilogb| |##flinteger?| |##fllog1p|
+    |##fllog| |##flnumerator| |##flodd?| |##floor-quotient| |##floor-remainder| |##floor/| |##floor| |##flscalbn| |##flsinh| |##flsin| |##flsquare| |##fltanh| |##fltan| |##fold-right| |##fold|
+    |##force-output| |##force| |##foreign-address| |##foreign?| |##fourth| |##fxabs| |##fxandc1| |##fxandc2| |##fxbit-count| |##fxeqv| |##fxfirst-set-bit| |##fxif| |##fxlength| |##fxnand| |##fxnor|
+    |##fxorc1| |##fxorc2| |##fxsquare| |##fxwrap*| |##fxwrap+| |##fxwrap-| |##fxwrapabs| |##fxwraparithmetic-shift| |##fxwraplogical-shift-right| |##fxwrapquotient| |##fxwrapsquare| |##gcd|
+    |##get-environment-variables| |##get-environment-variable| |##get-output-string| |##get-output-u8vector| |##get-output-vector| |##identity| |##imag-part| |##inexact->exact| |##inexact?|
+    |##inexact| |##infinite?| |##input-port-byte-position| |##input-port-bytes-buffered| |##input-port-char-position| |##input-port-characters-buffered| |##input-port-column| |##input-port-line|
+    |##input-port-readtable-set!| |##input-port-readtable| |##input-port-timeout-set!| |##input-port?| |##integer-length| |##integer-nth-root| |##integer-sqrt| |##integer?| |##lcm| |##length+|
+    |##list->f64vector| |##list->string| |##list->table| |##list->u8vector| |##list-copy| |##list-ref| |##list-set!| |##list-set| |##list-sort!| |##list-sort| |##list-tabulate| |##list?| |##log|
+    |##magnitude| |##make-bytevector| |##make-list| |##make-parameter| |##make-polar| |##make-rectangular| |##make-root-thread| |##make-table| |##max| |##min| |##modulo| |##nan?| |##negative?|
+    |##newline| |##ninth| |##not-pair?| |##null-list?| |##numerator| |##object->string| |##object->u8vector| |##odd?| |##open-directory| |##open-dummy| |##open-event-queue| |##open-file|
+    |##open-input-file| |##open-input-process| |##open-input-string| |##open-input-u8vector| |##open-input-vector| |##open-output-file| |##open-output-process| |##open-output-string|
+    |##open-output-u8vector| |##open-output-vector| |##open-process| |##open-string-pipe| |##open-string| |##open-tcp-client| |##open-tcp-server| |##open-u8vector-pipe| |##open-u8vector| |##open-udp|
+    |##open-vector-pipe| |##open-vector| |##output-port-byte-position| |##output-port-char-position| |##output-port-column| |##output-port-line| |##output-port-readtable-set!|
+    |##output-port-readtable| |##output-port-timeout-set!| |##output-port-width| |##output-port?| |##partition!| |##partition| |##path-directory| |##path-expand| |##path-extension| |##path-normalize|
+    |##path-strip-directory| |##path-strip-extension| |##path-strip-trailing-directory-separator| |##path-strip-volume| |##path-volume| |##peek-char| |##peek-u8| |##port?| |##positive?|
+    |##pretty-print| |##println| |##print| |##process-pid| |##process-status| |##process-times| |##promise?| |##proper-list?| |##quotient| |##rational?| |##rationalize| |##read-all|
+    |##read-bytevector!| |##read-char| |##read-file-string-list| |##read-file-string| |##read-file-u8vector| |##read-substring| |##read-subu8vector| |##read-u8| |##readtable?| |##read| |##real-part|
+    |##real?| |##remainder| |##remove| |##remq| |##replace-bit-field| |##reverse!| |##round-quotient| |##round-remainder| |##round/| |##round| |##s16vector-append| |##s16vector-concatenate|
+    |##s16vector-copy!| |##s16vector-copy| |##s16vector-fill!| |##s16vector-set| |##s16vector-shrink!| |##s16vector-swap!| |##s32vector-append| |##s32vector-concatenate| |##s32vector-copy!|
+    |##s32vector-copy| |##s32vector-fill!| |##s32vector-set| |##s32vector-shrink!| |##s32vector-swap!| |##s64vector-append| |##s64vector-concatenate| |##s64vector-copy!| |##s64vector-copy|
+    |##s64vector-fill!| |##s64vector-set| |##s64vector-shrink!| |##s64vector-swap!| |##s8vector-append| |##s8vector-concatenate| |##s8vector-copy!| |##s8vector-copy| |##s8vector-fill!|
+    |##s8vector-set| |##s8vector-shrink!| |##s8vector-swap!| |##second| |##seventh| |##sinh| |##sin| |##sixth| |##split-at!| |##split-at| |##sqrt| |##square| |##string-ci<=?| |##string-ci<?|
+    |##string-ci=?-hash| |##string-ci>=?| |##string-ci>?| |##string-concatenate| |##string-contains-ci| |##string-copy!| |##string-fill!| |##string-foldcase| |##string-prefix-ci?|
+    |##string-prefix-length-ci| |##string-prefix-length| |##string-set| |##string-suffix-ci?| |##string-suffix-length-ci| |##string-suffix-length| |##string-swap!| |##subf32vector-fill!|
+    |##subf32vector-move!| |##subf32vector| |##subf64vector-fill!| |##subf64vector-move!| |##subf64vector| |##subs16vector-fill!| |##subs16vector-move!| |##subs16vector| |##subs32vector-fill!|
+    |##subs32vector-move!| |##subs32vector| |##subs64vector-fill!| |##subs64vector-move!| |##subs64vector| |##subs8vector-fill!| |##subs8vector-move!| |##subs8vector| |##substring-fill!|
+    |##subu16vector-fill!| |##subu16vector-move!| |##subu16vector| |##subu32vector-fill!| |##subu32vector-move!| |##subu32vector| |##subu64vector-fill!| |##subu64vector-move!| |##subu64vector|
+    |##subu8vector-fill!| |##subvector-fill!| |##subvector| |##symbol=?| |##system-stamp| |##system-type-string| |##system-type| |##system-version-string| |##system-version| |##table->list|
+    |##table-copy| |##table-for-each| |##table-length| |##table-merge!| |##table-merge| |##table-search| |##table?| |##take!| |##take-right| |##take| |##tanh| |##tan| |##tenth| |##test-bit-field?|
+    |##third| |##thread-base-priority-set!| |##thread-mailbox-extract-and-rewind| |##thread-mailbox-rewind| |##thread-priority-boost-set!| |##thread-quantum-set!| |##thread-resume!|
+    |##thread-suspend!| |##thread| |##truncate-quotient| |##truncate-remainder| |##truncate/| |##truncate| |##tty-text-attributes-set!| |##tty-type-set!| |##tty?| |##u16vector-append|
+    |##u16vector-concatenate| |##u16vector-copy!| |##u16vector-copy| |##u16vector-fill!| |##u16vector-set| |##u16vector-shrink!| |##u16vector-swap!| |##u32vector-append| |##u32vector-concatenate|
+    |##u32vector-copy!| |##u32vector-copy| |##u32vector-fill!| |##u32vector-set| |##u32vector-shrink!| |##u32vector-swap!| |##u64vector-append| |##u64vector-concatenate| |##u64vector-copy!|
+    |##u64vector-copy| |##u64vector-fill!| |##u64vector-set| |##u64vector-shrink!| |##u64vector-swap!| |##u8-ready?| |##u8vector-concatenate| |##u8vector-set| |##u8vector-swap!|
+    |##udp-read-subu8vector| |##udp-read-u8vector| |##udp-write-subu8vector| |##udp-write-u8vector| |##uninterned-symbol?| |##values| |##vector-append| |##vector-concatenate| |##vector-copy!|
+    |##vector-inc!| |##vector-set| |##vector-swap!| |##with-input-from-file| |##with-input-from-port| |##with-input-from-process| |##with-input-from-string| |##with-input-from-u8vector|
+    |##with-input-from-vector| |##with-output-to-file| |##with-output-to-port| |##with-output-to-process| |##with-output-to-string| |##with-output-to-u8vector| |##with-output-to-vector|
+    |##write-bytevector| |##write-file-string-list| |##write-file-string| |##write-file-u8vector| |##write-shared| |##write-simple| |##write-substring| |##write-u8| |##xcons| |##zero?|
+    open-tcp-client open-tcp-server tcp-server-socket-info tcp-client-self-socket-info tcp-client-peer-socket-info tcp-client-local-socket-info socket-info? socket-info-family socket-info-port-number socket-info-address open-string-pipe current-thread-group |##make-repl-channel-ports| macro-repl-channel-last-owner-set! macro-repl-channel-input-port macro-repl-channel-output-port macro-repl-channel-error-port |##default-thread-make-repl-channel| |##thread-make-repl-channel-set!| |##thread-repl-channel-get!| |##repl-input-port| |##repl-output-port| |##repl-error-port| |##repl-channel-acquire-ownership!| |##repl-channel-release-ownership!| |##repl-channel-newline| |##repl-channel-really-exit?| |##repl-channel-display-monoline-message| |##repl-channel-display-multiline-message| |##repl-channel-read-command| |##repl-channel-write-results| macro-repl-context-level macro-repl-context-depth macro-repl-context-cont macro-repl-context-initial-cont macro-repl-context-reason macro-repl-context-prev-level macro-repl-context-prev-depth |##repl-debug| |##default-repl-context-prompt| |##repl-context-prompt| |##repl-context-prompt-set!| |##repl-context-command-set!| |##repl-context-return| |##default-repl-context-command| |##repl-cmd-d| |##user-interrupt!| |##user-interrupt-current-thread!| |##read-six| |##cte-top-cte| |##macro-lookup| |##macro-expand| |##continuation-first-frame| |##continuation-next-frame| |##continuation-creator| |##thread-continuation-capture| |##cmd-b| |##cmd-y| |##cmd-i| |##cmd-e| |##cmd-st|)
+  (import (prefix (only (scheme base) define-values let-values let*-values) r7:)
+          (rename (except (scheme base) define-values let-values let*-values call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (member r7:member) (utf8->string r7:utf8->string) (write-char r7:write-char) (write-string r7:write-string) (newline r7:newline) (write-u8 r7:write-u8) (write-bytevector r7:write-bytevector) (char-ready? r7:char-ready?) (read-string r7:read-string) (peek-u8 r7:peek-u8) (read-u8 r7:read-u8) (u8-ready? r7:u8-ready?) (read-bytevector! r7:read-bytevector!) (read-bytevector r7:read-bytevector) (assoc r7:assoc) (number->string r7:number->string) (get-output-string r7:get-output-string) (floor/ r7:floor/) (truncate/ r7:truncate/) (exact-integer-sqrt r7:exact-integer-sqrt) (get-output-bytevector r7:get-output-bytevector)
                   (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (close-output-port r7:close-output-port) (output-port? r7:output-port?) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
           (prefix (only (scheme base) call/cc make-parameter) r7:)
@@ -159,7 +276,7 @@
           (prefix (only (tower threads) thread-yield thread-interrupt! new-mutex mutex-lock! mutex-unlock!) t:) (prefix (srfi 18) s:)
           (only (tower host) define-host host-declare host-value? host-address host-release! host-released?) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-not bitwise-xor first-set-bit bit-count bitwise-nand bitwise-nor bitwise-andc1 bitwise-andc2 bitwise-orc1 bitwise-orc2 bitwise-eqv bitwise-if any-bit-set? every-bit-set? bit-field copy-bit bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
-          (rename (only (tower core) %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %with-binding %handlers
+          (rename (only (tower core) make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
                         run-program list-directory wait-for-input wait-for-output %gc-count call/cc continuation-frames frame-name frame-position frame-variables)
@@ -168,9 +285,17 @@
                   (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
                   (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|)                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (%keyword? keyword?) (table-ref tower:table-ref) (make-symbol tower:make-symbol)
 ))
+  (begin                                 ; several values of Gambit are one object: these forms take them apart as R7RS's take apart several
+    (define (several thunk) (let ((x (thunk))) (if (|##values?| x) (apply r7:values (|##vector->list| x)) x)))
+    (define-syntax define-values (syntax-rules () ((_ formals e) (r7:define-values formals (several (lambda () e))))))
+    (define-syntax let-values (syntax-rules () ((_ ((formals e) ...) body ...) (r7:let-values ((formals (several (lambda () e))) ...) body ...))))
+    (define-syntax let*-values
+      (syntax-rules () ((_ () body ...) (let () body ...)) ((_ (first more ...) body ...) (let-values (first) (let*-values (more ...) body ...))))))
   (include "gambit-data.scm")
   (include "gambit-kernel.scm")
   (include "gambit-control.scm")
+  (include "gambit-exceptions.scm")
+  (include "gambit-missing.scm")
   (include "gambit-threads.scm")
   (include "gambit-io.scm")
   (include "gambit-read.scm")

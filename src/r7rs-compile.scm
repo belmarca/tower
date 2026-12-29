@@ -124,6 +124,7 @@
   (set! project-directories '())
   (set! source-file "")
   (set! gambit-paths '())
+  (set! gambit-program? #f)
   (set! kept-names '())
   (set! instance "eval:")
   (set! always-safe? #t)
@@ -140,6 +141,14 @@
         (cons 'r7:null-environment r7:null-environment)
         (cons 'r7:scheme-report-environment r7:scheme-report-environment)))
 
+;; A program for Gambit without imports gets those of R7RS and, if it comes with a library (gambit), what that has: later ones count.
+(define (gambit-imports forms)
+  (if (and gambit-program? (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms)) (library-exists? '(gambit)))
+      (cons '(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) (gambit)
+                     (except (gambit-syntax) include))
+            forms)
+      forms))
+
 ;; Give the parts of the program to f, as core language: the library, definitions of
 ;; literals, the program with its own libraries; and names needed at run time.
 ;; What nobody uses of those libraries is not compiled: see `optional-names' in src/compile.scm.
@@ -152,7 +161,8 @@
     (set! library-root (directory-of path))
     (set! project-directories (find-project library-root))
     (set! source-file path)
-    (let ((forms (read-source-file path #f (eq? compiler-language 'r7rs-gambit))))
+    (set! gambit-program? (eq? compiler-language 'r7rs-gambit))
+    (let ((forms (gambit-imports (read-source-file path #f gambit-program?))))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (usual-libraries) main))
@@ -169,7 +179,7 @@
         (f library
            (reverse literal-items)
            (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
-           (if (null? eval-items) '() (append kept-names (standard-globals))))))))
+           (if (null? eval-items) '() (append kept-names (standard-globals forms))))))))
 
 ;; For `eval', an expression that tells it what the program consists of: its libraries that did not come with the compiler's own, what it
 ;; imports, its variables and its macros; and which variables it never assigns.
@@ -190,9 +200,7 @@
                          (meaning (and x (lookup x (module-scopes module)))))
                     (if (and (pair? meaning) (eq? (cdr meaning) name)) (list (cons x name)) '())))
                 (delete-duplicates (defined-names items))))
-  (define (contents imports syntax forms) ; there is no C compiler at run time, and nothing of (tower host) is needed
-    (define (host? set) (if (and (memq (car set) '(only except prefix rename)) (pair? (cadr set))) (host? (cadr set)) (equal? set '(tower host))))
-    (text (cons (remove host? imports) (or (if syntax (reverse syntax) #f) forms))))
+  (define (contents imports syntax forms) (text (cons imports (or (if syntax (reverse syntax) #f) forms))))
   (define (declarations name x) (append-map cdr (filter (lambda (d) (and (pair? d) (eq? (car d) name))) x)))
   (define (describe name)
     (let* ((l (table-ref library-forms name #f)) (definition (cddr l)) (prefix (library-prefix name))
@@ -251,9 +259,20 @@
                (if (eq? (car x) 'define) (caddr x) x)))
   (any refers? items))
 
-;; All the globals that code made at run time by `eval` may refer to.
-(define (standard-globals)
+;; All the globals that code made at run time by `eval` may refer to. forms: those of the program.
+(define (imported-from-core forms)       ; what the program and its libraries take from (tower core), which lists nothing
+  (define (names set)
+    (cond ((not (and (pair? set) (pair? (cdr set)))) '())
+          ((and (eq? (car set) 'only) (equal? (cadr set) '(tower core))) (cddr set))
+          (else (names (cadr set)))))
+  (define (imports declarations)
+    (append-map (lambda (d) (if (and (pair? d) (eq? (car d) 'import)) (append-map names (cdr d)) '())) declarations))
+  (delete-duplicates
+   (append (imports (strip forms))
+           (append-map (lambda (name) (imports (strip (cddr (cddr (table-ref library-forms name #f)))))) (table-keys library-forms)))))
+(define (standard-globals forms)
   (append r7rs-internal-names
+          (imported-from-core forms)
           (map cdr r7rs-binary-versions) (map cadr exact-operations) '(r7:sqrt r7:inexact)
           (map car (filter fixed-wrapper? primitive-list))      ; libraries of the program may export these: lib/eval.scm calls what it has no code for
           (delete-duplicates

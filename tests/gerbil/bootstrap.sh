@@ -10,6 +10,8 @@
 #     GERBIL=directory bootstrap.sh [output]     a checkout of Gerbil 0.19, which is only read; it does nothing without one. See docs/GERBIL.md.
 #     STEPS="std tests" GERBIL=directory bootstrap.sh output     some steps, in an output that already has the results of the steps before them.
 #
+# CONVERT=no: the first and second Gerbil are not made with convert.py: `tower --gambit' compiles the Scheme as it is. Where there is C inside
+# (gerbil3 and gxrun, in the steps install and tests), convert.py still makes the program.
 # Where the build calls gsc for machine code, nothing happens: what Tower compiles is the Scheme. OPT: the options of the C compiler, -O0 if not set.
 # ENGINE=node, or another one: the first Gerbil is compiled to WebAssembly, too, and makes the first output again in that engine.
 # STD=1: the second Gerbil also compiles Gerbil's library, std/, and with ENGINE the one in WebAssembly does, with the same result.
@@ -40,8 +42,21 @@ make_gerbil() {                         # name, directory with gerbil/: its Sche
     for m in base method contract compile inference optimize-base optimize-xform optimize-flow optimize-lift optimize-top optimize-spec optimize-ann optimize-loop \
         optimize-predicates optimize-proof optimize-inference optimize-arithmetic optimize-call optimize driver ssxi; do set -- "$@" "$l/compiler/$m~0.scm"; done
     n=$1; shift; set -- "$@" $more
+    if [ "$CONVERT" = no ]; then
+        program "$@" "$here/$start.scm" > "$tmp/$n.d/gerbil.scm"
+        compile "$n" --gambit; return
+    fi
     python3 -I "$here/convert.py" -main start#main -names "$here/names.txt" "$here/gambit.sld" "$@" "$here/$start.scm" > "$tmp/$n.d/gerbil.scm" 2> "$tmp/log" || fail "convert.py" "$tmp/log"
-    (cd "$tmp/$n.d" && "${TOWER:-$root/bin/tower}" gerbil.scm $with -o "$tmp/$n") > "$tmp/log" 2>&1 || fail "tower" "$tmp/log"
+    compile "$n"
+}
+compile() {                             # name, options of tower: $tmp/name.d/gerbil.scm becomes $tmp/name
+    n=$1; shift
+    (cd "$tmp/$n.d" && "${TOWER:-$root/bin/tower}" "$@" gerbil.scm $with -o "$tmp/$n") > "$tmp/log" 2>&1 || fail "tower" "$tmp/log"
+}
+program() {                             # files: a program that includes them, and then does what gxc -exe does for a main procedure
+    for f; do echo "(include \"$f\")"; done
+    inside=$(printf '%s\n' "$@" | sed -n 's|.*/\(gerbil/[a-z]*/[^/]*\)\.scm$|"\1"|; s|~0"$|"|; /"gerbil\/\(runtime\|expander\|compiler\)\//p' | tr '\n' ' ')
+    echo "(##run-main (lambda () (gerbil-runtime-init! '($inside\"gerbil/runtime\" \"gerbil/expander\" \"gerbil/compiler\")) (apply start#main (cdr (command-line)))))"
 }
 build() {                               # gerbil, where the modules are that it loads, output: what src/build.sh calls "compiling gerbil core"
     rm -rf "$3"; mkdir -p "$3/lib/gerbil" "$3/lib/static"
@@ -50,7 +65,7 @@ build() {                               # gerbil, where the modules are that it 
 }
 
 make_wasm() {                           # name: this Gerbil in WebAssembly, and a command $tmp/name-wasm that runs it with ENGINE; $before: options for the engine
-    (cd "$tmp/$1.d" && "$root/build/tower-r7rs" gerbil.scm --library "$root/lib/" --wasm -o "$tmp/$1.wasm") > "$tmp/log" 2>&1 || fail "tower --wasm" "$tmp/log"
+    (cd "$tmp/$1.d" && "$root/build/tower-r7rs" $([ "$CONVERT" != no ] || echo --gambit) gerbil.scm --library "$root/lib/" --wasm -o "$tmp/$1.wasm") > "$tmp/log" 2>&1 || fail "tower --wasm" "$tmp/log"
     case $ENGINE in *jsc) end=-- ;; *) end= ;; esac
     mkdir -p "$tmp/js"; cp "$root/runtime/wasm/tower.js" "$tmp/js"
     printf '#!/bin/sh\nexec %s "%s" %s "%s" "$@"\n' "$ENGINE $before" "$tmp/js/tower.js" "$end" "$tmp/$1.wasm" > "$tmp/$1-wasm"; chmod +x "$tmp/$1-wasm"
