@@ -110,13 +110,13 @@
 (define (fixed-wrappers)
   (append-map
    (lambda (p)
-     (let ((name (car p)) (n (cadr p)))
-       (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
-               (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
-           '()
-           (let ((params (list-head '(a b c d e f) n)))
-             (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))))
-   primitive-list))
+     (let ((name (car p)) (params (list-head '(a b c d e f) (cadr p))))
+       (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))
+   (filter fixed-wrapper? primitive-list)))
+(define (fixed-wrapper? p)               ; of primitive-list
+  (let ((name (car p)))
+    (not (or (not (cadr p)) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
+             (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name))))))
 
 ;; ---- Two variables with one name ----------------------------------------------------------
 
@@ -180,6 +180,7 @@
                           (if steps? (expand-part "explore.scm") '())
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
+                          (if wasm? (expand-part "collector.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
@@ -353,7 +354,7 @@
                           (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
                      (map (lambda (i) (cons (cadr i) (caddr i))) (filter constant-item? items))
                      (static-procedures exported)))
-                (append procs (low-procedures-used procs '(%hash-bytes %find-symbol)))))))      ; for system.c
+                (append procs (low-procedures-used procs (if wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!) '(%hash-bytes %find-symbol))))))))      ; for system.c
 
 ;; The IR of code to be linked to a system that has the library already, and maybe
 ;; modules, described by the items in `library' too. These procedures can still be

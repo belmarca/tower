@@ -128,9 +128,10 @@
         result)))
 
 ;; The closure of a procedure without free variables. For one with clauses see CLOSURE_CODE in runtime/c/word.h.
+(define array-of-closures #f)            ; if they are not to be in `info': for WebAssembly
 (define (image-closure! img label)
   (or (table-ref (image-closures img) label #f)
-      (let ((c (image-object! (image-info img) (closure-kind (taken-by label)) (closure-words label))))
+      (let ((c (image-object! (or array-of-closures (image-info img)) (closure-kind (taken-by label)) (closure-words label))))
         (table-set! (image-closures img) label c)
         c)))
 

@@ -127,6 +127,12 @@ SEGMENT(rt_real_path)
     RETURN(s);
 }
 
+/* (%javascript request buffers): only the target WebAssembly has it */
+SEGMENT(rt_javascript)
+{
+    RETURN(FIX(-ENOSYS));
+}
+
 /* Returns the process, or an error. fd: see `ended` and `output` below. */
 static sword start_program(char **words, int output, int fd[2])
 {
