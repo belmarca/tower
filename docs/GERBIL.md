@@ -90,20 +90,19 @@ JavaScript with Gambit, too. `tests/gerbil/std-test.txt` names the tests that fa
 
 | | files of tests | pass | cases that pass | fail |
 |:--|--:|--:|--:|--:|
-| native, with C | 250 | 240 | 3046 | 10 |
-| WebAssembly, node 22 | 228 | 190 | 2745 | 38 |
+| native, with C | 250 | 248 | 3073 | 2 |
+| WebAssembly, node | 228 | 205 | 2781 | 23 |
 
-Natively, what fails wants Gambit itself: its REPL, its heap, its infix syntax, or `gxc` for machine code; and two tests want half a character (a surrogate) in a string.
-In WebAssembly, 26 of the 38 are tests that Gerbil's own list for JavaScript expects to fail: most want processes, or write-ahead logs in SQLite. The other
-twelve are the five that fail natively, too, and seven more, for instance as they call OpenSSL in C. Four files natively, and 29 in WebAssembly, are left out: they are about Gerbil's build, want a database server, or need C.
+Natively, what fails wants Gambit itself: its REPL, and the heap of its C runtime. In WebAssembly these two fail, too, and 16 that Gerbil's own list for JavaScript
+expects to fail: most want write-ahead logs in SQLite, some processes or signals. The other five want something in C: OpenSSL, or shared memory. Four files natively, and 29 in WebAssembly, are left out: they are about Gerbil's build, want a database server, or need C.
 
 ## How it works
 
 `tower --gambit` compiles the Scheme files as they are, one `include` per file (*Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some
 1200 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
 
-Do they do what Gambit's do? `make check-gambit-same` asks 3528 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept
-in `tests/gerbil/same/gambit.txt`: 3342 are the same. The others are in `known.txt`, each with a reason; most are the same kind of error in other words.
+Do they do what Gambit's do? `make check-gambit-same` asks 4453 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept
+in `tests/gerbil/same/gambit.txt`: 4225 are the same. The others are in `known.txt`, each with a reason; most are the same kind of error in other words.
 Another difference is a failure. After a change of the questions, `GAMBIT=directory tests/gerbil/same/same.py --ask` asks Gambit again.
 `make check-gambit-mode` does the same for the reader and for lambda lists: `tests/gambit-mode/run.py` compiles the questions with Tower's `--gambit` and compares them with Gambit's answers, which are kept beside them.
 Differences are in `tests/gambit-mode/known.txt`, each with a reason, and those marked TODO are gaps of ours that a Gerbil program could notice.
