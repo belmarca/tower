@@ -1,5 +1,6 @@
 ;;; js-race.scm: the same value goes to JavaScript again and again, from threads that preempt each other, while JavaScript collects and reports what
-;;; it has dropped: it has to come back as itself. known-texts.sh runs it with --expose-gc.
+;;; it has dropped: it has to come back as itself. Then calls from JavaScript return such values while other threads send them, and no thread can
+;; switch in such a call. known-texts.sh runs it with --expose-gc.
 (define-syntax function (syntax-rules () ((_ code) (##host-function-memoized (##inline-host-expression "/*host-function*/@1@" code)))))
 (define same (function '#&"((_1) => (_1))"))
 (define turn (function '#&"(async () => { await new Promise((r) => setTimeout(() => { globalThis.gc(); setTimeout(r, 0); }, 0)); })"))
@@ -14,5 +15,18 @@
 (define threads (list (make-thread (worker 1000 #t)) (make-thread (worker 100000 #f)) (make-thread (worker 100000 #f))))
 (for-each thread-start! threads)
 (thread-join! (car threads))
+(for-each thread-join! (cdr threads))
+(define sync ((lambda (procedure)
+  (##inline-host-expression "@foreign2host@(@1@)(@2@)" (##inline-host-expression "(function (idle, boundary, refuse, fail, handlerParameter, asyncCall) {})(@1@)" 0) procedure))
+  (lambda () (list (scheme x) (make-table) (vector 'y)))))
+(define call (function '#&"((_1) => { const l = _1(); return l[0]; })"))
+(define stop #f)
+(define senders (list (make-thread (lambda () (let loop ((i 0)) (if (not stop) (begin (same (list (scheme x) (make-table) (vector i))) (loop (+ i 1)))))))
+                      (make-thread (lambda () (let loop () (if (not stop) (begin (same (scheme x)) (loop))))))))
+(for-each thread-start! senders)
+(do ((i 0 (+ i 1))) ((= i 100000))
+  (if (not (eq? (call sync) x)) (set! wrong (+ wrong 1))))
+(set! stop #t)
+(for-each thread-join! senders)
 (display "wrong: ") (display wrong) (newline)
 (exit 0)

@@ -311,6 +311,7 @@
     const NULL = new List([]), ABSENT = Object.freeze({ absent: true });
     const compiled = [], objects = new Map();                 // objects: on their way, from here to the program or back
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
+    let referred;                                 // values of the program that the answer being made speaks of: held until it is fetched
     let lastAnswer = 0, lastObject = 0;
     const gambitErrors = { EPERM: 1, ENOENT: 2, EINTR: 4, EIO: 5, EBADF: 9, EACCES: 13, EEXIST: 17, ENOTDIR: 20, EISDIR: 21, EINVAL: 22, ENOSPC: 28, EAGAIN: 35, ENOTEMPTY: 66 };
     const toHost = x =>
@@ -394,7 +395,7 @@
             else if (x instanceof Flonum) put("d", utf8(x.val === Infinity ? "+inf.0" : x.val === -Infinity ? "-inf.0" : x.val !== x.val ? "+nan.0" : Object.is(x.val, -0) ? "-0.0" : String(x.val)));
             else if (x instanceof Text) put(x.kind, utf8(x.text));
             else if (x instanceof Bytes) put("b", x.elems);
-            else if (ours(x)) { out.push(113); number(ours(x)); }
+            else if (ours(x)) { referred.push(x); out.push(113); number(ours(x)); }
             else if (typeof x === "function") object("p", x);
             else if (x instanceof Foreign) { if (ours(x.val)) value(x.val); else object("o", x); }
             else if (x === NULL) out.push(48);
@@ -536,7 +537,7 @@
         p >>>= 0;
         if (!asked) {
             const to = bytesAt(p, n), id = view().getUint32(p, true);
-            to.set(answers.get(id));
+            to.set(answers.get(id).bytes);
             answers.delete(id);
             return id;
         }
@@ -549,6 +550,7 @@
             return new Bytes(copies.get(w));
         };
         let result, answer;
+        referred = [];
         try {
             const [what, ...l] = decode(bytesAt(p, n).slice(), buffer);
             if (what === true) {
@@ -576,7 +578,7 @@
         }
         for (const [w, copy] of copies) bytesAt(w + 6, copy.length).set(copy);
         view().setUint32(p, answer.length, true);
-        answers.set(lastAnswer = lastAnswer % 1073741823 + 1, answer);
+        answers.set(lastAnswer = lastAnswer % 1073741823 + 1, { bytes: answer, referred });
         return lastAnswer;
     }
 

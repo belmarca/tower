@@ -11,14 +11,14 @@
 (define held-values (make-hash-table eqv?))
 (define held-adapters (make-hash-table eqv?))
 (define held-last 0)
-;; A number is pinned while it is on its way to JavaScript: a report that JavaScript has dropped it may be from before. The mutex is for threads.
+;; A number is pinned while it is on its way to JavaScript: a report that JavaScript has dropped it may be from before. No other thread runs while
+;; hold and unpin look and change (%hold!): not a mutex, as a call from JavaScript may want them, and then no thread can switch.
 (define held-pinned (make-hash-table eqv?))         ; number -> how many times
-(define held-mutex (s:make-mutex))
 (define js-sync-used #f)                             ; is there a function that may call us during a call?
 (define-record-type scheme-box (scheme value) scheme-box? (value scheme-value))     ; (scheme x): x as it is, not converted
 
 (define (hold x)                                     ; the number of x, pinned: (unpin n) when JavaScript has it
-  (s:mutex-lock! held-mutex)
+  (%hold!)
   (let drop () (let ((n (js-dropped)))
                  (if (> n 0)
                      (begin (if (not (hash-table-ref/default held-pinned n #f))
@@ -28,13 +28,13 @@
   (let ((n (or (hash-table-ref/default held-numbers x #f)
                (begin (set! held-last (+ held-last 1)) (hash-table-set! held-numbers x held-last) (hash-table-set! held-values held-last x) held-last))))
     (hash-table-set! held-pinned n (+ 1 (hash-table-ref/default held-pinned n 0)))
-    (s:mutex-unlock! held-mutex)
+    (%let-go!)
     n))
 (define (unpin n)
-  (s:mutex-lock! held-mutex)
+  (%hold!)
   (let ((count (- (hash-table-ref/default held-pinned n 1) 1)))
     (if (= count 0) (hash-table-delete! held-pinned n) (hash-table-set! held-pinned n count)))
-  (s:mutex-unlock! held-mutex))
+  (%let-go!))
 
 (cond-expand
   (,(compilation-target? js)
@@ -147,7 +147,13 @@
     (if (< n 0) (error "there is no JavaScript here"))
     (let ((answer (make-bytevector (max 4 (js-number (vector-ref request 0) 0)) 0)))      ; n is the number of the answer: other threads may ask, too
       (do ((i 0 (+ i 1)) (k 1 (* 256 k))) ((= i 4)) (bytevector-u8-set! answer i (byte k)))
-      (javascript answer #f) (js-value answer))))
+      ;; Until the answer is read, JavaScript holds what it speaks of; then we must read it before another thread takes a report that
+      ;; it has been dropped. A promise ('w') and an error ('!') have nothing of ours, and waiting needs other threads.
+      (%hold!)
+      (javascript answer #f)
+      (if (memv (bytevector-u8-ref answer 0) '(119 33))
+          (begin (%let-go!) (js-value answer))
+          (let ((value (js-value answer))) (%let-go!) value)))))
 (define (js-number b at) (let loop ((i 3) (n 0)) (if (< i 0) n (loop (- i 1) (+ (* 256 n) (bytevector-u8-ref b (+ at i)))))))
 (define (js-wait promise)                  ; for the loader, waiting for it is waiting for this input. Other threads run meanwhile
   (waiting promise #f (wait-for-input (+ 16777216 promise)))
