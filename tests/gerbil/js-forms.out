@@ -21,3 +21,10 @@
 #f64(1. 2.) #s8(-128 127) #t 
 97 #f64(1.5) #(98 #f64()) 
 "TypeError: Cannot read properties of undefined (reading 'deeper')" "5" "ReferenceError: nope is not defined" 
+3 "libreg" (1 4 9) 
+"{\"name\":\"x\",\"tags\":[\"a\",\"b\"]}" #t 
+"Hello, Gerbil!" "0,1,2undefined" 
+"Hello, eval!9" 42 
+2 #!void 0 
+"cd" #!void "97" 
+2 #t 3 

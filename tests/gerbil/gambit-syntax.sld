@@ -3,7 +3,7 @@
 ;;; The reader of (gambit) gives objects for #!optional and the like; like keywords, they are constants for `eval'.
 (define-library (gambit-syntax)
   (export lambda define declare include define-macro |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define
-          |##inline-host-expression| |##inline-host-statement|)
+          |##inline-host-expression| |##inline-host-statement| |##host-eval| |##host-exec| |##host-decl| host-eval host-exec host-decl)
   (import (except (scheme base) define lambda include) (rename (only (scheme base) define lambda include) (define r7:define) (lambda r7:lambda) (include r7:include))
           (scheme case-lambda) (scheme char) (scheme cxr) (tower host) (tower syntax) (rename (only (tower declare) declare) (declare tower:declare)) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
   (begin
@@ -249,7 +249,53 @@
                    (else (with-syntax ((slow (datum->syntax #'k run))) #'(slow code argument ...))))))
           (k (identifier? #'k) (datum->syntax #'k run)))))
     (define-syntax |##inline-host-expression| (r7:lambda (x) (expand-text x 'js-inline-expression #f)))
-    (define-syntax |##inline-host-statement| (r7:lambda (x) (expand-text x (quote js-inline-statement) #t))))
+    (define-syntax |##inline-host-statement| (r7:lambda (x) (expand-text x (quote js-inline-statement) #t)))
+    ;; ---- Gambit's forms for a string of JavaScript, in which @1@ is the first argument after it. An argument is converted once, however often the
+    ;; string names it: the string becomes the body of a function of them. What is written in the program is in prog.js, like the texts above.
+    (define-for-syntax host-form            ; (text . numbers): the string with names for @N@, and the @...@ that pass the arguments
+      (r7:lambda (text count)
+        (let loop ((i 0) (out '()) (from 0))
+          (cond ((= i (string-length text)) (apply string-append (reverse (cons (substring text from i) out))))
+                ((and (char=? (string-ref text i) #\@)
+                      (let digits ((j (+ i 1)))
+                        (cond ((= j (string-length text)) #f)
+                              ((char-numeric? (string-ref text j)) (digits (+ j 1)))
+                              ((and (char=? (string-ref text j) #\@) (> j (+ i 1))) j)
+                              (else #f))))
+                 => (r7:lambda (j) (loop (+ j 1) (cons (string-append "__arg" (substring text (+ i 1) j)) (cons (substring text from i) out)) (+ j 1))))
+                (else (loop (+ i 1) out from))))))
+    (define-for-syntax host-arguments       ; "__arg1,__arg2" and "@scm2host@(@1@),@scm2host@(@2@)"
+      (r7:lambda (count before after)
+        (let loop ((i count) (out ""))
+          (if (= i 0) out
+              (loop (- i 1) (string-append before (number->string i) after (if (= (string-length out) 0) "" ",") out))))))
+    (define-for-syntax expand-host-form
+      (r7:lambda (x begins middle ends run)
+        (syntax-case x ()
+          ((k text argument ...)
+           (string? (syntax->datum #'text))
+           (let ((count (length (syntax->list #'(argument ...)))))
+             (with-syntax ((code (datum->syntax #'k (string-append begins "((" (host-arguments count "__arg" "") ") => " middle
+                                                                      (host-form (syntax->datum #'text) count) ends
+                                                                      "(" (host-arguments count "@scm2host@(@" "@)") ")" (if (string=? begins "") ";" ")"))))
+                           (run (datum->syntax #'k run)))
+               #'(run code argument ...)))))))
+    ;; The names without ## are the same macros, not macros that use those: what a form expands to is found where it is written
+    (define-for-syntax host-eval-form (r7:lambda (x) (expand-host-form x "@host2scm@(" "(" "\n))" '|##inline-host-expression|)))
+    (define-for-syntax host-exec-form (r7:lambda (x) (expand-host-form x "" "{ " "\n })" '|##inline-host-statement|)))
+    ;; A declaration is for all texts that follow: the string is run among the globals, when the program comes to the form
+    (define-for-syntax host-decl-form
+      (r7:lambda (x)
+        (syntax-case x ()
+          ((k text)
+           (string? (syntax->datum #'text))
+           (with-syntax ((declare-it (datum->syntax #'k 'js-host-declare))) #'(declare-it text))))))
+    (define-syntax |##host-eval| host-eval-form)
+    (define-syntax |##host-exec| host-exec-form)
+    (define-syntax |##host-decl| host-decl-form)
+    (define-syntax host-eval host-eval-form)
+    (define-syntax host-exec host-exec-form)
+    (define-syntax host-decl host-decl-form))
   ;; The C interface. In what `eval' gets, (tower host) makes procedures that fail when called, as Gambit for JavaScript does. A declaration
   ;; of the library, so that the file is read now: the program that evaluates has its forms, and needs no file.
   (include "gambit-c.scm")

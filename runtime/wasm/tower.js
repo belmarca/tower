@@ -350,6 +350,8 @@
         symbol_table: interned("y"), keyword_table: interned("k"),
     };
     const compile = (code, statement) => {
+        // A declaration (2): run among the globals, so that what it declares is there for every text
+        if (statement === 2) return () => void (0, eval)(code.replace(/@([^@]*)@/g, (all, name) => name === "" ? "@" : "globalThis.tower$text.names." + name));
         const used = [], unknown = [], text = code.replace(/@([^@]*)@/g, (all, name) => {
             if (name === "") return "@";
             if (/^[0-9]+$/.test(name)) return "$a[" + (name - 1) + "]";

@@ -126,6 +126,10 @@ a typed array (not those of 64 bits, which pass as they are), and an error of Ja
 - A typed array from JavaScript is a copy, and so is one that JavaScript gets, except that of a `u8vector`.
 - The modules are compiled by `gxc` for its target `js`, with `std/js` and `six-expand` built for it (`tests/gerbil/webapp/build.sh`).
 - `tower --gambit` reads `#&x`, which is in what `gxc` leaves.
+Gambit's forms for strings of JavaScript are there too: `##host-eval`, `##host-exec`, `##host-decl` (also without `##`) and the procedures behind them. A
+string written in the program is part of `prog.js`, except that of a declaration, which is run when the program comes to it, as is a string made at run time:
+a page whose policy forbids code from strings refuses those two.
+
 `tests/gerbil/webapp/test.sh` compiles the web app of Gerbil's tutorial and uses it in a browser.
 
 `tests/gerbil/known-texts.sh` asks the old way and the new the same questions.

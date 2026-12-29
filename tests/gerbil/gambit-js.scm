@@ -188,9 +188,26 @@
 (define (js-inline-expression code . arguments) (js-send (list->vector (cons (js-code code #f) arguments))))
 (define (js-inline-statement code . arguments) (js-send (list->vector (cons (js-code code #t) arguments))))
 (define (|##inline-host-declaration| code) (js-send (vector (js-code code #t))))
-(define (|##host-function-memoized| descriptor)      ; a box with the code of a function
+(define (|##host-function-memoized| descriptor)      ; a box with the code of a function; then the procedure is in it
   (let ((code (unbox descriptor)))
-    (if (procedure? code) code (js-inline-expression (string-append "@host2scm@(" (if (string? code) code (utf8->string code)) ")")))))
+    (if (procedure? code)
+        code
+        (let ((procedure (js-inline-expression (string-append "@host2scm@(" (if (string? code) code (utf8->string code)) ")"))))
+          (set-box! descriptor procedure)
+          procedure))))
+;; ---- Gambit's procedures for strings of JavaScript that a program has only when it runs. They are compiled then, which a page may forbid.
+(define (js-host-declare text) (js-send (vector (js-code text 2))) (|##void|))         ; 2: among the globals
+(define (|##host-eval-dynamic| expr) (js-inline-expression (string-append "@host2scm@(" expr "\n)")))
+(define (|##host-exec-dynamic| stmts) (js-inline-statement stmts) (|##void|))
+(define (js-parameters params)
+  (if (null? params) "" (let loop ((l (cdr params)) (s (car params))) (if (null? l) s (loop (cdr l) (string-append s "," (car l)))))))
+(define (|##host-define-function-dynamic| name params expr)
+  (js-host-declare (string-append "globalThis." name " = (" (js-parameters params) ") => (" expr "\n);")))
+(define (|##host-define-procedure-dynamic| name params stmts)
+  (js-host-declare (string-append "globalThis." name " = (" (js-parameters params) ") => { " stmts "\n };")))
+(define (|##host-function-call| name arguments)      ; the arguments are a vector
+  (apply (js-inline-expression "@host2scm@(globalThis[@scm2host@(@1@)])" name) (vector->list arguments)))
+(define (|##host-procedure-call| name arguments) (|##host-function-call| name arguments) (|##void|))
 (define-host (in-javascript?) int (c "0") (wasm "1"))
 (define (js-file-details path follow)     ; what WASI does not tell of a file: (permissions type device number links user group read changed), or #f
   (and (= (in-javascript?) 1)
