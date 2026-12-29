@@ -16,9 +16,11 @@
   scopes                                 ; the set of what it contains
   context                                ; see below
   counts                                 ; global -> how many names like this one macros have defined here
-  library)                               ; what it defines, if that is a library, or #f
+  library                                ; what it defines, if that is a library, or #f
+  fixed?)                                ; one that `environment' has made: R7RS 6.12 wants an error if something is defined there
 
-(define (new-module name) (make-module name (add-scope (new-module-scope) '()) (make-context #f) (make-table) #f))
+(define (new-module name) (make-module name (add-scope (new-module-scope) '()) (make-context #f) (make-table) #f #f))
+(define (check-mutable module x) (if (module-fixed? module) (r7rs-error "this environment is immutable:" x)))
 
 ;; What an identifier can mean:
 ;;   a `var` record      a local variable
@@ -365,6 +367,7 @@
               (for-each (lambda (e) (set-cdr! e (with-scope (cdr e)))) (cdr entries)))
             (loop (cdr entries) (if item (cons item items) items) #f))
           (if (and (memq kind '(define-syntax begin-for-syntax)) (eq? define! define-global!) (= current-phase 0)) (note-syntax-form! (caar entries)))
+          (if (and (memq kind '(define define-syntax)) (eq? define! define-global!)) (check-mutable current-module x))
           (case kind
             ((begin)
              (check-length x 1)
@@ -489,10 +492,12 @@
             (cond ((var? target) (list 'set-local! target value))
                   ((not (eq? (car target) 'global)) (check-form #f x))
                   ((global-of-core? (cadr target)) (r7rs-error "cannot assign to a standard procedure:" x))
-                  ((constant-of-program? (cadr target)) (r7rs-error "cannot assign to a variable that the compiled program never assigns:" x))
+                  ((and (symbol? (cadr x)) (module-fixed? current-module)) (check-mutable current-module x))      ; a macro of a library may assign its variables
+                  ((constant-of-program? (cadr target)) (r7rs-error "cannot assign to a variable that the compiled program never assigns; `define' makes one for eval:" x))
                   (else (list 'set-global! (cadr target) value))))))))
 ;; For `eval' in a program: is g one of its variables that it does not assign itself? The compiler relies on their values.
 (define (constant-of-program? g) #f)     ; see lib/r7rs/environments.scm
+(define (variable-to-define g) g)        ; a definition of g by `eval': which variable does it set? The same file says
 
 ;; Those of modules have a prefix with a parenthesis or colon at the end (see
 ;; `library-prefix`).
@@ -1144,7 +1149,9 @@
   (let* ((module current-module) (symbol (bare id)) (all (defining-scopes id set)) (known (own-binding symbol all current-phase))
          (meaning (if known (binding-meaning known) #f)))
     (if (and (pair? meaning) (string-prefix? (module-prefix module) (symbol-name (cdr meaning))))
-        (cdr meaning)
+        (let ((g (variable-to-define (cdr meaning))))
+          (if (not (eq? g (cdr meaning))) (bind! symbol all current-phase (cons 'global g) enclosing-forms))
+          g)
         (let ((g (module-global (if (eq? all (module-scopes module)) symbol (numbered symbol module)) module)))
           (if (and inherited (pair? meaning) (eq? (car meaning) 'global) (eq? all (module-scopes module)))
               (set! inherited (cons (cons g (cdr meaning)) inherited)))
@@ -1190,6 +1197,7 @@
 (define (expand-program-forms forms module)
   (let loop ((forms forms) (rest '()))
     (define (is? name) (and (pair? (car forms)) (eq? (caar forms) name) (not (lookup name (module-scopes module)))))
+    (if (and (pair? forms) (or (is? 'import) (is? 'define-library))) (check-mutable module (car forms)))
     (cond ((null? forms) (if gambit-program? (expand-gambit-program (reverse rest) module) (expand-top-level (reverse rest) module)))
           ((is? 'import) (check-length (car forms) 1) (within (car forms) (lambda () (import! (cdar forms) module))) (loop (cdr forms) rest))
           ((is? 'define-library) (within (car forms) (lambda () (link! (define-library (car forms))))) (loop (cdr forms) rest))

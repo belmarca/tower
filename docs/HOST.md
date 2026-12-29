@@ -405,6 +405,8 @@ operations of the compiler, and the parameters as variables:
 Strings are converted, as bytes; that an argument has its type shows only when the expression uses it. A declaration has the body `(wasm "")`, as there is nothing to
 declare. Types, structures and procedures for the host are not possible: an error says so.
 
+*For JavaScript there is a design of its own: [HOST-JS.md](HOST-JS.md).*
+
 A back end for JavaScript would provide, in `src/host-js.scm`:
 
 - `host-target`, the tag: `js`. Then `(js "Math.hypot")` is chosen instead of `(c "hypot")`;

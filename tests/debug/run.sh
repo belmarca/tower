@@ -114,6 +114,8 @@ check compiled
 # R7RS programs; (stack) is a library of the program, found next to it, or where we are.
 OPT=-O1 timeout 120 bin/tower debug -t report tests/debug/r7rs-debug.scm < tests/debug/r7rs-debug.in > "$tmp/r7rs-debug" 2>&1; echo "status $?" >> "$tmp/r7rs-debug"
 check r7rs-debug
+OPT=-O1 timeout 120 bin/tower debug tests/debug/redefined.scm < tests/debug/redefined.in > "$tmp/redefined" 2>&1; echo "status $?" >> "$tmp/redefined"
+check redefined
 OPT=-O1 timeout 120 bin/tower debug -b report tests/debug/r7rs-step.scm < tests/debug/r7rs-step.in > "$tmp/r7rs-step" 2>&1; echo "status $?" >> "$tmp/r7rs-step"
 check r7rs-step
 (cd tests/debug && timeout 120 ../../bin/tower --tower < r7rs-repl.in; echo "status $?") 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/r7rs-repl"

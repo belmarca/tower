@@ -350,6 +350,8 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 Not Gambit's source objects, which wrap each subexpression: data stay plain, with their places beside them. gambit-eval.scm imitates those only for Gerbil.
 
 - [ ] `read-syntax`: the default reader gives syntax objects of `(tower syntax)`, which know their places (`syntax-source`). No second kind of object for source
+- [ ] `datum->ir`, the inverse of `--ir`; then the lower IR in the steps of docs/LOWER-IR.md: blocks with the same C, then sharing, for much less C
+- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md); inlining again where the facts have named the procedure
 - [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
   plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
 - [ ] `(tower compiler)`: `expand`, `compile`, `compile-file` as procedures, which `,compile` uses too. First the state of the compiler has to move from global
@@ -374,7 +376,7 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] `(define g h)` where h comes from another module: calls of g are still unknown there (with `--whole` they are not)
 - [x] Gerbil's expander and compiler on Tower: Gerbil builds itself, to a fixed point (docs/GERBIL.md), 28 December
 - [ ] The C is some 24 times as long as the Scheme (found with Gerbil: 6 MB, 145 MB): share paths that are now copied, shorter names, strings from a table
-- [ ] Before any port to ARM: `-ffp-contract=off`, else gcc may fuse a multiplication and an addition, and results differ between machines
+- [ ] Before any port to ARM: gcc fuses a multiplication and an addition there by default. The library's low-level procedures are safe (`ROUNDED`), but the flonum results of programs may differ between machines
 
 ## Ideas from Rust and Lean 4, for performance
 

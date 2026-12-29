@@ -1,7 +1,7 @@
 ;; (tower syntax), the part that is ours: phases, define-macro, local-expand, and errors. The rest is in
 ;; tower-syntax-case.scm.
 
-(import (scheme base) (scheme case-lambda) (scheme write) (scheme eval) (tower syntax) (libraries helpers) (check)
+(import (scheme base) (scheme case-lambda) (scheme write) (scheme eval) (scheme repl) (tower syntax) (libraries helpers) (check)
         (for-syntax (rename (libraries helpers) (next! next-1!)) (for-syntax (prefix (libraries helpers) two-))))
 
 ;; ---- What belongs to the transformer is not what belongs to the program (Guile takes the inner x here)
@@ -90,9 +90,9 @@
 (check (let ((x 3)) (wrapped)) => '(0 ((outer 0) 3)))
 
 ;; ---- Errors
-(define (message form)
+(define (message form)                   ; forms with definitions: `environment' would give an immutable place
   (guard (e ((error-object? e) (error-object-message e)))
-    (eval form (environment '(scheme base) '(tower syntax)))))
+    (eval form (interaction-environment))))
 (define (has? part s)
   (let ((n (string-length part)))
     (let loop ((i 0)) (cond ((> (+ i n) (string-length s)) #f) ((string=? part (substring s i (+ i n))) #t) (else (loop (+ i 1)))))))

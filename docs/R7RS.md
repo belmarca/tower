@@ -482,7 +482,19 @@ Allowed by the report, but maybe surprising:
 
 - **`(interaction-environment)` in a compiled program is its top level** (6.12 leaves it to the implementation): the standard
   libraries, what the program imports and defines, macros and records included, and what was evaluated there. `load` uses it too. **What the program never
-  assigns is constant**: the compiler relies on it, so `eval` may not assign or define it again, and says so. Libraries that the program
+  assigns is constant** for the compiler, which writes such values into the code, inlines the procedures, and concludes types from them. So a definition by `eval` cannot change them for the program. It
+  makes a new variable of that name for `eval` and `load`, which starts with the program's value; the compiled code, and what `eval` has made before, keep the old one:
+
+      (define x 2)                     ; never assigned in the program
+      (define (get-x) x)
+      (define top (interaction-environment))
+      (eval '(define x (+ x 1)) top)
+      (eval 'x top)                    ; => 3
+      (get-x)                          ; => 2
+      (eval '(get-x) top)              ; => 2
+
+  It is the same with a definition of an imported name, as `car`. If the program has a `(set! x ...)` anywhere, there is only one variable, and both see each change: that is the way to let a running program be patched. An assignment
+  by `eval` to a constant, without a definition, is an error that says so. Under `tower debug` nothing is constant: there a definition replaces what the program has. What `environment` returns is immutable: definitions, `import` and assignments are errors there. Libraries that the program
   contains exist once, also for `environment`; others are loaded from their files.
 - `write` puts bars around symbols with characters beyond ASCII, as in `|λ|`: 6.13.3 requires it.
 - A name that a macro inserts in a top-level definition is renamed there too: the
