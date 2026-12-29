@@ -278,15 +278,17 @@
 
     ;; ---- Changes
 
-    ;; Half of the index is free, so there is a place.
+    ;; Half of the index is free, so there is a place. But threads that add without a mutex can fill all of it: then after one round
+    ;; we give up, as every search does.
     (define-syntax place!
       (syntax-rules ()
         ((_ index code at)
          (let ((h code))
-           (let loop ((i (index-start h index)))
-             (if (%fx< (vector-ref index i) 0)
-                 (vector-set! index i (%fxor (%shift-left h 29) at))
-                 (loop (index-next i index))))))))
+           (let ((start (index-start h index)))
+             (let loop ((i start))
+               (if (%fx< (vector-ref index i) 0)
+                   (vector-set! index i (%fxor (%shift-left h 29) at))
+                   (let ((i (index-next i index))) (if (not (eq? i start)) (loop i))))))))))
 
     (define (make-index hash entries used size)
       (let* ((index (new-index size)) (collections (%gc-count)) (kinds (%address-fill! index entries 0 used)))
