@@ -126,7 +126,7 @@
     fl/ fl< fl<= fl= fl> fl>= flabs flceiling flexp flfinite? flfloor flinfinite? fllog flmax flmin flnan? flnegative? flpositive? flround flsqrt
     fltruncate flzero? fourth fxabs fxlength host-name imag-part inexact? infinite? input-port-char-position input-port-column input-port-line
     integer-sqrt jiffies-per-second last-pair length+ list->f64vector list-tabulate list= log macro-check-initialized-thread     macro-fifo->list macro-fifo-elem macro-fifo-elem-set! macro-fifo-insert-at-tail! macro-fifo-next macro-fifo-next-set! macro-fifo-tail
-    macro-fifo-tail-set! macro-mailbox-condvar macro-mailbox-cursor macro-mailbox-cursor-set! macro-mailbox-fifo macro-mailbox-mutex macro-mailbox?
+    macro-fifo-tail-set! macro-mailbox-condvar macro-mailbox-cursor macro-mailbox-cursor-set! macro-mailbox-fifo macro-mailbox-mutex macro-mutex-lock! macro-mutex-unlock! |##current-vm-processor-count| |##processor| |##thread-pin!| macro-mailbox?
     macro-make-fifo macro-thread-mailbox magnitude make-f64vector make-polar make-rectangular make-root-thread make-will mutex-name mutex-specific
     mutex-specific-set! mutex-state nan? negative? ninth not-pair? null-list? object->serial-number print println proper-list? random-real
     read-file-u8vector read-substring read-subu8vector real-part replace-bit-field round-quotient round/ seconds->time

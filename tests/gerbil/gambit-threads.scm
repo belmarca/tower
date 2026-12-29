@@ -219,6 +219,8 @@
                        (change-waiters! c (lambda (l) (append l (list t))))
                        (let ((r (waiting c limit (s:mutex-unlock! (mutex-of m) (condvar-of c) limit)))) (change-waiters! c (lambda (l) (remq t l))) r))
                    (begin (s:mutex-unlock! (mutex-of m)) (|##void|)))))))
+(define (macro-mutex-lock! m limit owner) (mutex-lock! m limit owner))     ; std/actor/interaction.ss, when gerbil-smp
+(define (macro-mutex-unlock! m) (mutex-unlock! m))
 (define (mutex-state m) (check mutex? macro-type-mutex mutex-state m 1) (let ((s (s:mutex-state (mutex-of m)))) (if (symbol? s) s (or (s:thread-specific s) |##primordial-thread|))))     ; who has not been told is the first
 (define (make-condition-variable . name) (new-condition-variable (s:make-condition-variable) (given name (|##void|)) #f '()))
 ;; Threads change the list without a lock: field 4, in one step.

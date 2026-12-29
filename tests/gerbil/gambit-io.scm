@@ -286,7 +286,8 @@
 (define (|##file-exists?| path . chase?) (file-exists? path))
 (define (system-type) '(x86_64 pc linux-gnu))
 (define (system-version-string) "on Tower")
-(define (configure-command-string) "")
+;; Gerbil asks it whether threads run at once (runtime/system.ss): then it takes its locks, and what it compiles has the feature gerbil-smp.
+(define (configure-command-string) (if (> processors 1) "./configure '--enable-smp'" ""))
 (define random-state 20261227)
 (define (random-bits)                     ; 23 bits of a linear congruential generator: not for secrets
   (set! random-state (modulo (+ (* random-state 1103515245) 12345) 2147483648))
