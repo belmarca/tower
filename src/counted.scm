@@ -42,7 +42,7 @@
                     (if (atom? s) (go rest (cons (cons x s) env) joins steps) (go rest env joins (cons (list 'let x s) steps)))))
            ((do) (case (car (cadr t))
                    ((%line %blame!) (go (caddr t) env joins steps))
-                   ((%test) #f)
+                   ((%space %self) #f)
                    (else (go (caddr t) env joins (cons (list 'do (operation (cadr t))) steps)))))
            ((if) (let ((c (operation (cadr t))))
                    (or (go (caddr t) env joins (cons (list 'yes c) steps)) (go (cadddr t) env joins (cons (list 'no c) steps)))))

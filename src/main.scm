@@ -46,6 +46,7 @@
 (include "live.scm")
 (include "blocks.scm")
 (include "segments.scm")
+(include "cut.scm")
 (include "image.scm")
 (include "backend-c.scm")
 (include "direct.scm")
