@@ -135,6 +135,15 @@ if [ "$1" = --accept ]; then cp "$tmp/scheme" tests/replay/scheme.expected
 elif diff tests/replay/scheme.expected "$tmp/scheme"; then echo "replay: scheme done"
 else fail scheme; fi
 
+# To follow a field, objects must be at the same addresses in a run that is observed, also where a region is just full. With another environment, that is
+# elsewhere: once, one of 10 sizes showed the field of a neighbour.
+for size in 40 80 120 160 200 240 280 320 360 400 440 480; do
+    PADDING=$(head -c $size /dev/zero | tr '\0' x) timeout 120 bin/tower debug --replay "$tmp/log" < tests/replay/scheme.in 2>&1 | grep 'is still' > "$tmp/padded.$size" &
+done
+wait
+grep 'is still' tests/replay/scheme.expected > "$tmp/unpadded"
+for f in "$tmp"/padded.*; do cmp -s "$tmp/unpadded" "$f" || { fail "scheme.scm, with ${f##*.} more bytes in the environment"; cat "$f"; }; done
+
 timeout 60 bin/tower record -o "$tmp/log" tests/replay/captured.scm > "$tmp/recorded" 2>&1
 printf ',when n\n,q\n' | timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
 grep -q 'n is still 5 here' "$tmp/replayed" && [ "$(grep -c 'd = 4' "$tmp/replayed")" = 1 ] || { fail "captured variable"; cat "$tmp/replayed"; }

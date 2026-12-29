@@ -62,6 +62,7 @@ struct processor {
     word reserve;               /* see SPACE_FOR */
 #ifdef REPLAY
     long fuel;                  /* tests to pass before the next event: see replay.c */
+    int  enough;                /* what the last test found about space, whatever it found about fuel */
 #endif
     word *floor;                /* see TRY_DIRECT */
     word direct_bytes;          /* the same */
@@ -350,11 +351,11 @@ _Noreturn void space_error(const char *segment);
 # define COUNTED() \
     __extension__({ int out_; __asm__("subq $1, %0" : "+m"(vm.fuel), "=@ccs"(out_)); LIKELY(!out_); })
 # undef  SPACE_FOR
-# define SPACE_FOR(words)   (SPACE_LEFT_FOR(words) && COUNTED())
+# define SPACE_FOR(words)   ((vm.enough = SPACE_LEFT_FOR(words)) && COUNTED())
 # undef  NO_INTERRUPT
 # define NO_INTERRUPT \
-    (LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES) && COUNTED())
-# define LABEL_POLL(name, n, words, k)  POLL_IF(!(SPACE_LEFT_FOR(words) && LIKELY(vm.fuel >= 0)), name, n, words, k)
+    ((vm.enough = LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)) && COUNTED())
+# define LABEL_POLL(name, n, words, k)  POLL_IF(!((vm.enough = SPACE_LEFT_FOR(words)) && LIKELY(vm.fuel >= 0)), name, n, words, k)
 #endif
 
 DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
