@@ -289,3 +289,15 @@
 (define (current-user-interrupt-handler . l) #f)
 (define (|##default-user-interrupt-handler|) (exit 1))
 
+(define (file-last-modification-time path) (check-system (file-stat path 1 0) 'file-last-modification-time path) (file-info-last-modification-time (file-info path)))
+(define (create-temporary-directory . l)  ; a new directory: the path given or one in TMPDIR, with -1, -2 and so on after it if that is taken
+  (let* ((x (if (pair? l) (car l) '())) (given (if (string? x) x (option path: x #f))) (mode (if (pair? x) (option (string->keyword "permissions") x #o777) #o777))
+         (prefix (path-expand (or given (path-append (getenv "TMPDIR" "/tmp") "gambit-temp")))))
+    (let loop ((i 0))
+      (let* ((path (if (= i 0) prefix (string-append prefix (number->string (- i))))) (code (make-directory path mode)))
+        (cond ((= code -17) (loop (+ i 1))) (else (check-system code 'create-temporary-directory x) path))))))
+(define (tty? port)                       ; only the standard ports can be terminals
+  (let* ((kind (port-kind port)) (fd (cond ((equal? kind '(stdin)) 0) ((equal? kind '(stdout)) 1) ((equal? kind '(stderr)) 2) (else #f))))
+    (and fd (= (os:isatty fd) 1))))
+(host-declare (c "#include <unistd.h>") (wasm ""))
+(define-host (os:isatty (fd int)) int (c "return isatty(fd);") (wasm "0"))

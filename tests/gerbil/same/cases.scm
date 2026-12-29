@@ -316,3 +316,7 @@
 (call-with-input-string "#3#" read) (call-with-input-string "#0=#0#" read) (call-with-input-string "(#0=1 #0=2)" read) (call-with-input-string "#:|a b|" read) (call-with-input-string "#\\U41" read) (call-with-input-string "#\\altmode" read) (call-with-input-string "#!fold-case #\\X41" read)
 (call-with-input-string "#(#0=\"s\" #0#)" read) (call-with-input-string "(#1=x #1# #1#)" read) (keyword? (call-with-input-string "#:foo:" read)) (call-with-input-string "#!fold-case (ABC |DeF| \"Gh\" Foo: #\\SPACE #\\NEWLINE)" read) (call-with-input-string "#;#0=1 #0#" read)
 (call-with-input-string "#(#s8(-1 2) #u16(3) #s16() #u32(4) #s32(-5) #u64(18446744073709551615) #s64(-6) #f32(1.5 0.1) #f64(2.) #u8(255))" read) (call-with-input-string "#u16(70000)" read) (s8vector? (call-with-input-string "#s8(1)" read))
+
+;; Directories for scratch, ages of files, terminals
+(let ((d (create-temporary-directory "cases-temp"))) (let ((e (create-temporary-directory "cases-temp"))) (let ((r (list (path-strip-directory d) (path-strip-directory e) (file-type d)))) (delete-file-or-directory d) (delete-file-or-directory e) r)))
+(time? (file-last-modification-time "/etc/passwd")) (file-last-modification-time "/no/such") (tty? (open-input-string "")) (tty? (open-output-string))
