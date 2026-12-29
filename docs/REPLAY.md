@@ -261,8 +261,9 @@ of them, then 8 times as many, then from the copy before).
   So a first run notes what the collector does to all objects of the same size; from there we know
   backwards where the object was, and a second run watches it.
 
-This needs collections to happen at the same tests, although looking pushes frames: an event that is
-not about space never enters the collector.
+This needs regions to end, and collections to happen, at the same tests, although looking pushes frames: an event that is
+not about space never enters the collector. Each test notes whether there was enough space (`vm.enough`), as this cannot be found out
+afterwards: the test may have popped words that are back by then.
 
 ### Commands of the debugger
 
