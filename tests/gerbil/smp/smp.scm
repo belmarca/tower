@@ -131,6 +131,15 @@
                                                        (table-set! t key k) (table-ref t key #f)
                                                        (if (odd? (+ r k)) (table-set! t key)))))))))
         (if (not (= (table-length t) (* threads 500))) (fail 'length (table-length t)))
+        ;; In a table that need not grow, each key is put, taken out and put again: none is lost, none is there twice
+        (let ((u (make-table size: 20000)))
+          (run-threads threads
+                       (lambda (i)
+                         (times 60 (lambda (r)
+                                     (times 500 (lambda (k)
+                                                  (let ((key (+ (* 500 i) k)))
+                                                    (table-set! u key k) (table-set! u key) (table-set! u key k))))))))
+          (if (not (= (table-length u) (length (table->list u)) (* threads 500))) (fail 'again (table-length u))))
         (let ((names (run-threads threads (lambda (i) (let loop ((k 0) (l '())) (if (< k 2000) (loop (+ k 1) (cons (symbol->string (gensym)) l)) l)))))
               (seen (make-table)))
           (for-each (lambda (l) (for-each (lambda (s) (if (table-ref seen s #f) (fail 'twice s)) (table-set! seen s #t)) l)) names))
