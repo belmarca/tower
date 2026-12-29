@@ -9,6 +9,9 @@
 #                                   it is slow at other places than the usual program
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
 #     tower prog.c   -o prog        start from the C code
+#     tower --wasm prog.scm -o prog.wasm   for WebAssembly, without C compiler; without -o, prog.wasm here. All at once, with
+#                                   the library. To run it: node runtime/wasm/tower.js prog.wasm arg ...; or compile and run
+#                                   at once with tower run --wasm prog.scm arg ... (needs node): docs/BACKENDS.md
 #     tower prog.scm -o prog --explain   what became of each (specialized ...)
 #     tower prog.scm -o prog --strict    stop if a variable is unbound or defined twice, or a
 #                                   call has a wrong number of arguments; else a warning
@@ -74,7 +77,7 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= wasm=
 
 fail() { echo "tower: $*" >&2; exit 64; }
 # Is this program, or without a name the REPL, in Scheme: ours, which is R7RS with extensions, or pure R7RS? An option says it, or else imports, a language defined by a file
@@ -323,6 +326,7 @@ esac
 case "$1 $2" in                          # for a command, the option can come first or second
     "--safe run"|"--safe profile"|"--safe record") safely=--safe; shift ;;
     "run --safe"|"profile --safe"|"record --safe") safely=--safe command=$1; shift 2; set -- "$command" "$@" ;;
+    "--wasm run") shift 2; set -- run --wasm "$@" ;;
 esac
 case $1$2 in
     --corerun|--coredebug|--coreprofile|--corerecord|--coreexplore|--r7rsrun|--r7rsdebug|--r7rsprofile|--r7rsrecord|--r7rsexplore|--corecfg|--r7rscfg|--towerrun|--towerdebug|--towerprofile|--towerrecord|--towerexplore|--towercfg)
@@ -382,6 +386,15 @@ case $1 in
         check_built; shift
         exec "$compiler" --library "$root/lib/" $strictly --cfg "$@" ;;
     run|debug|profile)
+        if [ "$1 $2" = "run --wasm" ]; then
+            [ $# -gt 2 ] || fail "usage: tower run --wasm prog.scm argument ..."
+            command -v node >/dev/null || fail "tower run --wasm needs node (Node.js) to run the program: it is not installed, or not in PATH. tower --wasm only compiles"
+            program=$3; shift 3
+            temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
+            "$0" ${language:+--$language} $safely --wasm "$program" -o "$temporary/program.wasm"
+            status=0; node "$root/runtime/wasm/tower.js" "$temporary/program.wasm" "$@" || status=$?
+            exit $status
+        fi
         if [ "$1 $2" = "debug --replay" ]; then
             [ $# = 3 ] || fail "usage: tower debug --replay log"
             check_input "$3"
@@ -415,6 +428,7 @@ while [ $# -gt 0 ]; do
         -c) only_c=1 ;;
         --explain|--strict|--safe) options="$options $1" ;;
         --whole) whole=1 ;;
+        --wasm) wasm=1 ;;
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
@@ -428,7 +442,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$input" ]; then
-    [ -z "$output$only_c$debug$link$define$whole" ] || fail "which program? (tower --help shows how to use this command)"
+    [ -z "$output$only_c$debug$link$define$whole$wasm" ] || fail "which program? (tower --help shows how to use this command)"
     choose_compiler
     choose_running_compiler
     check_built
@@ -438,6 +452,16 @@ check_input "$input"
 case $input in *.c) ;; *)
     choose_compiler "$input"; options="$options $strictly" ;;
 esac
+if [ -n "$wasm" ]; then                 # the compiler writes the module itself; a module is always the whole program
+    case $input in *.c) fail "--wasm compiles Scheme, not C" ;; esac
+    [ -z "$only_c$debug$link$define$steps" ] || fail "--wasm does not go with -c, -g, -D, -I, -l, object files or tower explore"
+    ! is_generational || fail "--wasm has the copying collector only: without --gc=generational"
+    check_built
+    name=${input##*/}
+    output=${output:-${name%.*}.wasm}
+    [ -w "$(dirname "$output")" ] || fail "cannot write in $(dirname "$output")"
+    exec "$compiler" "$input" $options --library "$root/lib/" --wasm -o "$output"
+fi
 if [ -n "$only_c" ]; then
     check_built
     exec "$compiler" "$input" $steps $options --library "$root/lib/" ${output:+-o "$output"}

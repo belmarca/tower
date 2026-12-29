@@ -81,8 +81,12 @@ This is the order in which the C target was made; each step can be tested alone.
 
 How it works inside, why, and what went wrong on the way: [runtime/wasm/AGENTS.md](../runtime/wasm/AGENTS.md).
 
-    build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm     # the core language
+    bin/tower --wasm prog.scm -o prog.wasm                               # without -o: prog.wasm here
     node runtime/wasm/tower.js prog.wasm argument ...                    # or deno run -A, gjs, jsc
+    bin/tower run --wasm prog.scm argument ...                           # both at once, with node
+
+`--wasm` goes with the options for the language (`--core`, `--r7rs`), `--strict`, `--safe` and `--explain`, and needs neither a C compiler nor node; only running
+needs an engine. The library is compiled with each program, as with `--whole`.
 
 The compiler writes the bytes of the module itself: no C compiler, assembler or linker takes part. `src/backend-wasm.scm` makes trees of
 WebAssembly from the IR, `src/wasm.scm` turns them into bytes, and `src/wasm-runtime.scm` is the runtime, written as such trees. Values, objects,
@@ -122,7 +126,7 @@ left (*Waiting in a page*, below), and the page goes on. While it computes, the 
 *For debuggers.* Backtraces and descriptions of procedures are those of the C target. The descriptions stand behind the other data, where the collector
 does not look, with a table that has two numbers for each function that calls return to. Programs are not slower for it, but a quarter larger.
 
-*Scheme.* `build/tower-r7rs` takes `--wasm`, too, and `eval` works.
+*Scheme.* Programs in R7RS compile the same way, and `eval` works.
 
 *Host procedures* can have a body for this target, an expression in the core language: see [HOST.md](HOST.md#another-target).
 

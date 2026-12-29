@@ -77,6 +77,7 @@ the runtime calls by name (`%hash-bytes %find-symbol %copy-reachable! %copy-symb
 
     build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm        # the core language
     build/tower-r7rs     prog.scm --library lib/ --wasm -o prog.wasm        # R7RS
+    bin/tower --wasm prog.scm                                               # which of the two, it finds out itself
     node runtime/wasm/tower.js prog.wasm argument ...
 
 ## 3. Decisions, and what we did not do
