@@ -106,7 +106,8 @@
     (%unchecked 0 none) (%inlining 1 none)       ; marks: see src/declare.scm
     (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test)
     (%record-word-cas! 4 bool test)      ; the same for the library, which knows that it is a record of a type of its own
-    (%hold! 0 none) (%let-go! 0 none)))      ; no interruptions between these: HOLD in runtime/c/vm.h
+    (%hold! 0 none) (%let-go! 0 none)        ; no interruptions between these: HOLD in runtime/c/vm.h
+    (%in-order! 0 none)))                    ; what is read after it is read after what was read or swapped before it: IN_ORDER there
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures

@@ -153,6 +153,7 @@
       (if (%record-word-cas! t %thread:waiting waiting #t)
           (for-each %ready! (reverse waiting))  ; who came first goes first
           (loop))))
+  (%in-order!)
   (if (thread-more t) (%abandon-all! t)))        ; there may be a list now: see %own!
 
 (define (%name->string x) (with-output-to-string (lambda () (display x))))
@@ -168,7 +169,7 @@
       (cond ((eq? waiting #t) #f)
             ((%record-word-cas! t %thread:waiting waiting (cons me waiting)))
             (else (enter me)))))
-  (cond ((eq? (thread-waiting t) #t) #t)
+  (cond ((eq? (thread-waiting t) #t) (%in-order!) #t)     ; then its result is there, too: see IN_ORDER in runtime/c/vm.h
         ((%late? until) #f)
         ((eq? (%wait-until t enter until) 'again) (%wait-for-end t until))
         (else #t)))
@@ -185,7 +186,8 @@
       (let ((value (enter me)))
         ;; From here on, somebody else may already be running `me'.
         (cond ((not (eq? value #t)) (set-thread-waits-for! me #f) value)
-              (else (if (procedure? (thread-pending me)) (%wake-early! me)) (%schedule)))))))
+              (else (%in-order!)        ; those who interrupt us first say so in `pending', then look here
+                    (if (procedure? (thread-pending me)) (%wake-early! me)) (%schedule)))))))
 
 (define (thread-yield) (if (%thread) (%yield) #f))
 
@@ -392,6 +394,7 @@
           ((and (pair? l) (eq? (car l) m)) #t)
           ((%record-word-cas! self %self:owned l
              (cons m (if (eq? t (%thread)) (filter (lambda (x) (and (not (eq? x m)) (eq? t (mutex-owner x)))) l) l)))
+           (%in-order!)
            (not (eq? (thread-waiting t) #t)))    ; it ends just now: either it looks at the list after this, or we see it
           (else (%own! t m)))))
 ;; t ends, or has ended. First its list is closed: (ending mutex ...). Whoever gives it a mutex sees that, or is seen in the list. When all are

@@ -654,6 +654,18 @@ void check_unmarked(word *place, word v, const char *segment);
 # endif
 #endif
 
+/*
+** What a thread reads after a load, or after a compare-and-swap, a processor may read before it, also with the orders of C11 that these have; but
+** x86 never does, so there it is enough that GCC does not either. There are two uses. `If the thread is over, read its result': as the result is another field,
+** and its address does not come from the first load, nothing else keeps the order. And `I say that I wait, then look whether somebody
+** wants me; you say that you want me, then look whether I wait': one of us has to see the other.
+*/
+#ifdef __x86_64__
+# define IN_ORDER()  __atomic_signal_fence(__ATOMIC_SEQ_CST)
+#else
+# define IN_ORDER()  __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#endif
+
 /* Compare and swap: if the field is still `old`, make it `new`. True if done. */
 #define RECORD_CAS(r, i, old, new)  compare_and_swap((word *)&RECORD_REF(r, i), old, new)
 static inline int compare_and_swap(word *place, word old, word new)

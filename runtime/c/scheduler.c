@@ -1112,6 +1112,7 @@ SEGMENT(rt_schedule_again) { FORWARD(rt_schedule); }
 SEGMENT(rt_poke)
 {
     STEP(rt_poke, 1, STEP_POKE, a1, 0, FALSE);
+    IN_ORDER();                                         /* `pending' was written before, and the caller looks what the thread waits for afterwards */
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
         if (__atomic_load_n(&processors[i]->thread, __ATOMIC_SEQ_CST) == a1) INTERRUPT(processors[i]);
     RETURN(VOID);

@@ -386,7 +386,7 @@
         (%record-ref-flonum d #f "RECORD_DOUBLE($1, UNFIX($2))")
         (%record-set-flonum! n #f "SET_RECORD_DOUBLE($1, UNFIX($2), #3)")
         (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)") (%record-word-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
-        (%hold! n #f "HOLD()") (%let-go! n #f "LET_GO(HELD)")
+        (%hold! n #f "HOLD()") (%let-go! n #f "LET_GO(HELD)") (%in-order! n #f "IN_ORDER()")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (%note-caller! n #f "NOTE_CALLER($1)")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
