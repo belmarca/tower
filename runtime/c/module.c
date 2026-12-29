@@ -97,7 +97,7 @@ void visit_modules(void (*visit)(word *start, word *end))
 void visit_module_values(void (*visit)(word *))
 {
     for (struct module *m = modules; m; m = m->next)
-        for (long i = 0; i < m->symbols_size; i++) visit(&SYMBOL_VALUE(m->symbols[i]));
+        for (long i = 0; i < m->symbols_size; i++) visit((word *)&SYMBOL_VALUE(m->symbols[i]));
 }
 #endif
 

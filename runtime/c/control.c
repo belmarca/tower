@@ -82,7 +82,7 @@ int signals_pending(void)
             }                                                                               \
         if (vm.thread != FALSE && MAY_NOTICE() && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
             word f = THREAD_PENDING(vm.thread);                                             \
-            if (compare_and_swap(&THREAD_PENDING(vm.thread), f, FALSE)) { JUMP0(ENTRY_OF(f, 0), f); } \
+            if (compare_and_swap((word *)&THREAD_PENDING(vm.thread), f, FALSE)) { JUMP0(ENTRY_OF(f, 0), f); } \
         }                                                                                   \
     } while (0)
 
