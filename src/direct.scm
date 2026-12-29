@@ -156,7 +156,10 @@
 
 (define (stop-at segment self args)      ; args: C expressions
   (string-append "STOP_AT(" (commas (cons segment (cons self (cons (number->string (length args)) args)))) ")"))
-(define (stop-at-label l args) (stop-at (label-segment l) (if (pack-of (label-info l)) "self" "NOTHING") (label-arguments l args)))
+(define (stop-at-label l args)
+  (let ((frame (label-info l)) (stop (stop-at (label-segment l) "NOTHING" (map atom-c args))))
+    (if (null? frame) stop
+        (string-append "{ sp -= " (number->string (length frame)) ";" (emitted (lambda () (emit-saved "PUSHED" (map atom-c frame)))) " " stop "; }"))))
 
 ;; The words that operation s allocates; and those of t before its next call or loop.
 (define (words-of s)
@@ -190,8 +193,8 @@
     ((do) (emit-direct-operation #f (cadr t) (caddr t) t tested? space?))
     ((return) (emit "    return " (atom-c (cadr t)) ";\n"))
     ((if)
-     (emit "    if (" (condition-c (cadr t)) ") {\n") (emit-direct (caddr t) tested? space?)
-     (emit "    } else {\n") (emit-direct (cadddr t) tested? space?) (emit "    }\n"))
+     (emit-arm (condition-c (cadr t)) (lambda () (emit-direct (caddr t) tested? space?)))
+     (emit-direct (cadddr t) tested? space?))
     ((tail)
      (cond ((not (direct-version (callee t))) (emit "    " (stop-c) ";\n"))         ; %trap, or rare
            ((and (eq? (callee t) direct-label) (not direct-self))
@@ -219,9 +222,10 @@
     ((goto)
      (let* ((l (cadr t)) (code (cdr (assq l label-code))))
        (if (and (car code) (not (or tested? space? (next-round? l)))) (test-interrupt (stop-at-label l (cddr t))))
-       (set-cdr! (assq l inline-labels) #t)
-       (assign-parallel (cadr code) (cddr t))
-       (emit "    goto " (if (car code) (round-label l) (label-c l)) ";\n")))))
+       (when (not (comes-next? l (cddr t)))
+         (set-cdr! (assq l inline-labels) #t)
+         (assign-parallel (cadr code) (cddr t))
+         (emit "    goto " (if (car code) (round-label l) (label-c l)) ";\n"))))))
 
 (define (test-stack tested?) (if (not tested?) (emit "    if (!STACK_LEFT) " (stop-c) ";\n")))
 (define (test-interrupt how-to-stop) (emit "    if (!NO_INTERRUPT) " how-to-stop ";\n"))
@@ -243,24 +247,19 @@
   (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length saved)) (back (return-segment t)))
     (emit "    word " r " = " (direct-call-c (caddr t) (string-append "sp - " (number->string (+ n 1))) (cadddr t)) ";\n"
           "    if (UNLIKELY(" r " == STOPPED)) { LATE_FRAME(" n ", " back ");")
-    (emit-saved saved)
+    (emit-saved "SAVED" saved)
     (emit " return STOPPED; }\n")
     (in-segment (string-append "STOP_RETURNING(" (commas (cons r (cons back (cons (number->string n) saved)))) ")")
                 (list-ref t 4) #t)))
 
 (define (emit-direct-join j params after body tested? space?)
-  (let* ((entry (cons j #f)) (called? (really-calls? body)) (effect? (and (not called?) (contains-effect? body))))
+  (let* ((called? (really-calls? body)) (effect? (and (not called?) (contains-effect? body))))
     (know-label! j #f params after)
     (if effect? (test-stack tested?))
-    (set! inline-labels (cons entry inline-labels))
-    (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) params)
-    (emit "    {\n") (emit-direct body (or tested? effect?) space?) (emit "    }\n")
-    (set! inline-labels (delete-entry entry inline-labels))
-    (when (cdr entry)
-      (emit "  " (label-c j) ":;\n")
-      ;; Never repeat a call: if there was one, a new segment starts here.
-      (if called? (in-segment (stop-at-label j params) after #f)
-          (emit-direct after (or tested? effect?) #f)))))
+    (emit-join j params (lambda () (emit-direct body (or tested? effect?) space?))
+               ;; Never repeat a call: if there was one, a new segment starts here.
+               (lambda () (if called? (in-segment (stop-at-label j params) after #f)
+                              (emit-direct after (or tested? effect?) #f))))))
 
 ;; The paths through t that return without a call, an effect or allocation, for a segment. Elsewhere
 ;; go to `recursive`. (equal? and hash are mostly called with leaves: these need no function.)
@@ -278,8 +277,7 @@
         ((eq? (car t) 'let) (emit-op (cadr t) (caddr t)) (emit-leaves (cadddr t)))
         ((eq? (car t) 'do) (emit-leaves (caddr t)))
         ((eq? (car t) 'if)
-         (emit "    if (" (condition-c (cadr t)) ") {\n") (emit-leaves (caddr t))
-         (emit "    } else {\n") (emit-leaves (cadddr t)) (emit "    }\n"))
+         (emit-arm (condition-c (cadr t)) (lambda () (emit-leaves (caddr t)))) (emit-leaves (cadddr t)))
         (else (emit "    RETURN(" (atom-c (cadr t)) ");\n"))))
 
 ;; The function for a procedure whose segments start with `entry`, and if this is not `name`, a

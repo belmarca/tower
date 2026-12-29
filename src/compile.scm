@@ -156,7 +156,7 @@
 ;; work with, and whoever calls them gets an error. Only the compiler for R7RS programs: src/r7rs-compile.scm.
 (define no-eval? #f)
 
-;; --small: smaller code, and where it does not run often, a little slower (docs/BACKENDS.md). All that it changes is here:
+;; --small with --wasm: smaller code, and where it does not run often, a little slower (docs/BACKENDS.md). All that it changes is here:
 ;;   clauses.scm: a procedure with optional arguments gets no copy of its body for each number of them;
 ;;   optimize.scm: a procedure gets a version for what it is given only where the call is in a loop;
 ;;   improve.scm: no loop has its first round apart, and only in loops is code made twice for numbers that turn out to be flonums.
@@ -362,6 +362,7 @@
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
+  (set! library-here? #t) (set! all-here? (null? exported))
   (set! found-names (make-table))
   (let* ((items (optimize library (append (host-setup) program) (append (also-called) exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
@@ -391,6 +392,7 @@
 
 (define (optimize-module library program optional)
   (reset-globals! library)
+  (set! library-here? #f) (set! all-here? #f)
   (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))

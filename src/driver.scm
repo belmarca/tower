@@ -16,7 +16,7 @@
 (export-library)
 
 (define (usage)
-  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe] [--gambit]\n" stderr)
+  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe] [--small] [--gambit]\n" stderr)
   (exit 64))
 
 ;; Mistakes in the program get a message, and if one of its macros has failed, the frames of
@@ -55,13 +55,16 @@
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
 ;; gets the path of a program and its arguments
+(define less-code? #f)                   ; --small: one switch, with a meaning for each back end (docs/BACKENDS.md)
 (define (main compile-file report start-repl commands arguments)
   (if (environment-variable "TOWER_CHECK_TYPES") (set! check-types? #t))       ; improve.scm
   (choose-collector!)
   (set! always-safe? #f)
+  (set! always-safe? #f)
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
+           (if less-code? (if wasm? (use-small-code!) (compact!)))
            (let* ((program (compile input compile-file report))
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
@@ -83,7 +86,6 @@
           ((string=? (car l) "--with-modules") (set! wasm-with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))
-          ((string=? (car l) "--small") (use-small-code!) (loop (cdr l) input output ir?))
           ((string=? (car l) "--short-backtraces") (set! short-backtraces? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--keep") (pair? (cdr l)))      ; a file of names, one on each line
            (set! names-to-keep (map string->symbol (remove (lambda (s) (string=? s "")) (map string-trim (string-split (read-file (cadr l)) #\newline)))))
@@ -97,6 +99,7 @@
           ((string=? (car l) "--gambit") (set! compiler-language 'r7rs-gambit) (loop (cdr l) input output ir?))   ; only the compiler for R7RS
           ((string=? (car l) "--no-eval") (set! no-eval? #t) (loop (cdr l) input output ir?))   ; only the compiler for R7RS
           ((string=? (car l) "--strict") (set! strict? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--small") (set! less-code? #t) (loop (cdr l) input output ir?))      ; docs/BACKENDS.md
           ((string=? (car l) "--safe") (set! always-safe? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))

@@ -133,7 +133,8 @@
   (let ((clause (usual-clause label)))
     (if clause (list (list 'code (caddr clause)) clauses-word (list 'other-code label)) (list (list 'code label)))))
 (define (closure-entry label)            ; what a closure points to
-  (need! (if (or (taken-by label) (table-ref clause-entries label #f)) (named-procedure label) (named-check label))))
+  (need! (closure-code label)))
+(define (closure-code label) (if (or (taken-by label) (table-ref clause-entries label #f)) (named-procedure label) (named-check label)))
 (define (named-check label)              ; the entry that checks the number of arguments
   (named-in check-names label
     (lambda (label)
@@ -159,7 +160,7 @@
         (table-set! local-names x n)
         (table-set! local-names id c)
         c)))
-(define (var-c v) (local-name (var-name v) (var-id v)))
+(define (var-c v) (set-var-mentioned?! v #t) (local-name (var-name v) (var-id v)))
 (define (label-c l) (local-name (label-name l) (label-id l)))
 
 ;; ---- Constants -------------------------------------------------------------------------
@@ -168,9 +169,10 @@
 (define (info-constant! d) (image-constant! c-image (image-info c-image) d))
 ;; symbol -> named: s_x, the place written as SYM(x)
 (define symbol-names (make-table))
+(define (symbol-place s)
+  (named-in symbol-names s (lambda (s) (image-symbol! c-image s) (new-place (string-append "s_" (c-name s))))))
 (define (symbol-c macro s)
-  (let ((place (need! (named-in symbol-names s
-                        (lambda (s) (image-symbol! c-image s) (new-place (string-append "s_" (c-name s))))))))
+  (let ((place (need! (symbol-place s))))
     (string-append (if (own-symbol? s) "" "SHARED_") macro "(" (substring place 2 (string-length place)) ")")))
 ;; Only the part with the data says where that is, see place-c.
 (define (new-place name)
@@ -187,7 +189,12 @@
         ((null? d) "NIL")
         ((char? d) (string-append "MAKE_CHAR(" (number->string (char->integer d)) ")"))
         ((symbol? d) (symbol-c "SYM" d))
+        ((string? d) (place-c (shared-constant d) (string-place-name d)))
         (else (place-c (shared-constant d)))))
+;; A string is there once, whoever uses it. So its name comes from what it says, not from the first procedure that uses it: that would be
+;; another one in another program. "expected a pair" is k_expected_a_p_ and a hash.
+(define (string-place-name s)
+  (string-append "k_" (c-name (string->symbol (substring s 0 (min 12 (string-length s))))) "_" (hex (bitwise-and (content-hash s) #xFFFFFFFF) 8)))
 ;; Optimizations copy constants around: all copies must stay the same object.
 (define (shared-constant d)
   (cond ((assq d constant-words) => cdr)
@@ -205,11 +212,12 @@
 ;; A word of the image as a C expression, in code. Each place in the static data that code refers to
 ;; has a name, given in the part with the data: a new constant moves all that follow. It is called
 ;; after the first procedure that uses it. (Never two names for one place: GCC would think that they differ.)
-(define (place-c w)
+(define (place-c w . name)
   (if (eq? (car w) 'pointer)
       (let ((place (named-in (array-places (cadddr w)) (cadr w)
                      (lambda (index)
-                       (new-place (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_" (number->string (next-place))))))))
+                       (new-place (if (pair? name) (car name)
+                                      (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_" (number->string (next-place)))))))))
         (string-append (if (= (caddr w) 1) "PAIR_IN(" "OBJECT_IN(") (need! place) ")"))
       (word-c w)))
 (define for-module? #f)
@@ -237,6 +245,21 @@
     (('raw 0 117) "CLAUSES")
     (('raw high low)
      (string-append "0x" (if (= high 0) "" (hex high 8)) (hex low 8) "u"))))
+
+;; ... and in the data of a whole program, which is in assembler: gcc needs 5 s to read the 250,000 words of our compiler as C expressions, and
+;; under 1 s like this. So nothing in it needs a declaration. TAG_OBJECT is 2.
+(define (word-asm w)
+  (match w
+    (('pointer index tag array)
+     (if (eq? (array-name array) 'symbols)
+         (string-append (named-c (symbol-place (table-ref (array-places array) index #f))) "+2")
+         (string-append (array-c array) "+" (number->string (+ (* 8 index) tag)))))
+    (('code label) (code-asm (closure-code label)))
+    (('other-code label) (code-asm (named-procedure label)))
+    (('raw high low) (if (= high 0) (number->string low) (string-append "0x" (hex high 8) (hex low 8))))))
+(define (code-asm e) (let ((name (named-c e))) (if (and generational? (string=? name "f__main")) "f__main_generational" name)))     ; as in vm.h
+(define (assembler-data?) (not (or for-module? (divided?))))
+(define (data-word w) (if (assembler-data?) (word-asm w) (word-c w)))
 
 (define (double-c d)
   (let ((high (flonum-high d)))
@@ -268,7 +291,8 @@
         (else (double-c (if (flonum? (cadr a)) (cadr a) 0.0)))))
 
 (define (type-c v) (cond ((flonum-var? v) "double") ((and low-level? (member (var-type v) '(wide (cell wide)))) "wide") (else "word")))
-(define (declare-c v) (string-append (type-c v) " " (var-c v)))
+(define (declare-c v) (if (memq v already-declared) (var-c v) (string-append (type-c v) " " (var-c v))))
+(define already-declared '())                    ; variables that the segment has declared at its start, for all of its code: see `emit-copies'
 (define (as-variable v a) (without-parentheses (if (flonum-var? v) (atom-double-c a) (atom-c a))))
 
 ;; ---- Operations --------------------------------------------------------------------------------
@@ -387,7 +411,7 @@
         (%record-ref-flonum d #f "RECORD_DOUBLE($1, UNFIX($2))")
         (%record-set-flonum! n #f "SET_RECORD_DOUBLE($1, UNFIX($2), #3)")
         (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)") (%record-word-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
-        (%uninterrupted n #f "(void)0") (%hold! n #f "HOLD()") (%let-go! n #f "LET_GO(HELD)")
+        (%uninterrupted n #f "(void)0") (%hold! n #f "HOLD()") (%let-go! n #f "LET_GO(HELD)") (%in-order! n #f "IN_ORDER()")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (%note-caller! n #f "NOTE_CALLER($1)")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
@@ -682,7 +706,7 @@
 (define this-procedure "")               ; C name
 (define return-points '())               ; ((call credit . name) ...): identity of a call -> its return segment
 (define segment-count 0)
-(define label-segments '())              ; ((label . name) ...) already requested
+(define label-segments '())              ; ((label credit . name) ...) already requested
 (define label-code '())                  ; ((label loop? params . body) ...) of all labels seen
 (define (know-label! l loop? params body)
   (set! label-code (cons (cons l (cons loop? (cons params body))) label-code)))
@@ -695,19 +719,28 @@
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
-  (define info (data-word-c (origin-data origin line)))
-  (set! debug-entries (cons (list (new-named name #f) info (data-word-c (info-constant! (names-of-frame vars)))) debug-entries)))
-;; Of a pack: ((name . place in the closure) ...), which `%saved-variables' in lib/debug.scm knows
+  (define info (data-word (origin-data origin line)))
+  (set! debug-entries (cons (list (new-named name #f) info (data-word (info-constant! (names-of-frame vars)))) debug-entries)))
+;; Of a pack: ((name . place in the closure) ...), which `%saved-variables' in lib/debug.scm knows; of a hole, too: ()
 (define (names-in-frame v)
-  (if (pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v))
-      (name-for-people v)))
+  (cond ((hole? v) '())
+        ((pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v)))
+        (else (name-for-people v))))
 (define (fetch-captured! pack) (if pack (for-each (lambda (e) (emit-op (car e) (cdr e))) (pack-vars pack))))
 
 (define usual-frame 32)                  ; words: see RESERVE in vm.h
 (define credit #f)                       ; what is left for segments that are returned to; #f: this one has tested
 (define (credit-behind t)                ; for the call t. Slow arithmetic always tests.
   (let ((frame (+ 1 (length (list-ref t 5)))))
-    (if (or (not credit) (rarely-called? (caddr t))) frame (min frame credit))))
+    (cond ((rarely-called? (caddr t)) frame)
+          (count-tests? 0)               ; see `credit-at-label'
+          ((not credit) frame)
+          (compact? 0)
+          (else (min frame credit)))))
+;; For a jump to one in another segment. If all that differs is how much credit there is, --small has no second segment.
+;; If the tests are counted, each call must return to a segment that tests, or each to one that does not, whichever segment the call is in: a run that
+;; is observed leaves loops for their own segments more often, and must count the same (docs/REPLAY.md). So there credit does not depend on the way.
+(define (credit-at-label) (if (or compact? count-tests?) 0 (or credit usual-frame)))
 
 (define (new-segment suffix) (new-named (unique-name (string-append this-procedure "_" suffix)) #f))
 (define (new-segment-name suffix) (need! (new-segment suffix)))      ; a procedure is never divided: it needs a declaration only here
@@ -721,10 +754,12 @@
     ((call) (if (untested-call? t) 0 (- (call-cost t) (if heap-only? (+ 1 (length (list-ref t 5))) 0))))
     ((tail) (+ (passing (length (caddr t))) (boxes (caddr t))))
     ((return) (boxes (cdr t)))
-    ((goto) (+ (passing (+ (length (cddr t)) (length (label-info (cadr t))))) (boxes (cddr t)) (boxes (label-info (cadr t)))))
+    ((goto) (+ (passing (length (cddr t))) (boxes (cddr t)) (boxes (label-info (cadr t))) (if heap-only? 0 (length (label-info (cadr t))))))
     ((if) (+ (operation-cost #f (cadr t)) (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
-    ((join) (+ (cost-after (cadr t) (cadddr t)) (segment-cost (list-ref t 4))))
-    ((loop) (+ (passing (+ (length (cadddr t)) (length (label-info (cadr t)))))
+    ((join)                              ; a way that pushes a frame in the body does not get to what follows
+     (let ((after (cost-after (cadr t) (cadddr t))) (body (list-ref t 4)))
+       (if heap-only? (+ after (segment-cost body)) (max (segment-cost body) (+ after (segment-heap body))))))
+    ((loop) (+ (passing (length (cadddr t)))
                (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
 (define (call-cost t) (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5))))
@@ -814,7 +849,7 @@
                                ((only-decides? (list-ref t 4))
                                 (k 'inside (list 'join (cadr t) (caddr t) (finish kind1 after) (list-ref t 4))))
                                (else (k 'needed t))))))))
-      ((loop) (place (list-ref t 4) (lambda (kind _) (k (if (and (eq? kind 'never) (= (segment-cost t) 0)) 'never 'needed) t))))   ; it tests itself
+      ((loop) (place (list-ref t 4) (lambda (kind _) (k (if (and (eq? kind 'never) (= (segment-heap t) 0)) 'never 'needed) t))))   ; it tests itself
       ((return) (just-returns? (segment-cost t)))
       ((goto) (just-returns? (boxes (cddr t))))
       ((tail) (if (tests-or-returns? (cadr t)) (just-returns? (segment-cost t)) (k 'needed t)))
@@ -868,25 +903,35 @@
 ;; those of loops, use the total: any code of the segment may come next.
 (define extra-space 0)
 (define free-space 240)                  ; needs no asking: see RESERVE in vm.h
-(define (set-extra-space! cost) (set! extra-space (if (<= cost free-space) 0 cost)))
+;; What is behind a jump to a label may take `usual-frame' more: see `credit-at-label'.
+(define (set-extra-space! cost) (set! extra-space (if (<= (+ cost usual-frame) free-space) 0 (+ cost usual-frame))))
 
 ;; Does going around a loop use space? What it takes to leave it does not count:
 ;; the test at the start of the segment has made sure of that. targets: the labels
-;; from this loop inwards, with their parameters. A double that is passed to one
+;; from this loop inwards that lead back to its start, with their parameters. A double that is passed to one
 ;; that is a word may need a box.
 (define (iteration-allocates? t targets)
+  (define (around? t)                    ; can t get there, without a call?
+    (case (car t)
+      ((let) (around? (cadddr t)))
+      ((do) (around? (caddr t)))
+      ((if) (or (around? (caddr t)) (around? (cadddr t))))
+      ((goto) (and (assq (cadr t) targets) #t))
+      ((join) (or (around? (cadddr t)) (around? (list-ref t 4))))
+      ((loop) (around? (list-ref t 4)))
+      (else #f)))
   (define (allocates? t) (iteration-allocates? t targets))
   (define (boxes-for? params args)
     (any (lambda (m) (and (not (flonum-var? (car m))) (> (boxes (cdr m)) 0))) (map list params args)))
   (case (car t)
-    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (allocates? (cadddr t))))
-    ((do) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t))))
-    ((if) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t)) (allocates? (cadddr t))))
+    ((let) (or (and (> (operation-cost (cadr t) (caddr t)) 0) (around? (cadddr t))) (allocates? (cadddr t))))
+    ((do) (or (and (> (operation-cost #f (cadr t)) 0) (around? (caddr t))) (allocates? (caddr t))))
+    ((if) (or (and (> (operation-cost #f (cadr t)) 0) (around? t)) (allocates? (caddr t)) (allocates? (cadddr t))))
     ((goto) (let ((target (assq (cadr t) targets))) (and target (boxes-for? (cdr target) (cddr t)))))
     ((join) (or (allocates? (cadddr t))
-                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
-    ((loop) (or (boxes-for? (caddr t) (cadddr t))
-                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
+                (iteration-allocates? (list-ref t 4) (if (around? (cadddr t)) (cons (cons (cadr t) (caddr t)) targets) targets))))
+    ((loop) (or (and (boxes-for? (caddr t) (cadddr t)) (around? t))
+                (iteration-allocates? (list-ref t 4) (if (around? t) (cons (cons (cadr t) (caddr t)) targets) targets))))
     (else #f)))
 
 (define (enter-with vars)                ; variables arrive in argument registers
@@ -919,29 +964,27 @@
 
 ;; Arithmetic on numbers of any size is, most of the time, on small ones, and done in line;
 ;; calls of these procedures are for the others. A segment is rare if it is only reached by
-;; returning from one of them, or from a call that is made because a leaf has met such a case (`rare-fallback?'). Then what follows a join point is not repeated there, but
-;; jumped to. If it were, a sequence of n operations would take n^2 / 2 times the code of one.
+;; returning from one of them, or from a call that is made because a leaf has met such a case (`rare-fallback?').
 (define rare? #f)                        ; is the current segment rare?
-;; In a segment that is returned to from a call made because a leaf has stopped, or from a rare one, leaves are not tried. So it has no
-;; more than what comes before the next call: the rest is in the segment of that. With leaves, each has all that follows, and n calls
-;; make n^2 / 2 times the C. Such a segment is rare too, unless the call is in a loop: leaves that often stop are called there
-;; (bench/real/squeeze.scm: 1% more instructions without the copies). See `rarity' in `return-segment'.
-(define plain-calls? #f)
-;; So would n `cond's in one body that call something: after each call, a segment goes on at a join
-;; point. It repeats what follows, which GCC can then compile knowing what has happened before: a loop
-;; that starts there is faster. But if the segments of a procedure have repeated many operations
-;; together, each one repeats only some more, and then jumps, unless little is left. The segments with
-;; which procedures and loops start are written only once, and have all. docs/PERFORMANCE.md says how
-;; these numbers were chosen.
-(define freely-repeated 1000)            ; operations, in a procedure
-(define most-repeated 25)                ; after that, in a segment
-(define little 10)
-(define repeated #f)                     ; operations in this segment so far, or #f: they do not matter
-(define repeated-before 0)               ; in the other segments of this procedure
-(define (repeat? j code)                 ; what follows join point j
-  (or (memq j leaf-joins)                ; there is little of it: see leaves.scm
-      (not (or rare? (and repeated (> repeated most-repeated) (> (+ repeated-before repeated) freely-repeated)
-                          (more-than? little code (+ little 1)))))))
+;; What follows a join point is written in its place where a procedure starts or in a loop: the usual way is one piece of code, which gcc can
+;; compile knowing what has happened before. Segments behind calls jump to a segment that has it. They know nothing that would make
+;; a copy better: after a call, the variables come from the stack in any case. If each had its own, a sequence of n operations that can call
+;; something would take n^2 / 2 times the code of one. But a little code is less than the jump. (docs/LOWER-IR.md has the measurements.)
+(define little 15)                       ; operations
+(define little-loop 30)
+;; With --small, only what costs nothing: for programs, like this compiler, of which the time in gcc matters more than the last percents.
+(define compact? #f)
+(define (compact!)
+  (set! compact? #t)
+  (set! little 3) (set! little-loop 0) (set! freely-copied 0) (set! freely-copied-in-library 0)
+  (set! leaf-repeated 10) (set! leaf-repeated-in-loops 18) (set! rounds-per-test 1))
+(define in-entry? #f)                    ; is this the first segment of a procedure?
+(define in-loop? #f)                     ; are we in the body of a loop?
+(define (in-place-of-jump? j after body)          ; for (join j params after body)
+  (or in-entry? in-loop?
+      (memq j leaf-joins)                ; there is little of it: see leaves.scm
+      (short? little after)
+      (not (or rare? (contains-call? body)))))
 (define (more-than? n t call) (< (left-of n t call) 0))      ; does this tail expression have more than n operations?
 (define (left-of n t call)               ; n less its operations, or something below 0. A call or loop counts as so many.
   (define (left n t)
@@ -959,6 +1002,34 @@
        (let ((name (symbol->string (cadr f))))
          (or (string-prefix? "%exact" name) (string-prefix? "exact:" name)))))
 
+;; The test of a segment that is entered with so much credit, has code t, and has popped so many words.
+(define (test-with-credit! given t popped emit-test)
+  (let ((cost (segment-cost t)) (left (- given (segment-heap t))))
+    (set-extra-space! (+ cost popped))
+    (set! credit (and (>= left 0) (or (<= cost usual-frame) (<= cost given)) left))
+    (set! given-credit (and credit given))
+    (cond ((= cost 0) #f)
+          (credit (emit "    UNTESTED_RETURN(" cost ");\n"))
+          (else (emit-test)))))
+;; What a segment with code t does if this frame is on the stack when it starts. test: its test, in C; f writes the code; poll looks for
+;; interrupts, if there must be a test because of that code.
+(define (emit-in-frame place frame t test poll f)        ; place: SAVED, or PUSHED by a jump to a label
+  (define (forget! x) (set-var-mentioned?! x #f))
+  (set! frame-before frame)
+  (set! still-saved (unchanged-in t (remove hole? frame)))
+  (set! space-used (+ (segment-cost t) (length frame)))
+  (for-each (lambda (x) (cond ((pack? x) (for-each (lambda (e) (forget! (car e))) (pack-vars x))) ((var? x) (forget! x)))) frame)
+  (let ((code (emitted f)))
+    (emit-loads place frame)
+    (if (and frame-again? (not still-saved)) (emit "    word returned_to = sp[0];\n"))
+    (cond ((string=? place "SAVED") (emit "    POP_FRAME(" (length frame) ");\n"))
+          ((pair? frame) (emit "    POP(" (length frame) ");\n")))
+    (cond (polled? (emit (test-with-homes test)))
+          ((pair? homes) (emit (test-with-homes (emitted poll))))
+          (else (emit test) (if poll-at-start? (poll))))
+    (emit code))
+  (set! still-saved #f))
+
 (define (generate-segments!)
   (if (and (null? pending) (pair? requested)) (begin (set! pending (reverse requested)) (set! requested '())))
   (if (pair? pending)
@@ -967,65 +1038,68 @@
         (set! inline-labels '()) (set! copies '())
         (match s
           ((name kind vars body is-rare? is-quiet?)
-           (set! rare? (eq? is-rare? #t))     ; or 'fallback: see `plain-calls?'
-           (set! quiet? is-quiet?)
-           (set! plain-calls? (and is-rare? (eq? kind 'return)))
-           (set! copies? (and (not rare?) (not count-tests?)))
-           (set! this-segment name) (set! frame-again? #f) (set! polled? #f)
+           (set! rare? is-rare?)
+           (set! copies? (and (not is-rare?) (not count-tests?)))
+           (set! in-entry? (memq kind '(entry tested-entry))) (set! in-loop? #f)
+           (set! this-segment name) (set! still-saved #f) (set! frame-before '())
+           (set! frame-again? #f) (set! homes #f) (set! polled? #f) (set! poll-at-start? #f)
            (set! known-procedures '())
-           (set! repeated-before (+ repeated-before (or repeated 0)))
-           (set! repeated (if (memq kind '(return join)) 0 #f))
+           (emit-quietly is-quiet?
+            (lambda ()
            (emit "\nSEGMENT(" name ") {\n")
            (set! credit #f)
            (set! emit-test! void)        ; tests inside the body are for the first segment: the others make theirs at the start
            (set! blamed (place-c this-info)) (set! blamed-first blamed)
            (case kind
-             ((entry tested-entry join)
-              (enter-with vars)
-              (let ((cost (segment-cost body)))
-                (set-extra-space! cost)
-                (set! emit-test! (lambda () (emit-entry-poll name vars #f (eq? kind 'join)) (set! known-entry name)))
-                (if (or (eq? kind 'tested-entry) (and (eq? kind 'join) (> cost 0))) (emit-test!))
-                (if (eq? kind 'join) (set! emit-test! void)))
-              (emit-with-copies vars body))
-             ((loop)                     ; body: (label params . code)
-              (enter-with vars)
-              (set-extra-space! (segment-cost (cddr body)))
-              (emit-entry-poll name vars (label-line (car body)) #t)
-              (own-label! (car body))
-              (emit-copies vars (emitted (lambda () (emit-loop-body (car body) (cadr body) (cddr body))))))
-             ((return)                   ; vars: (result . saved), body: (credit known . code)
+             ((entry tested-entry)
+              (enter-with vars) (set! polled? #t)          ; only the first segment is a loop's: see `self-label'
+              (set-extra-space! (segment-cost body))
+              (set! credit 0)            ; until there is a test
+              (set! space-used (segment-cost body))
+              (set! emit-test! (lambda () (set! credit #f) (emit-entry-poll name vars) (set! known-entry name)))
+              (if (or (eq? kind 'tested-entry) (and (eq? (car body) 'do) (equal? (cadr body) '(%test))))
+                  (let ((test (emitted (lambda () (emit-test!)))) (rest (if (eq? kind 'tested-entry) body (caddr body))))
+                    (homes-possible! vars)
+                    (let ((code (emitted (lambda () (emit-with-copies vars rest))))) (emit (test-with-homes test) code)))
+                  (emit-with-copies vars body)))
+             ((return)                   ; vars: (result . frame), body: (credit known . code)
               (if (car vars)
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
               (set! known-procedures (cadr body))
-              (let ((cost (segment-cost (cddr body))) (left (- (car body) (segment-heap (cddr body)))))
-                (set-extra-space! cost)
-                (set! credit (and (>= left 0) (or (<= cost usual-frame) (<= cost (car body))) left))
-                (set! given-credit (and credit (car body)))
-                (cond ((= cost 0) #f)
-                      (credit (emit "    UNTESTED_RETURN(" cost ");\n"))
-                      (else (set! polled? #t) (emit "    " (if quiet? "QUIET_" "") "POLL_RETURN(" extra-space ");\n"))))
-              (set! still-saved (unchanged-in (cddr body) (cdr vars)))
-              (let loop ((l (cdr vars)) (i 1))
-                (cond ((null? l) #f)
-                      ((pack? (car l)) (emit "    self = SAVED(" i ");\n") (fetch-captured! (car l)) (loop (cdr l) (+ i 1)))
-                      (else
-                       (emit "    " (declare-c (car l)) " = "
-                             (if (flonum-var? (car l)) "flonum_value(" "(") "SAVED(" i "));\n")
-                       (loop (cdr l) (+ i 1)))))
-              (let ((code (emitted (lambda ()
-                                     (emit "    POP_FRAME(" (length (cdr vars)) ");\n")
-                                     (emit-with-copies vars (cddr body))))))
-                (if (and frame-again? (not still-saved)) (emit "    word returned_to = sp[0];\n"))
-                (emit code))))
-           (emit "}\n") (forget-labels!)))
+              (homes-possible! (list (car vars)))
+              (let* ((popped (+ 1 (length (cdr vars))))
+                     (test (emitted (lambda ()
+                                      (test-with-credit! (car body) (cddr body) popped
+                                                         (lambda () (set! polled? #t) (emit "    POLL_RETURN_POPPED(" extra-space ", " popped ");\n")))))))
+                (emit-in-frame "SAVED" (cdr vars) (cddr body) test (lambda () (emit "    " (if (pair? homes) "POLL_RETURN_POPPED(0, " "POLL_INTERRUPT_RETURN(") popped ");\n"))
+                               (lambda () (emit-with-copies vars (cddr body))))))
+             ((join)                     ; vars: (parameters . frame), body: (credit . code)
+              (enter-with (car vars))
+              (homes-possible! (car vars))
+              (let ((test (emitted (lambda ()
+                                     (test-with-credit! (car body) (cdr body) (length (cdr vars))
+                                                        (lambda () (set! polled? #t) (emit-label-poll name vars #f (length (cdr vars)))))))))
+                (emit-in-frame "PUSHED" (cdr vars) (cdr body) test (lambda () (set! extra-space 0) (emit-label-poll name vars #f (length (cdr vars))))
+                               (lambda () (emit-with-copies (append (car vars) (cdr vars)) (cdr body))))))
+             ((loop)                     ; the same; body: (label . code)
+              (enter-with (car vars))
+              (set-extra-space! (+ (segment-cost (cdr body)) (length (cdr vars))))
+              (own-label! (car body))
+              (set! polled? #t) (homes-possible! (car vars))
+              (emit-in-frame "PUSHED" (cdr vars) (cdr body) (emitted (lambda () (emit-label-poll name vars (label-line (car body)) (length (cdr vars))))) void
+                             (lambda () (emit-copies (append (car vars) (cdr vars)) (cdr body) (emitted (lambda () (emit-loop-body (car body) (car vars) (cdr body))))))))
+             ((resumed)                  ; body: (segment number space . line)
+              (match body
+                ((home number space . line) (set! extra-space space) (emit-label-poll name vars line 0) (emit "    RESUME(" home ", " number ");\n")))))
+           (emit "}\n") (forget-labels!)))))
         (generate-segments!))))
 
 ;; A turn of a loop that calls something would be two segments: the one that the call returns to would jump to that of the loop, with all
 ;; variables in registers and `vm.more', and this would push the same frame again. Instead, the segment has a copy of the body of the loop: behind its
-;; own code, with a label, so that it is there once for all ways that lead to it; and the same for what follows a join. The next call of the
-;; same procedure at the same place returns to this very segment: so a turn is one segment. Its frame is where the last one was: gcc sees that a variable that has not changed
-;; is there already (which is why the test for interrupts must not look like something that changes memory: vm.h).
+;; own code, with a label, so that it is there once for all ways that lead to it; and the same for what follows a join, if there is little
+;; of it (`worth-copying?'). The next call of the same procedure at the same place returns to this very segment: so a turn is one segment.
+;; Its frame is where the last one was: gcc sees that a variable that has not changed is there already (which is why the test for interrupts
+;; must not look like something that changes memory: vm.h).
 ;;
 ;; The test: a loop needs one in each turn. If a turn allocates nothing, and its frames have the usual size, it is enough to look
 ;; for interrupts, as the frames take turns at the same place (see `usual-frame'). Else it tests for space, and the credit starts afresh.
@@ -1035,16 +1109,20 @@
 (define freely-copied-in-library 150)
 (define left-to-copy 0)
 (define (copy? l code)
-  (let ((left (- left-to-copy (segment-size code))))
+  (let ((left (size-left left-to-copy code)))
     (and copies? (>= left 0)
          (begin (set! left-to-copy left) #t))))
-;; Can a copy of this body do without a test for space?
+;; Can a copy of this body do without a test for space? Also if the test at the start allowed for it, and we get here only once after that.
+(define space-used 0)                    ; at most, on all ways that we have written since the start of the segment, but for tests that ask for more
 (define (needs-no-space? body loop?)
   (let ((cost (segment-cost body)))
     (and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit) (and (<= cost credit) (or (not loop?) (= credit given-credit)))))))
+;; Behind a call, nothing is known that would make a copy of what follows a join better than the one that all can jump to; but
+;; a jump and the loads cost more than very little code.
+(define (worth-copying? code) (short? (if (car code) little-loop little) (cddr code)))
 ;; If l can be copied into this segment, it will be: then it is one of inline-labels.
 (define (copy-label? l)
-  (and (not low-level?) (copy? l (cddr (cdr (assq l label-code))))
+  (and (not low-level?) (worth-copying? (cdr (assq l label-code))) (copy? l (cddr (cdr (assq l label-code))))
        (begin (own-label! l)
               (set! copies (cons l copies))
               (set! inline-labels (append inline-labels (list (cons l #t))))
@@ -1060,60 +1138,73 @@
   (set! self-procedure (list 'known label))
   (set! self-segment segment)
   (set-label-info! self-label '())
-  (set! label-segments (cons (cons self-label segment) label-segments))
+  (set! label-segments (cons (cons self-label (cons 0 segment)) label-segments))
   (know-label! self-label #t params body))
-(define (segment-size t)                 ; operations of the segment, without what follows its calls
-  (case (car t)
-    ((let) (+ 1 (segment-size (cadddr t))))
-    ((do) (+ 1 (segment-size (caddr t))))
-    ((if) (+ 1 (segment-size (caddr t)) (segment-size (cadddr t))))
-    ((join) (+ (segment-size (cadddr t)) (segment-size (list-ref t 4))))
-    ((loop) (+ 1 (segment-size (list-ref t 4))))
-    (else 1)))
-(define (emit-with-copies vars t) (emit-copies vars (emitted (lambda () (emit-tail t)))))
-(define (emit-copies vars code)          ; vars: those that the segment has declared; code: C, its own
+;; n less the operations of the segment t, without what follows its calls; or something below 0, as soon as it is clear.
+(define (size-left n t)
+  (if (< n 0) n
+      (case (car t)
+        ((let) (size-left (- n 1) (cadddr t)))
+        ((do) (size-left (- n 1) (caddr t)))
+        ((if) (size-left (size-left (- n 1) (caddr t)) (cadddr t)))
+        ((join) (size-left (size-left n (cadddr t)) (list-ref t 4)))
+        ((loop) (size-left (- n 1) (list-ref t 4)))
+        (else (- n 1)))))
+(define (short? n t) (>= (size-left n t) 0))
+(define (emit-with-copies vars t) (emit-copies vars t (emitted (lambda () (emit-tail t)))))
+(define entered '())                     ; loops that a loop around them can enter by a goto
+(define (emit-copies vars t code)          ; vars: those that the segment has declared; code: C, its own
   (define (declared-for l) (filter (lambda (p) (not (memq p vars))) (cadr (cdr (assq l label-code)))))
-  (define given credit) (define known known-procedures)
+  (define given credit)
+  (define known (if (null? known-procedures) '() (let ((changed (changed-in t))) (remove (lambda (f) (memq f changed)) known-procedures))))
   (let loop ((all '()) (texts '()))
     (if (pair? copies)
         (let ((l (car copies)))
           (set! copies (cdr copies))
           (set! credit given)
-          ;; Those that are bound inside of a loop are others in the next turn.
+          ;; A loop around one of the copies enters it by a goto (`emit-tail'). What the inner one finds in the frame, the outer one then sets: so
+          ;; that is no other variable of C.
+          (set! entered (filter (lambda (l) (car (cdr (assq l label-code)))) (map car inline-labels)))
+          (set! already-declared (append-map (lambda (l) (filter var? (label-info l))) entered))
           (set! known-procedures (filter (lambda (f) (memq f (label-info l))) known))
           (let ((text (emitted (lambda () (emit-copy l (cdr (assq l label-code)))))))
             (loop (cons l all) (cons text texts))))
         (begin
+          (set! already-declared '()) (set! entered '())
           (for-each (lambda (l) (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (declared-for l))) all)
           (emit (if (pair? all) "    {\n" "") code (if (pair? all) "    }\n" ""))
           (for-each emit (reverse texts))))))
-(define (emit-copy l code)               ; code: (loop? params . body)
+(define (emit-copy l code) (emit-quietly (label-quiet? l) (lambda () (emit-copy-of l code))))
+(define (emit-copy-of l code)            ; code: (loop? params . body)
   (define body (cddr code))
   (define cost (segment-cost body))
-  (define free? (needs-no-space? body (car code)))
-  (define outer quiet?)
-  (set! quiet? (label-quiet? l))
-  (emit "  " (label-c l) ":\n")
-  (set-extra-space! cost)
+  (define free?
+    (or (needs-no-space? body (car code))
+        (and (not credit) (<= (+ space-used cost usual-frame) free-space) (once-in-segment? l) (begin (set! space-used (+ space-used cost)) #t))))
+  ;; The others that have no test may come after this one's. If it has only what needs no asking, what it takes counts for those after it, too.
+  (set-extra-space! (if (or free? credit) cost (+ cost space-used)))
+  (if (and (not free?) (not credit) (= extra-space 0)) (set! space-used (+ space-used cost)))
   (if (not free?) (set! credit #f))
-  (when (if free? (and (car code) (not (and polled? (once-in-segment? l)))) (> cost 0))
-    (emit "    if (!" (if free? (no-interrupt-c) (space-for-c)) ") {\n")
-    (jump-to-label-segment l (cadr code))
+  (emit "  " (label-c l) ":\n")
+  (if (and free? (car code) (not polled?) (once-in-segment? l)) (set! poll-at-start? #t))
+  (when (if free? (and (car code) (not (once-in-segment? l))) (> cost 0))
+    (emit "    if (!" (if free? "NO_INTERRUPT" (string-append "SPACE_FOR(" (number->string extra-space) ")")) ") {\n")
+    (jump-to-label l (cadr code))
     (emit "    }\n"))
-  (let ((before repeated))
-    (set! repeated #f)
-    (if (car code) (emit-rounds l (cadr code) body (lambda () (emit-tail body)))
-        (begin (emit "    {\n") (emit-tail body) (emit "    }\n")))
-    (set! repeated before))
-  (set! quiet? outer))
+  (cond ((car code)
+         (set! in-loop? #t)
+         (emit-rounds l (cadr code) body (lambda () (emit-tail body)))
+         (set! in-loop? #f))
+        (else (emit "    {\n") (emit-tail body) (emit "    }\n"))))
 ;; Can the copy of l be reached from itself without a call in between? If not, the test with which the segment has started is enough.
 (define polled? #f)                      ; did it, with one that looks for interrupts?
+(define poll-at-start? #f)               ; or must it, because of a copy?
 (define (once-in-segment? l)
   (let ((again? #f))
     (for-each-here (lambda (t) (if (and (eq? (car t) 'goto) (eq? (cadr t) l)) (set! again? #t))) (cddr (cdr (assq l label-code))))
     (not again?)))
 ;; f gets all parts of tail expression t, and of the code of all labels that it can go to, without what follows calls: so all that a
-;; segment with t may have.
+;; segment with t may have. What is not worth copying is in another one.
 (define (for-each-here f t)
   (let ((seen '()))
     (define (look t)
@@ -1126,17 +1217,19 @@
         ((goto)
          (f t)
          (let ((code (and (not (memq (cadr t) seen)) (assq (cadr t) label-code))))      ; the others are in t
-           (when code (set! seen (cons (cadr t) seen)) (look (cddr (cdr code))))))
+           (when (and code (worth-copying? (cdr code))) (set! seen (cons (cadr t) seen)) (look (cddr (cdr code))))))
         ((tail) (if (and self-label (equal? (cadr t) self-procedure)) (look (cons 'goto (cons self-label (caddr t)))) (f t)))
         (else (f t))))
     (look t)))
 ;; Those of vars, which a segment with the code t has found in its frame, that nothing in it changes. If it pushes the same frame again, they are
 ;; there already, as nothing is written to where it was; except by a host function, which can call us back: then #f.
 (define (unchanged-in t vars)
+  (define changed (changed-in t))
+  (and (not (memq 'host changed)) (filter (lambda (v) (not (memq v changed))) vars)))
+(define (changed-in t)                   ; variables; and `host' if there is a host function
   (define changed '())
-  (define host? #f)
   (define (change! x) (set! changed (cons x changed)))
-  (define (operation! s) (if (and (pair? s) (find-host-function (car s))) (set! host? #t)))
+  (define (operation! s) (if (and (pair? s) (find-host-function (car s))) (change! 'host)))
   (for-each-here (lambda (t)
                    (case (car t)
                      ((let) (change! (cadr t)) (operation! (caddr t)))
@@ -1145,8 +1238,26 @@
                      ((goto) (let ((code (assq (cadr t) label-code)))
                                (if code (for-each (lambda (p a) (if (not (eq? p a)) (change! p))) (cadr (cdr code)) (cddr t)))))))
                  t)
-  (and (not host?) (filter (lambda (v) (not (memq v changed))) vars)))
-(define still-saved #f)                  ; for the current segment
+  changed)
+(define still-saved #f)                  ; for the current segment, if one returns to it
+(define frame-before '())                ; and its frame
+;; Is x, the last but n in the frame that we push, already there?
+(define (in-place? x n)
+  (and still-saved (< n (length frame-before))
+       (let ((y (list-ref frame-before (- (length frame-before) n 1))))
+         (cond ((hole? x) (hole? y))
+               ((pack? x) (and (pack? y) (any pack? still-saved)))
+               (else (and (eq? x y) (memq x still-saved) #t))))))
+;; Load what the segment uses. Its C has been written: so we know.
+(define (emit-loads place frame)
+  (let loop ((l frame) (i 1))
+    (when (pair? l)
+      (cond ((hole? (car l)) #f)
+            ((pack? (car l)) (emit "    self = " place "(" i ");\n")
+             (for-each (lambda (e) (if (var-mentioned? (car e)) (emit-op (car e) (cdr e)))) (pack-vars (car l))))
+            ((var-mentioned? (car l))
+             (emit "    " (declare-c (car l)) " = " (if (flonum-var? (car l)) "flonum_value(" "(") place "(" i "));\n")))
+      (loop (cdr l) (+ i 1)))))
 
 (define given-credit #f)                 ; that of the segment, before its own code
 
@@ -1191,19 +1302,20 @@
 (define closure? #f)                     ; has this procedure captured variables?
 (define emit-test! #f)                   ; makes the test of the current segment
 (define known-entry #f)                  ; it can be at several places, but the debugger needs to know it once
-(define (emit-entry-poll name vars line label?)
-  (define pack (pack-of vars))           ; in `self', not among the arguments
-  (define arguments (if pack (remove pack? vars) vars))
-  (if (not (eq? name known-entry)) (add-debug-entry! name (if pack (cons pack arguments) arguments) line '()))
-  (emit "    " (if quiet? "QUIET_" "") (if (and label? count-tests?) "LABEL_" ""))
-  (let ((count (string-append (number->string (length arguments)) (if (or pack (and closure? (not label?))) " | WITH_SELF" ""))))
-    (if (= extra-space 0)
-        (emit "POLL(" name ", " count ");\n")
-        (emit "POLL_MORE(" name ", " count ", " extra-space ");\n"))))
+(define (emit-entry-poll name vars)
+  (if (not (eq? name known-entry)) (add-debug-entry! name vars #f '()))
+  (emit "    " (if (= extra-space 0) "POLL(" "POLL_MORE(") name ", " (length vars) (if closure? " | WITH_SELF" ""))
+  (if (> extra-space 0) (emit ", " extra-space))
+  (emit ");\n"))
+;; vars: (parameters . pushed). If the test fails, rt_retry puts the parameters on top of the others: so they are one frame, until it starts again.
+(define (emit-label-poll name vars line popped)
+  (add-debug-entry! name (append (car vars) (cdr vars)) line '())
+  (emit "    " (if count-tests? "LABEL_POLL(" "POLL_POPPED(") name ", " (length (car vars)) ", " extra-space ", " popped ");\n"))
 
 ;; Code under (declare (not interrupts-enabled)), which src/declare.scm marks: the body of a procedure or of a loop that starts with
 ;; %uninterrupted, and what belongs to it, as its joins and what its calls return to. Its tests look for space only (vm.h), so that
-;; nothing gets in until other code tests. When tests are counted (REPLAY in vm.h), they are the usual ones.
+;; nothing gets in until other code tests. We write it as other code and then rename the tests. When tests are counted (REPLAY in
+;; vm.h), they are the usual ones.
 (define quiet? #f)                       ; is what we are writing such code?
 (define quiet-joins '())                 ; the joins of this procedure that are in such code
 (define (quiet-body? t)
@@ -1229,40 +1341,106 @@
 (define (label-quiet? l)
   (let ((code (cdr (assq l label-code))))
     (if (car code) (quiet-body? (cddr code)) (and (memq l quiet-joins) #t))))
-(define (space-for-c) (string-append (if quiet? "QUIET_" "") "SPACE_FOR(" (number->string extra-space) ")"))
-(define (no-interrupt-c) (if quiet? "NO_COLLECT" "NO_INTERRUPT"))
+(define quiet-tests '(("NO_INTERRUPT" . "NO_COLLECT") ("SPACE_FOR" . "QUIET_SPACE_FOR") ("POLL" . "QUIET_POLL") ("POLL_MORE" . "QUIET_POLL_MORE")
+                      ("POLL_POPPED" . "QUIET_POLL_POPPED") ("POLL_RETURN" . "QUIET_POLL_RETURN") ("POLL_RETURN_POPPED" . "QUIET_POLL_RETURN_POPPED")
+                      ("POLL_INTERRUPT_RETURN" . "QUIET_POLL_INTERRUPT_RETURN")))
+(define (with-quiet-tests c)             ; c, whose names of tests are replaced
+  (define n (string-length c))
+  (define (name-char? c) (or (char-alphabetic? c) (char-numeric? c) (char=? c #\_)))
+  (define (end i) (if (and (< i n) (name-char? (string-ref c i))) (end (+ i 1)) i))
+  (let loop ((i 0) (from 0) (done '()))
+    (cond ((= i n) (string-append* (reverse (cons (substring c from n) done))))
+          ((name-char? (string-ref c i))
+           (let* ((to (end i)) (new (assoc (substring c i to) quiet-tests)))
+             (if new (loop to to (cons (cdr new) (cons (substring c from i) done))) (loop to from done))))
+          (else (loop (+ i 1) from done)))))
+(define (emit-quietly quiet thunk)       ; thunk writes code that is quiet, or not
+  (if (and quiet (not quiet?))
+      (begin (set! quiet? #t)
+             (let ((c (emitted thunk))) (set! quiet? #f) (emit (with-quiet-tests c))))
+      (thunk)))
 
-(define (request-segment! name kind vars body rare? quiet?)
-  (set! requested (cons (list name kind vars body rare? quiet?) requested)))
+(define (request-segment! name kind vars body rare? quiet)
+  (set! requested (cons (list name kind vars body rare? quiet) requested)))
 
-;; The segment for a join or loop, for jumps from other segments. Its
-;; variables: parameters, then whatever is live there.
+;; The segment for a join or loop, for jumps from other segments. Its parameters arrive in registers, the other variables that it needs on the
+;; stack: in the places where they are in the frames of calls, but without an address to return to.
+;; That of a loop always tests. For a join there can be several: one that is jumped to may have counted on more credit than this one has left.
 (define (label-segment l)
-  (let ((known (assq l label-segments)))
-    (if known (cdr known)
-        (let* ((code (cdr (assq l label-code))) (name (new-segment-name (label-c l))))
-          (set! label-segments (cons (cons l name) label-segments))
-          (request-segment! name (if (car code) 'loop 'join)
-                            (append (cadr code) (label-info l))
-                            (if (car code) (cons l (cdr code)) (cddr code))
-                            (and rare? (not (car code)))
-                            (label-quiet? l))
-          name))))
+  (define code (cdr (assq l label-code)))
+  (define given (if (car code) 0 (credit-at-label)))
+  (or (let find ((e label-segments))
+        (and (pair? e) (if (and (eq? (car (car e)) l) (<= (cadr (car e)) given)) (cddr (car e)) (find (cdr e)))))
+      (let ((name (new-segment-name (label-c l))))
+        (set! label-segments (cons (cons l (cons given name)) label-segments))
+        (request-segment! name (if (car code) 'loop 'join) (cons (cadr code) (label-info l)) (cons (if (car code) l given) (cddr code))
+                          (and rare? (not (car code))) (label-quiet? l))
+        name)))
+(define (jump-to-label l args) (jump-to-segment (label-segment l) l args))
+(define (jump-to-segment name l args)
+  (define frame (label-info l))
+  (define values (values-for frame))
+  (define n (length frame))
+  (when (pair? frame)
+    (emit (if (car (cdr (assq l label-code))) "    RARE_PUSH(" "    PUSH(") n ");")
+    (emit-saved "PUSHED" values)
+    (emit "\n"))
+  (emit-jump name "UNUSED" (map atom-c args)))
 
-(define (jump-to-label-segment l args)
-  (emit-jump (label-segment l) (if (pack-of (label-info l)) "self" "UNUSED") (label-arguments l args)))
-(define (label-arguments l args) (append (map atom-c args) (map atom-c (remove pack? (label-info l)))))      ; those that are not in `self'
+;; A loop that is interrupted goes on where it was: in the segment that it had to leave, its `home'. For this it has a segment of its own, but that only
+;; asks for space as all do, and then goes back:
+;;
+;;     SEGMENT(f_loop_1) { POLL_POPPED(f_loop_1, ...); RESUME(f, 1); }
+;;
+;; RESUME enters f with registers that make its test fail, the one at the start, which is there for all calls; and only where a test fails, f
+;; asks whether it is resumed. So this costs nothing, and the loop, with all that follows it, need not be there a second time. What comes before the test in f
+;; must only be loads: RESUME sees to it that they find something, but there must be no double in a register. See vm.h.
+(define homes #f)                        ; C labels of the loops for which this segment is the home, the last one first; #f: it cannot be
+(define most-homes 7)
+(define resumed-segments '())            ; ((label . name) ...), of the procedure
+(define (homes-possible! vars)           ; those that arrive in registers
+  (set! homes (and compact? (not count-tests?) (not (any (lambda (v) (and (var? v) (flonum-var? v))) vars)) '())))
+(define (test-with-homes test)           ; the C of a test, which ends with ");\n"
+  (if (or (not homes) (null? homes)) test
+      (string-append (substring test 0 (- (string-length test) 3))
+                     (string-append* (map (lambda (name k) (string-append ", RESUMED_AT(" (number->string k) ", " name "_resumed)")) (reverse homes) (iota1 (length homes))))
+                     ");\n")))
+(define (iota1 n) (map (lambda (i) (+ i 1)) (iota n)))
+
+;; This segment is at the label of loop l, whose test may fail, or which another segment enters: is it to be the home? Then what is loaded there.
+(define (home-of! l params fast?)
+  (when (and homes (not low-level?) (or (pair? blamed) (eq? blamed blamed-first)) (< (length homes) most-homes) (not (assq l label-segments)) (not (assq l resumed-segments))
+             (< (length frame-before) 1000) (same-places? (label-info l) frame-before))
+    (let ((name (new-segment-name (label-c l))) (frame (label-info l)))
+      (set! homes (cons (label-c l) homes))
+      (set! resumed-segments (cons (cons l name) resumed-segments))
+      (request-segment! name 'resumed (cons params frame) (cons this-segment (cons (length homes) (cons extra-space (label-line l)))) #t (label-quiet? l))
+      (emit "  " (label-c l) "_resumed:\n")
+      (for-each (lambda (x) (if (var? x) (set-var-mentioned?! x #t))) frame)
+      (let ((before already-declared))
+        (set! already-declared (append params (append-map (lambda (x) (cond ((pack? x) (map car (pack-vars x))) ((var? x) (list x)) (else '()))) frame) before))
+        (enter-with params)
+        (emit-loads "PUSHED" frame)
+        (set! already-declared before))
+      (if (pair? frame) (emit "    POP(" (length frame) ");\n"))
+      (if fast? (emit "    goto " (label-c l) "_fast;\n")))))
+;; What this segment has found in its frame is not stored again (`in-place?'). After RESUME it is there if the label has it at the same place. (We know no program
+;; that goes wrong without this test: what comes after the loop is laid out like the loop. But nothing else makes sure of it.)
+(define (same-places? frame before)
+  (define (place l) (length l))          ; from the bottom, of the first one in l
+  (or (null? before)
+      (let loop ((l frame)) (or (null? l) (and (let ((b (memq (car l) before))) (or (hole? (car l)) (not b) (= (place b) (place l)))) (loop (cdr l)))))))
+(define (jump-when-interrupted l params)
+  (let ((resumed (assq l resumed-segments)))
+    (jump-to-segment (if resumed (cdr resumed) (label-segment l)) l params)))
 
 ;; ---- Tail expressions --------------------------------------------------------------------------------
 
 (define (emit-tail t)
-  (if repeated (set! repeated (+ repeated 1)))
   (case (car t)
-    ((let) (cond ((and plain-calls? (leaf-attempt? t)) (emit-tail (caddr (cadddr t))))
-                 (else
-                  (if (not (and low-level? (becomes-expression? t)))
-                      (let ((before (blame-origin! (cddddr t)))) (emit-op (cadr t) (caddr t)) (set! blamed before)))
-                  (emit-tail (cadddr t)))))
+    ((let) (if (not (and low-level? (becomes-expression? t)))
+               (let ((before (blame-origin! (cddddr t)))) (emit-op (cadr t) (caddr t)) (set! blamed before)))
+           (emit-tail (cadddr t)))
     ((do)
      (cond ((eq? (car (cadr t)) '%blame!)  ; until the end of the segment, or of this branch
             (let ((before blamed))
@@ -1272,20 +1450,19 @@
            ((eq? (car (cadr t)) '%line)
             (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where))))
             (emit-tail (caddr t)))
-           ((eq? (car (cadr t)) '%test) (emit-test!) (emit-tail (caddr t)))
+           ((eq? (car (cadr t)) '%test) (let ((before credit)) (emit-test!) (emit-tail (caddr t)) (set! credit before)))
            (else (let ((before (blame-origin! (cdddr t)))) (emit-op #f (cadr t)) (set! blamed before))
                  (emit-tail (caddr t)))))
     ((return) (if low-level? (emit-low-return (cadr t)) (emit "    RETURN(" (atom-c (cadr t)) ");\n")))
     ((if)
-     (let loop ((t t) (start "    if ("))
-       (let* ((before (blame-origin! (cddddr t))) (c (condition-c (cadr t))))
-         (set! blamed before)
-         (emit start c ") {\n") (emit-tail (caddr t)))
-       (if (and low-level? (eq? (car (cadddr t)) 'if))      ; elsewhere, conditions can need statements
-           (loop (cadddr t) "    } else if (")
-           (begin (emit "    } else {\n") (emit-tail (cadddr t)) (emit "    }\n")))))
+     (let* ((before (blame-origin! (cddddr t))) (c (condition-c (cadr t))))
+       (set! blamed before)
+       (emit-arm c (lambda () (emit-tail (caddr t))))
+       (emit-tail (cadddr t))))
     ((tail)
-     (if (and self-label (not (eq? this-segment self-segment)) (equal? (cadr t) self-procedure) (or (assq self-label inline-labels) (and (needs-no-space? (cddr (cdr (assq self-label label-code))) #t) (copy-label? self-label))))
+     (if (and self-label (not (eq? this-segment self-segment)) (equal? (cadr t) self-procedure)
+              (or (assq self-label inline-labels)
+                  (and (needs-no-space? (cddr (cdr (assq self-label label-code))) #t) (copy-label? self-label))))
          (emit-tail (cons 'goto (cons self-label (caddr t))))
          (let ((before (blame-origin! (cdddr t)))) (emit-call (cadr t) (caddr t)) (set! blamed before))))
     ((call)                              ; the frame says already who is to blame if this is no procedure, unless %blame! knows better
@@ -1295,60 +1472,89 @@
      (match t
        ((_ j params after body)
         (know-label! j #f params after)
-        (let ((entry (cons j #f)))
-          (set! inline-labels (cons entry inline-labels))
-          (with-own-label j
-            (lambda ()
-              (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (needed params))
-              (emit "    {\n") (emit-tail body) (emit "    }\n")
-              (set! inline-labels (delete-entry entry inline-labels))
-              (if (cdr entry)
-                  (begin (emit "  " (label-c j) ":;\n")
-                         (if (repeat? j after) (emit-tail after) (jump-to-label-segment j params))))))))))
+        (with-own-label j
+          (lambda ()
+            (emit-join j params (lambda () (emit-tail body))
+                       (lambda () (if (in-place-of-jump? j after body) (emit-tail after) (jump-to-label j params)))))))))
     ((loop)
      (match t
        ((_ l params inits body)
         (know-label! l #t params body)
-        (if (or rare? (and (loops-after-call? l body) (not (copy? l body))))
-            (jump-to-label-segment l inits)
-            (begin
-              (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) params inits)
-              (with-own-label l (lambda () (emit-loop-body l params body))))))))
+        ;; A loop that calls nothing is always here: to enter it by a jump costs 1 to 10% in programs with many short loops.
+        (cond ((memq l entered) (assign-parallel params inits) (emit "    goto " (label-c l) ";\n"))
+              ((or rare? (and (loops-after-call? l body) (not (and in-entry? (copy? l body)))))
+               (jump-to-label l inits))
+              (else
+               (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) params inits)
+               (with-own-label l (lambda () (emit-loop-body l params body))))))))
     ((goto)
      (let* ((l (cadr t)) (entry (assq l inline-labels)))
        (if (and (not entry) (copy-label? l)) (set! entry (assq l inline-labels)))
-       (if entry
-           (begin
-             (set-cdr! entry #t)
-             (assign-parallel (cadr (cdr (assq l label-code))) (cddr t))
-             (emit "    goto " (round-label l) ";\n"))
-           (jump-to-label-segment l (cddr t)))))))
+       (cond ((comes-next? l (cddr t)) #f)
+             (entry
+              (set-cdr! entry #t)
+              (assign-parallel (cadr (cdr (assq l label-code))) (cddr t))
+              (emit "    goto " (round-label l) ";\n"))
+             (else (jump-to-label l (cddr t))))))))
+
+;; All that emit-tail writes ends by going somewhere else. So nothing needs an `else', and few blocks need braces.
+(define (emit-arm condition f)           ; if (condition) what f writes
+  (let* ((code (before-more (lambda () (emitted f)))) (n (string-length code)))
+    (if (let find ((i 0)) (and (< i n) (if (char=? (string-ref code i) #\newline) (= i (- n 1)) (find (+ i 1)))))      ; one line
+        (emit "    if (" condition ") { " (string-trim (substring code 0 (- n 1))) " }\n")
+        (emit "    if (" condition ") {\n" code "    }\n"))))
+
+;; Who comes last in the text before a join need not jump there.
+(define next-join #f)                    ; (label . #f) of the join that follows what we write now; then (label arguments): how it gets there
+(define (comes-next? l args) (and next-join (eq? (car next-join) l) (begin (set-cdr! next-join (list args)) #t)))
+(define (before-more f)                  ; what f writes is not the last before the join
+  (let ((outer next-join))
+    (set! next-join #f)
+    (let ((result (f))) (set! next-join outer) result)))
+;; The code before join j, then what follows it.
+(define (emit-join j params emit-body emit-after)
+  (let ((entry (cons j #f)) (here (cons j #f)) (outer next-join))
+    (set! inline-labels (cons entry inline-labels))
+    (set! next-join here)
+    (let ((body (emitted emit-body)))
+      (set! next-join outer)
+      (set! inline-labels (delete-entry entry inline-labels))
+      (if (cdr entry) (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (needed params)))
+      (emit body)
+      (cond ((not (cdr here)) #f)
+            ((cdr entry) (assign-parallel params (cadr here)))
+            (else (for-each (lambda (p a) (if (pair? (needed (list p))) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")))
+                            params (cadr here))))
+      (if (cdr entry) (emit "  " (label-c j) ":;\n"))
+      (if (or (cdr entry) (cdr here)) (emit-after)))))
 
 (define (delete-entry entry l) (if (eq? (car l) entry) (cdr l) (cons (car l) (delete-entry entry (cdr l)))))
 
 ;; The first time around needs no test: the space it takes is part of segment-cost, for which the segment has
 ;; tested, or the loop around this one in this turn; and what comes before it is done only once. (When
 ;; the tests are counted, that would depend on whether we come from above or start again: see REPLAY in vm.h.)
-(define (emit-loop-body l params body)
-  (let ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")) (outer quiet?))
-    (set! quiet? (label-quiet? l))
+(define (emit-loop-body l params body) (emit-quietly (label-quiet? l) (lambda () (emit-loop-body-of l params body))))
+(define (emit-loop-body-of l params body)
+  (let ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")) (outer in-loop?))
+    (set! in-loop? #t)
     (set! inline-labels (cons entry inline-labels))
-    (if (not (or low-level? count-tests?))
-        (let ((plan (counted-loop l params body)))
-          (if plan (emit-fast-rounds l params plan entered (string-append "goto " (label-c l) ";")))
-          (emit "    goto " entered ";\n")))
-    (emit "  " (label-c l) ":\n")
-    ;; To let others run, leave this function and start again in the loop's own.
-    (if (not low-level?)
-        (begin
-          (emit "    if (!" (if (iteration-allocates? body (list (cons l params))) (space-for-c) (no-interrupt-c))
+    (let ((plan (and (not (or low-level? count-tests?)) (counted-loop l params body)))
+          (rounds (emitted (lambda () (emit-rounds l params body (lambda () (emit-tail body)))))))
+      (when (or (cdr entry) count-tests?)      ; else each turn goes on in another segment
+        (if plan (emit-fast-rounds l params plan entered (string-append "goto " (label-c l) ";")))
+        (if (not (or low-level? count-tests?)) (emit "    goto " entered ";\n"))
+        (home-of! l params plan)
+        (emit "  " (label-c l) ":\n")
+        ;; To let others run, leave this function and start again in the loop's own.
+        (when (not low-level?)
+          (emit "    if (!" (if (iteration-allocates? body (list (cons l params))) (string-append "SPACE_FOR(" (number->string extra-space) ")") "NO_INTERRUPT")
                 ") {\n")
-          (jump-to-label-segment l params)
-          (emit "    }\n")))
-    (if (not (or low-level? count-tests?)) (emit "  " entered ":\n"))
-    (emit-rounds l params body (lambda () (emit-tail body)))
-    (set! inline-labels (delete-entry entry inline-labels))
-    (set! quiet? outer)))
+          (jump-when-interrupted l params)
+          (emit "    }\n"))
+        (if (not (or low-level? count-tests?)) (emit "  " entered ":\n")))
+      (emit rounds))
+    (set! in-loop? outer)
+    (set! inline-labels (delete-entry entry inline-labels))))
 
 ;; In a tiny loop, as in `assq', the test for interruptions is a sixth of the work. So its body is there several times, one after the
 ;; other, and only the last one goes back to the test. The other bodies end with a jump to the next: `next-round'.
@@ -1362,17 +1568,15 @@
   (define (tiny? t)
     (and (not (more-than? tiny-loop t (+ tiny-loop 1)))
          (not (some-part? (lambda (t) (memq (car t) '(join loop call))) t))
-         (some-part? (lambda (t) (eq? (car t) 'goto)) t)))
-  (let ((before repeated))
-    (if (and (not low-level?) (not count-tests?) (not rare?) (tiny? body)
-             (not (iteration-allocates? body (list (cons l params)))))
-        (do ((k 2 (+ k 1))) ((> k rounds-per-test))
-          (let ((next (string-append (label-c l) "_" (number->string k))))
-            (set! next-round (cons l next))
-            (emit "    {\n") (emit-body) (emit "    }\n  " next ":;\n"))))
-    (set! next-round #f)
-    (set! repeated before)
-    (emit "    {\n") (emit-body) (emit "    }\n")))
+         (some-part? (lambda (t) (and (eq? (car t) 'goto) (eq? (cadr t) l))) t)))       ; there may be no list to go through
+  (if (and (not low-level?) (not count-tests?) (not rare?) (tiny? body)
+           (not (iteration-allocates? body (list (cons l params)))))
+      (do ((k 2 (+ k 1))) ((> k rounds-per-test))
+        (let ((next (string-append (label-c l) "_" (number->string k))))
+          (set! next-round (cons l next))
+          (emit "    {\n") (before-more emit-body) (emit "    }\n  " next ":;\n"))))
+  (set! next-round #f)
+  (emit "    {\n") (before-more emit-body) (emit "    }\n"))        ; what it binds, the segment can have in its frame from the turn before
 
 ;; Does some path of the loop go through a call before starting over? Then a segment of its own is where each
 ;; turn starts. Calls of slow arithmetic do not count: after these, one jumps to that segment, but the usual
@@ -1424,21 +1628,25 @@
 
 ;; Push the frame for (call x F args T live).
 (define (emit-frame t)
-  (let ((live (list-ref t 5)) (back (return-segment t)))
-    (set! next-call-line #f)
-    (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
-      (cond ((untested-call? t) (emit "    RARE_FRAME(" (length live) ", " back ");"))
-            ((eq? back this-segment)
-             (set! frame-again? #t)
-             (emit "    " (if still-saved "SAME_FRAME(" "FRAME_AGAIN(") (length live) ", " back ");")
-             (if still-saved (set! values (map (lambda (x v) (and (not (if (pack? x) (any pack? still-saved) (memq x still-saved))) v)) live values))))
-            (else (emit "    FRAME(" (length live) ", " back ");")))
-      (emit-saved values)
-      (emit "\n"))))
-(define (emit-saved values)
+  (define live (list-ref t 5))
+  (define back (return-segment t))
+  (define values (values-for live))
+  (set! next-call-line #f)
+  (cond ((untested-call? t) (emit "    RARE_FRAME(" (length live) ", " back ");"))
+        ((eq? back this-segment)
+         (set! frame-again? #t)
+         (emit "    " (if still-saved "SAME_FRAME(" "FRAME_AGAIN(") (length live) ", " back ");"))
+        (else (emit "    FRAME(" (length live) ", " back ");")))
+  (emit-saved "SAVED" values)
+  (emit "\n"))
+;; What must be stored to have this frame: C expressions, or #f for what is there already. Flonums may be boxed: before moving sp.
+(define (values-for frame)
+  (let loop ((l frame) (n (- (length frame) 1)))
+    (if (null? l) '() (let ((value (if (in-place? (car l) n) #f (atom-c (car l))))) (cons value (loop (cdr l) (- n 1)))))))
+(define (emit-saved place values)
   (let loop ((l values) (i 1))
     (when (pair? l)
-      (if (car l) (emit " SAVED(" i ") = " (car l) ";"))         ; #f: it is there
+      (if (car l) (emit " " place "(" i ") = " (car l) ";"))         ; #f: it is there
       (loop (cdr l) (+ i 1)))))
 ;; The name of the segment it returns to.
 (define (return-segment t)
@@ -1447,16 +1655,13 @@
   (or (let find ((l return-points))
         (and (pair? l) (if (and (eq? (car (car l)) t) (<= (cadr (car l)) left)) (cddr (car l)) (find (cdr l)))))
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
+        (if (and count-tests? (assq t return-points)) (error "compiler: the number of tests depends on the way to this call:" t))
         (set! return-points (cons (cons t (cons left back)) return-points))
         (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
-        (let* ((rest (list-ref t 4))
-               (rarity (cond ((or (rarely-called? (caddr t)) (rare-fallback? (caddr t))) #t)
-                             ((memq (caddr t) loop-fallbacks) 'fallback)
-                             (else (leaf-fallback? (caddr t)))))
-               (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
+        (let* ((rest (list-ref t 4)) (rare? (or (rarely-called? (caddr t)) (rare-fallback? (caddr t)))) (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
           (if code                       ; the segment has what follows the join itself
-              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rarity quiet?)
-              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rarity quiet?)))
+              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rare? quiet?)
+              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rare? quiet?)))
         back)))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
@@ -1509,8 +1714,6 @@
      (set! label-code '())
      (set! inline-labels '())
      (set! rare? #f)
-     (set! plain-calls? #f)
-     (set! repeated #f)
      (set! this-result result)
      (define-inline! (named-low-procedure name)
        (string-append "inline " (low-type-c result) " " this-procedure "("
@@ -1588,21 +1791,18 @@
        (describe-procedure! info)
        (bind-variable! label)
        (set! return-points '())
-       (set! label-segments '())
+       (set! label-segments '()) (set! resumed-segments '())
        (set! label-code '())
        (set! with-clauses '()) (set! clause? (table-has? clause-of label)) (set! captured-by-all (if clause? nfree 0))
        (set! rare? #f)
-       (set! plain-calls? #f)
        (set! left-to-copy (if (let ((place (car (cadddr info)))) (and place (in-library? place))) freely-copied-in-library freely-copied))
        (table-clear! join-costs)
        (table-clear! join-heaps)
-       (set! repeated #f)
-       (set! repeated-before 0)
        (set! segment-count 0)
        (forget-local-names!)
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))
-         (define (describe! e) (set! debug-entries (cons (list e (data-word-c this-info) "D_FALSE") debug-entries)))
+         (define (describe! e) (set! debug-entries (cons (list e (data-word this-info) (if (assembler-data?) "5" "FALSE")) debug-entries)))
          (cond (clauses (describe! (named-procedure label))
                         (emit-choice name clauses))      ; nobody calls it directly: see `lower-call'
                (else
@@ -1626,7 +1826,6 @@
           (check-tests label tested)
           (set! called-before '()) (note-called! tested '())
           (request-segment! (need! entry) 'entry params tested #f (quiet-body? tested))))
-    (set! quiet? (quiet-body? body))
     (if direct                           ; it calls other direct functions, not leaves
         (emit-direct-procedure name label entry params closure? (annotate-live plain)))
     (if (and (not direct) (not rest?) (not closure?)) (know-self! label (need! entry) params body))
@@ -1709,12 +1908,18 @@
             (else (loop pieces))))))
 (define (emit-rows)
   (define (emit-table macro rows)
-    (when (pair? rows)
+    (cond
+     ((null? rows))
+     ((assembler-data?)
+      (emit "\n" macro "_ASM(" (image-piece c-image) ",")
+      (for-each (lambda (row) (emit "\n    \".quad " (string-join row ",") "\\n\"")) (reverse rows))
+      (emit ");\n"))
+     (else
       (emit "\n" macro "(" (image-piece c-image) ") = {\n")
       (for-each (lambda (row) (emit "    {" (string-join row ", ") "},\n")) (reverse rows))
-      (emit "};\n")))
-  (emit-table "ROWS" (map (lambda (e) (cons (need! (car e)) (cdr e))) debug-entries))
-  (emit-table "BINDINGS" (map (lambda (b) (map word-c b)) bindings))
+      (emit "};\n"))))
+  (emit-table "ROWS" (map (lambda (e) (cons (if (assembler-data?) (code-asm (car e)) (need! (car e))) (cdr e))) debug-entries))
+  (emit-table "BINDINGS" (map (lambda (b) (map data-word b)) bindings))
   (set! debug-entries '()) (set! bindings '()))
 
 ;; An inline function: each part that uses it has a copy, for GCC to inline. body: writes it.
@@ -1799,20 +2004,14 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
-;; The same as an initializer of a word of the static data, a `cell' of vm.h: without casts, for which GCC takes much memory.
-(define (data-word-c w)
-  (if (eq? (car w) 'pointer)
-      (string-append (cadr (assq (array-name (cadddr w))
-                                 (if (= (caddr w) 1) '((data "D_PAIR(") (info "D_IPAIR("))
-                                     '((data "D_OBJECT(") (symbols "D_SYMBOL(") (names "D_NAME(") (info "D_INFO(")))))
-                     (number->string (array-piece (cadddr w))) ", " (number->string (cadr w)) ")")
-      (let ((c (word-c w)))
-        (if (member c '("FALSE" "TRUE" "NIL" "VOID" "EOFVAL" "UNBOUND" "CLAUSES")) (string-append "D_" c) (string-append "{" c "}")))))
 (define (emit-words a)                   ; four in a line
+  (define n (array-size a))
   (let loop ((i 0))
-    (when (< i (array-size a))
-      (if (= (remainder i 4) 0) (emit "\n    "))
-      (emit (data-word-c (vector-ref (array-words a) i)) ", ")
+    (when (< i n)
+      (let ((word (vector-ref (array-words a) i)) (first? (= (remainder i 4) 0)))
+        (if (assembler-data?)
+            (emit (if first? "\n    \".quad " ",") (word-asm word) (if (or (= (remainder i 4) 3) (= i (- n 1))) "\\n\"" ""))
+            (emit (if first? "\n    " "") (word-c word) ", ")))
       (loop (+ i 1)))))
 
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
@@ -1847,41 +2046,48 @@
                                         (map (lambda (n) (list 'label n)) (remove (lambda (n) (assq n labels)) (table-keys (image-statics c-image))))))))
          (code (get-output-string c-out))
          (low (filter low? (cddr program)))
-         (data (begin
-                 (for-each note-low-procedure! low)
-                 (with-needs (lambda () (emitted (lambda () (emit-data low linkage))))))))
+         (low-definitions (begin
+                            (for-each note-low-procedure! low)
+                            (with-needs (lambda () (emitted (lambda () (emit-low-definitions low)))))))
+         (data (with-needs (lambda () (emitted (lambda () (emit-data linkage)))))))
+    (define (prologue-c)                 ; what each part sees before vm.h, and what decides about the macros there
+      (string-append (host-prologue-c) (if generational? "#define GENERATIONAL 1\n" "") (if (divided?) "#define DIVIDED\n" "")))
     (define (emit-hashed needed data pieces)
       (define (text) (emit-part needed data code pieces))
       (if for-module?
           (let ((text (emitted text)))
-            (set! part-hashes (cons (content-hash (string-append (host-prologue-c) text)) part-hashes))
+            (set! part-hashes (cons (content-hash (string-append (prologue-c) text)) part-hashes))
             (emit text))
           (text)))
     (set! part-hashes '())
-    (set! part-count (length parts))
+    (set! part-count (if (null? (cdr parts)) 1 (+ (length parts) 1)))     ; the last one has the low-level procedures
     (set! c-out out)
     (emit "/* PARTS=" part-count ". Generated by the compiler. The macros are explained in runtime/c/vm.h. */\n"
-          (host-prologue-c)
-          (if generational? "#define GENERATIONAL 1\n" "") (if (divided?) "#define DIVIDED\n" "") "#include \"vm.h\"\n" (if (host-code-used?) "#include \"hostcall.h\"\n\n" "\n"))
+          (prologue-c) "#include \"vm.h\"\n" (if (host-code-used?) "#include \"hostcall.h\"\n\n" "\n"))
     (if (not for-module?) (for-each (lambda (i) (emit "PIECE_DATA(" (+ i 1) ");\n")) (iota (image-piece c-image))))
     (if (= part-count 1)
-        (emit-hashed (all-needed (append (car data) (append-map cadr (car parts)))) (cdr data) (car parts))
-        (let ((parts (cons '() parts)) (needs (cons (car data) (map (lambda (p) (append-map cadr p)) parts))))      ; the first one has no code
-          (for-each (lambda (i p needed)
+        (emit-hashed (all-needed (append (car low-definitions) (car data) (append-map cadr (car parts)))) (string-append (cdr low-definitions) (cdr data)) (car parts))
+        (let* ((none (map (lambda (p) "") parts)) (texts (cons (cdr data) (append none (list (cdr low-definitions)))))
+               (needs (cons (car data) (append (map (lambda (p) (append-map cadr p)) parts) (list (car low-definitions))))) (parts (cons '() (append parts '(())))))
+          (for-each (lambda (i text p needed)
                       (emit "\n#if IN_PART(" i ")\n")
-                      (emit-hashed needed (if (= i 0) (cdr data) "") p)
+                      (emit-hashed needed text p)
                       (emit "\n#endif\n"))
-                    (iota (length parts)) parts (map all-needed needs))))))
+                    (iota (length parts)) texts parts (map all-needed needs))))))
 
-;; The part with the data. It has one external definition of each low-level procedure too, for the runtime.
-(define (emit-data low linkage)
+;; The part with the data. It changes nearly always, so there is no code in it.
+(define (emit-data linkage)
   (define (emit-array array)
     (when (or (> (array-size array) 0) for-module?)
-      (emit "\n" (cadr (assq (array-name array) '((data "DATA(") (symbols "SYMBOLS(") (names "NAMES(") (info "INFO("))))
-            (array-piece array) ") = {")
+      (emit "\n" (cadr (assq (array-name array) '((data "DATA") (symbols "SYMBOLS") (names "NAMES") (info "INFO"))))
+            (if (assembler-data?) "_ASM(" "(") (array-piece array) (if (assembler-data?) "," ") = {"))
       (emit-words array)
-      (emit (if for-module? "\n    0};\n" "\n    };\n"))))     ; its only array, never empty
-  (define (place-is place array i) (emit "PLACE_IS(" (named-c place) ", " array ", " i ");\n"))
+      (emit (cond ((assembler-data?) ");\n") (for-module? "\n    0};\n") (else "\n    };\n")))))     ; its only array, never empty
+  (define places '())                    ; in assembler: text for one statement, as gcc takes 0.3 s for our 12,000
+  (define (place-is place array i)
+    (if (assembler-data?)
+        (set! places (cons (string-append "\n    \"PLACE_IS " (named-c place) "," array "+" (number->string (* 8 i)) "\\n\"") places))
+        (emit "PLACE_IS(" (named-c place) ", " array ", " i ");\n")))
   (define (places-of-constants array)
     (for-each (lambda (e) (if (not (symbol? (cdr e))) (place-is (cdr e) (array-c array) (car e)))) (table->list (array-places array))))
   ;; In a module, a symbol that no code mentions is not there: `eval' in the host would not find these.
@@ -1890,12 +2096,6 @@
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
   (emit "\n")
-  (if for-module? (emit "BYTES(data, 0);\n"))     ; elsewhere PIECE_DATA says so
-  (for-each (lambda (p)
-              (let* ((e (named-low-procedure (cadr p))) (prototype (named-declaration e)))
-                (need! e)
-                (emit "extern" (substring prototype 6 (string-length prototype)))))      ; not inline
-            low)
   (for-each emit-array (reverse (image-arrays c-image)))
   (if (not (divided?)) (emit-rows)
       (begin (emit "\nEVERYTHING(")
@@ -1911,7 +2111,16 @@
                 (let ((place (table-ref symbol-names (car e) #f)) (w (cdr e)))
                   (if place (if (own-symbol? (car e)) (place-is place (array-c (cadddr w)) (cadr w)) (place-is place "symbols" i)))))
               symbols (iota (length symbols))))
-  (for-each places-of-constants (image-arrays c-image)))
+  (for-each places-of-constants (image-arrays c-image))
+  (if (pair? places) (begin (emit "\nPLACES_ASM(") (for-each emit (reverse places)) (emit ");\n"))))
+;; Of each low-level procedure, one part has an external definition, for the runtime.
+(define (emit-low-definitions low)
+  (emit "\n")
+  (for-each (lambda (p)
+              (let* ((e (named-low-procedure (cadr p))) (prototype (named-declaration e)))
+                (need! e)
+                (emit "extern" (substring prototype 6 (string-length prototype)))))      ; not inline
+            low))
 ;; data0, or names17: not like names_17, which could be a variable, in whose scope places are used.
 (define (array-c a)
   (string-append (symbol->string (array-name a)) (number->string (array-piece a))))

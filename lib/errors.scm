@@ -43,7 +43,7 @@
 ;; contain all of these.)
 (define (%signal-trap op a b)
   (define (named text) (make-condition b (string-append (symbol-name b) ": " text ":") (list a)))
-  (if (and (eq? op 'deadlock) (not a)) (show-threads stderr))
+  (if (and (eq? op 'deadlock) (not a) (pair? (registry-threads %registry))) (show-threads stderr))
   (raise (cond ((fixnum? op) (named (vector-ref %operand-texts op)))
                ((record? op) (named (string-append "not of type " (symbol-name (%record-word op 1)))))
                ((string? op) (make-condition 'declaration op (if b (list a b) (list a))))      ; src/declare.scm

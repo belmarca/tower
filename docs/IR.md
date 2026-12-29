@@ -95,7 +95,7 @@ there the programmer says that the exit is one, here the compiler finds out.
 
 **Origins.** `let`, `do`, `if`, `call` and `tail` can have more elements at the end, for error messages only: if their
 operation (or call) comes from a procedure of the program that has been inlined, that procedure, then the one into which
-it was inlined, and so on. All passes keep this tail. The operation itself does not know: two that differ only in their
+it was inlined, and so on. The optimizer of core and src/inline.scm inline; both write it. All passes keep this tail. The operation itself does not know: two that differ only in their
 origin are the same. A back end can ignore it; ours for C gives `TRAP`, and the table of frames, the description
 `#(description outer)` instead of that of the procedure, see `origin-data` in `src/backend-c.scm`.
 
@@ -197,6 +197,7 @@ and each other one a `(proc ...)` or `(low ...)`. The differences to what is in 
     (coded d)            a constant that `write` cannot write, or that contains one: in d, #(void), #(eof) and #(complex x y) are these, and a vector is #(vector ...)
     (at (n line) ...)    after a let, do, if, call or tail: its origin. n is the number of a description in the first line, of an inlined procedure
     (loop (l line) ...)  a label that knows its line
+    (proc ... (fix x.12 ...) (bool ...) ...)    only with --gc=generational: variables that hold no pointer, by type, as a store of these needs no mark
     |(check)passed|      a name with characters that names in core do not have, as those of variables in R7RS libraries
 
 A low-level procedure is written to be looked at; the reader takes the one that the compiler has. The original source of a procedure (`--source`) is not written, only where it is.

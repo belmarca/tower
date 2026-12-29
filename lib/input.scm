@@ -72,7 +72,7 @@
           (else -1))))
 
 ;; What a byte is to the reader, as a set of bits.
-(define %delimiter 1)                   ; whitespace or ()[]";'
+(define %delimiter 1)                   ; whitespace or ()[]";'|
 (define %not-space 2)
 (define %in-string 4)                   ; not to be copied blindly: " \ and ends of lines
 (define %in-symbol 8)                   ; the same between bars: | \ and ends of lines
@@ -82,7 +82,7 @@
     (define (add! bits bytes)
       (for-each (lambda (b) (byte-set! classes b (bitwise-or bits (byte-ref classes b)))) bytes))
     (byte-set! classes 32 0)
-    (add! %delimiter '(9 10 11 12 13 32 34 39 40 41 59 91 93))
+    (add! %delimiter '(9 10 11 12 13 32 34 39 40 41 59 91 93 124))
     (add! %in-string '(10 13 34 92))
     (add! %in-symbol '(10 13 92 124))
     classes))

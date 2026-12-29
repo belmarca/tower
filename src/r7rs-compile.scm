@@ -1,6 +1,6 @@
 ;; Compiling R7RS programs: src/r7rs.scm in front of the passes of src/compile.scm.
 
-;; Constants that contain strings or cycles cannot be
+;; Constants that contain strings or cycles, or the same object twice, cannot be
 ;; static data. They become global variables, set when the program starts.
 (define literal-items '())
 (define literal-count 0)
@@ -9,7 +9,8 @@
 (set! literal
   (lambda (x)
     (cond
-      ((and (not (circular? x)) (static? x)) (list 'quote x))
+      ((and (not (circular? x)) (not (and %labels-read? (%find-labels x #t -1))) (static? x)) ; 2.4: what #0# stands for is the same object
+        (list 'quote x))
       ((and gambit-program? (%gambit-holds-box? x)) (%gambit-late-literal x))
       (else
         (let ((name (string->symbol (string-append literal-prefix (number->string literal-count)))))

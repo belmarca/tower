@@ -118,7 +118,11 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## The direction since 24 December, 23:15: a real Scheme
 
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
-- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1302 pass, 16 fail that ask for more than the report (docs/R7RS.md)
+- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1308 pass, 13 fail that ask for more than the report (docs/R7RS.md)
+- [x] The report sentence by sentence, chapters 2 to 7, as programs that run compiled, with `load`, in the REPL and with `--r7rs`: `tests/r7rs/*-rules.scm`, `ways.sh`
+- [ ] Powers that are not integers: `exp(b log a)` in doubles is off by some units in the last place, `(expt 2 .5)` gives 1.414213562373095. The logarithm
+      needs some more bits than a double has, as in fdlibm's `pow`
+- [ ] `(integer->char #xD800)` should be an error, as no string can hold it: the test is in the primitive (src/backend-c.scm)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
 - [x] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
@@ -233,9 +237,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
       20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
-- [~] A development build: after a change of one line in the compiler, 88 of its 90 C files differ only in numbers, places in the data, but all are compiled
-      again (225 s CPU). With names for places, as modules have them, two or three are (branch `places`). Then `make quick`: the previous compiler
-      writes the C instead of the seed; `make` still starts from the seed
+- [x] A development build: `make quick` after a change of one line takes some 15 s on a busy machine. One generation by the last good compiler, a store of
+      objects by content, data in assembler ([COMPILE-TIME.md](COMPILE-TIME.md#the-development-loop)). `make` still proves that the seed gives the same C
+- [ ] `make check` within a minute after a small change: choose tests by what they depend on, or first what fails most often. Not begun. Without that, the whole
+      of it takes 217 s of processor time if little has changed, half a minute with 8 jobs
 - [x] Line editing in the REPL: history, completion of names, brackets, expressions of several lines (docs/REPL.md)
 - [x] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
@@ -314,7 +319,7 @@ Nothing waits for these; each says what is the case until you decide.
     ccache, for 93 of its 95 pieces (not `host` and `r7rs`): 4700 s of processor time, 88% of it in gcc. 1300 s of this were the library, compiled
     several times, mostly because of the measurement (the library is found by the name of the compiler, and that was a new one); without them it is some 3350 s, 84% in
     gcc. So the tests themselves need some 540 s, about half a minute on 16 processors: one minute is possible only if gcc has much less to do. Postponed.
-    Where to begin then: parts that start together and each compile the same library; `-O2` and `-O3` where a test does not need them;
+    (Since 29 December, `TOWER_STORE`: 217 s when little has changed.) Where to begin then: parts that start together and each compile the same library; `-O2` and `-O3` where a test does not need them;
     the runtime compiled again for each test program with special flags.
 16. **Characters above ASCII in core strings.** Strings are bytes, so `(string-ref s i)` in "é" is a half of it, and `(write-char (string-ref s i))` writes
     wrong text without an error (R7RS programs are right). Proposal: bytes from 128 become characters of their own kind, as in Emacs, which
@@ -351,8 +356,19 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 
 - [ ] `read-syntax`: the default reader gives syntax objects of `(tower syntax)`, which know their places (`syntax-source`). No second kind of object for source
 - [x] `data->ir`, the inverse of `--ir`
-- [ ] The lower IR in the steps of docs/LOWER-IR.md: blocks with the same C, then sharing, for much less C
-- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md); inlining again where the facts have named the procedure
+- [x] Variables keep their place in the frames of a procedure; what follows a join is shared, with copies for a reason: a third less C, faster programs (docs/LOWER-IR.md)
+- [x] The compilers are compiled with `--small`: nearly everything once, half the C, 40% less time in gcc (docs/LOWER-IR.md), 29 December
+- [ ] The lower IR as data: blocks that can be printed and checked. Put off until there is a second back end; the reasons are in docs/LOWER-IR.md
+- [ ] Before that, and for less: `--segments`, a line for each segment with its kind, frame, test for space, and what it has copies of
+- [ ] A procedure that calls something unknown and then itself: put its first segment into the one behind the call on purpose. gcc does it or not, by chance: 3% of ecraven's quicksort
+- [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
+      again is assigned and not declared once more (nbody: +2% now, and probably less than before then)
+- [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables
+- [ ] Some 5,000 places in the C of the compiler ask whether a global variable is bound, though it always is by then: that needs a proof in the upper IR
+- [ ] A procedure that calls itself behind a call and has captured variables (`uploop` in ecraven's quicksort) is only a loop if gcc inlines it there; `know-self!` could make that certain
+- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md)
+- [x] Inlining again where the facts have named the procedure: src/inline.scm
+- [ ] Now that the back end shares what follows a join: inline procedures with several results and calls inside, not in tail position, too (`procedure-to-inline`)
 - [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
   plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
 - [ ] `(tower compiler)`: `expand`, `compile`, `compile-file` as procedures, which `,compile` uses too. First the state of the compiler has to move from global

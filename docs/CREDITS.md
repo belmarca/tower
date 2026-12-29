@@ -31,6 +31,8 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Which thread runs next | that a thread which was waiting goes before one that computes, until it has used up its time slice: the `boost` of Gambit's threads, Marc Feeley, `lib/_thread.scm`, read and not copied, and SRFI 21, *Real-time multithreading support*, 2001, by the same author; ours are three classes instead of numbers. One queue for the threads whose time slice is over: as the scheduler of Go does (Dmitry Vyukov and others, `runtime/proc.go`, from memory). | runtime/c/scheduler.c, docs/THREADS.md |
 | Threads with time limits, mutexes that are abandoned, priorities | the interfaces and what they promise: SRFI 18 and SRFI 21, Marc Feeley, 2001; base priority, boost and quantum, and what a thread inherits: his `lib/_thread.scm` in Gambit, read and not copied; priority inheritance: Lui Sha, Ragunathan Rajkumar, John Lehoczky, *Priority Inheritance Protocols*, 1990 | lib/priorities.scm, lib/srfi/18.sld, lib/srfi/21.sld, runtime/c/scheduler.c |
 | `,apropos` of the REPL | the idea: `apropos` of Gambit (Marc Feeley and others) | src/apropos.scm |
+| Tests of threads: is there an order that explains this history? | linearizability: Maurice Herlihy, Jeannette Wing, TOPLAS 1990; the search: Wing, Gong, *Testing and Verifying Concurrent Objects*, 1993; to remember the states seen: Gavin Lowe, *Testing for Linearizability*, 2017; the stack without locks: R. Kent Treiber, 1986 | tests/smp |
+| Random numbers for `select` | George Marsaglia, *Xorshift RNGs*, 2003 | runtime/c/system.c |
 | A mailbox for each thread | `thread-send` and `thread-receive` of Gambit (Marc Feeley), after Erlang (Joe Armstrong and others) and Termite (Guillaume Germain, 2006) | lib/threads.scm |
 | `(time e)`, a form that measures | Gambit (Marc Feeley) and Chez Scheme (R. Kent Dybvig) have it; what ours reports is what Gambit does |
 | Line editing in the REPL | its keys and what they do: GNU Readline (Brian Fox, Chet Ramey) and Emacs; how little a terminal needs for it: linenoise (Salvatore Sanfilippo), known from its description; nothing copied | src/editor.scm |
@@ -63,6 +65,8 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Chez Scheme (R. Kent Dybvig and others) | the measure for calls and returns: docs/FASTER.md counts our instructions beside its. A procedure tests for space only on the ways that need it, as seen in the code that version 10.4.1 generates: `place-tests` in src/backend-c.scm. One test covers all frames of usual size of a procedure (M. Flatt and R. K. Dybvig, Compiler and Runtime Support for Continuation Marks, PLDI 2020): `credit` in the same file |
 | Caml and OCaml (Xavier Leroy and others); Simon Marlow and Simon Peyton Jones, Making a Fast Curry: Push/Enter vs. Eval/Apply for Higher-order Languages (ICFP 2004) | the closure holds the number of its arguments, and the caller compares it with its own, instead of the procedure that is called: `TAKES` in runtime/c/word.h, `CALL_n` in runtime/c/vm.h. Known from the literature, not from their code |
 | Siskind: *Flow-Directed Lightweight Closure Conversion* and the compiler Stalin, 1999; Shivers: *Control-Flow Analysis in Scheme*, PLDI 1988 | types that flow through a whole program: src/places.scm, in their simplest form, one type for each place (docs/TYPES.md) |
+| Bacon, Sweeney: *Fast Static Analysis of C++ Virtual Function Calls*, OOPSLA 1996 | kinds of objects that no code of the program makes, whose tests are false: src/kinds.scm, docs/TYPES.md |
+| Wegman, Zadeck: *Constant Propagation with Conditional Branches*, 1991; Tarjan: *Depth-First Search and Linear Graph Algorithms*, 1972 | facts and rewriting in one walk, here also through an inlined body; which procedures call themselves through others: src/inline.scm |
 | Melançon, Feeley, Serrano: *Static Basic Block Versioning*, ECOOP 2024; Chevalier-Boisvert, Feeley, ECOOP 2015 | docs/FASTER.md: what versions by types can give |
 | Farvardin, Reppy: *From Folklore to Fact*, PLDI 2020 | the return jump is not what makes calls slow |
 | Flatt, Dybvig: *Compiler and Runtime Support for Continuation Marks*, PLDI 2020 | one-shot continuations that are found when they are returned to: why ours cannot be joined to the stack again, docs/RUNTIME.md |
@@ -78,6 +82,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | A review of Tower by Astra, 27 December 2026 | what the profiler does not show (docs/DEBUGGING.md), the door as the example for leaves (docs/DIRECT.md), the test for interruptions in the C (tests/compiler/polls.py) |
 | GCC's manual, "Options That Control Optimization"; Gambit's INSTALL.txt (Feeley) | -O1 for large generated C: ours only for the compiler itself (docs/COMPILE-TIME.md) |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
+| two tests of `letrec` with `call/cc` in `tests/r7rs/4-rules.scm`, tests of macros in `4.3-macros.scm` | Alan Bawden and Al Petrofsky, comp.lang.scheme |
 
 docs/FASTER.md lists more papers, with what each of them says.
 

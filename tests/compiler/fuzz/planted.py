@@ -54,6 +54,11 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(if clause? 2 0)', '0', 'clauses'),
     ('clause-for-the-rest', 'numbers of arguments that have no clause of their own are thought to be wrong', 'src/clauses.scm',
      '(else (reverse (cons (list params #t body) found)))', '(else (reverse found))', 'clauses'),
+    # Procedures in place of a call in the IR: tests/compiler/in-place.scm must find these.
+    ('in-place-captured', 'an inlined body takes the first captured variable of its closure for all', 'src/improve.scm',
+     '(list-ref (captured-values self) (cadr x))', '(car (captured-values self))', 'in-place'),
+    ('in-place-branches', 'a result #f of an inlined body goes to the wrong branch of the test after the call', 'src/inline.scm',
+     "((equal? a ''#f) (list 'goto no))", "((equal? a ''#f) (list 'goto yes))", 'in-place'),
     ('closure-cycles', 'closures that contain each other are left incomplete', 'src/lower.scm',
      '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n'),
     ('parameter-cells', 'assigned parameters of procedures that are not loops, but call themselves in tail position, get no cell', 'src/lower.scm',
@@ -84,12 +89,12 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('unused-self', 'the register of the closure is saved when a procedure waits for a collection, though nobody has set it', 'runtime/c/control.c',
      'vm.retry_count & WITH_SELF ? self : NOTHING', 'self'),
     ('lost-self', 'the closure is not saved when a procedure that reads it waits for a collection', 'src/backend-c.scm',
-     '(if (or pack (and closure? (not label?))) " | WITH_SELF" "")', '""'),
+     '(if closure? " | WITH_SELF" "")', '""'),
     ('slow-untested', 'slow arithmetic makes no space test, though its caller has made none either', 'src/backend-c.scm',
-     "(if (or (eq? kind 'tested-entry)",
-     "(if (or (and (eq? kind 'tested-entry) (not (string-prefix? \"f__exact\" name)))", 'exact'),
+     "(if (or (eq? kind 'tested-entry) (and (eq? (car body) 'do)",
+     "(if (or (and (eq? kind 'tested-entry) (not (string-prefix? \"f__exact\" name))) (and (eq? (car body) 'do)", 'exact'),
     ('lost-test', 'the test before a frame, behind the way that just returns, is lost', 'src/backend-c.scm',
-     "((eq? (car (cadr t)) '%test) (emit-test!) ", "((eq? (car (cadr t)) '%test) "),
+     "((eq? (car (cadr t)) '%test) (let ((before credit)) (emit-test!) ", "((eq? (car (cadr t)) '%test) (let ((before credit)) "),
     ('lost-credit', 'what a segment that is returned to has taken does not count for the next one', 'src/backend-c.scm',
      '(min frame credit)', 'frame'),
     ('module-names', 'variables of different modules with one name are the same', 'src/modules.scm',
@@ -127,7 +132,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('late-frame', 'a direct function that stops does not leave its frame if there is nothing to save in it', 'src/direct.scm',
      '{ LATE_FRAME(" n ", " back ");")', '{ if (" n ") LATE_FRAME(" n ", " back ");")', 'direct'),
     ('late-variable', 'a direct function that stops saves only the first variable in its frame', 'src/direct.scm',
-     '    (emit-saved saved)\n', '    (emit-saved (if (pair? saved) (list (car saved)) saved))\n', 'direct'),
+     '    (emit-saved "SAVED" saved)\n', '    (emit-saved "SAVED" (if (pair? saved) (list (car saved)) saved))\n', 'direct'),
     ('effects-twice', 'a direct function may stop after an effect, which then happens twice', 'src/direct.scm',
      '(and dirty (may-stop? s))', '(and #f (may-stop? s))', 'direct'),
     ('calls-twice', 'a direct function that stops after a join repeats the calls before it', 'src/direct.scm',
@@ -150,10 +155,12 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('leaf-results', 'where a leaf has stopped, the value of the usual call is lost', 'src/backend-c.scm',
      "(cons (and (pair? (cadr code)) (car (cadr code))) live)", "(cons #f live)", 'leaves'),
     # Loops that are copied behind a call: hunted with tests/compiler/calls.scm
-    ('copied-loops', 'the copy of a loop never looks for interrupts', 'src/backend-c.scm',
-     '(when (if free? (and (car code) (not (and polled? (once-in-segment? l)))) (> cost 0))', '(when (if free? #f (> cost 0))', 'calls'),
+    ('copied-loops', 'the copy of a loop, with a call in each turn, never looks for interrupts', 'src/backend-c.scm',
+     '(if poll-at-start? (poll))', '(if #f (poll))', 'calls'),
     ('copied-space', 'the copy of a loop never tests for space', 'src/backend-c.scm',
      '(and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', '(or #t (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', 'calls'),
+    ('copied-untested', 'the copy of a loop or join makes no test of its own, whatever the first test of the segment has allowed for', 'src/backend-c.scm',
+     '(<= (+ space-used cost usual-frame) free-space)', '#t', 'calls-checked'),
     ('called-before', 'a variable that is bound in the loop is thought to hold a procedure in the next turn, as in the last', 'src/backend-c.scm',
      '(filter (lambda (f) (memq f (label-info l))) known)', 'known', 'calls'),
     ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/patterns.scm',
@@ -175,10 +182,13 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(cond (this-unit (note! (path-in-module path)))', '(cond ((and this-unit (string=? path-being-read "")) (note! (path-in-module path)))', 'projects'),
     ('stale-headers', 'an interface does not record the headers', 'src/run.scm',
      "(cdr h) #f)) headers))", "(cdr h) #f)) '()))", 'projects'),
-    ('stale-options', 'an interface does not record the options of the C compiler', 'src/run.scm',
-     '(cons (compiler-command) (setting "PWD" "")) (compiler-command))', '(cons (compiler-command) (setting "PWD" "")) "")', 'projects'),
+    ('same-names', 'what is compiled with other options has the same name', 'src/run.scm',       # the interface has them, too: only builds at the same time show this
+     '(if (string=? command (command-with "gcc" "-O3" ""))', '(if #t', 'variants'),
+    ('linked-later', 'linked is what is there by now, not what was compiled or checked', 'src/run.scm',
+     '(define (our-copy file) (table-ref object-copies file file))', '(define (our-copy file) file)', 'variants'),
     ('stale-objects', 'the object may be another than the one the interface was written for', 'src/run.scm',
-     '(if object (hash-of (module-file path object)) (last (car made)))', '(last (car made))', 'projects'),
+     '(if object (hash-and-copy! (module-file path object) (module-file path object)) (last (car made)))',
+     '(begin (if object (hash-and-copy! (module-file path object) (module-file path object))) (last (car made)))', 'projects'),
     ('stale-lines', 'that lines have moved does not count as a change', 'src/modules.scm',
      '(lambda (pair line) (write line out) (write-char #\\space out))', '(lambda (pair line) #f)', 'projects'),
     ('stale-constants', 'an interface gives the first value of a variable that its module assigns', 'src/modules.scm',
@@ -187,22 +197,22 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      "(set! found (cons (cons (cadr x) core) found))\n                  (visit core)", "(visit core)", 'projects'),
     # Parts of a module and executables that are kept
     ('part-text', 'a part is taken for the one from last time if its text has the same length', 'src/backend-c.scm',
-     '(content-hash (string-append (host-prologue-c) text))', '(string-length text)', 'projects', 'number,number,number,number'),
+     '(content-hash (string-append (prologue-c) text))', '(string-length text)', 'projects', 'number,number,number,number'),
     ('part-order', 'the objects of parts are kept under the names of others', 'src/run.scm',
      '(reverse part-hashes)', 'part-hashes', 'projects', 'add,remove,number,body'),
     ('part-headers', 'a part that reads a header of the program is kept', 'src/run.scm',
      '(clean (filter (lambda (p) (null? (used-by p))) new))', '(clean new)', 'projects', 'header,header,header'),
     ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
-     '(list (compiler-version) compiler hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
+     '(c-compiler-version) compiler hash all)', '(c-compiler-version) hash all)', 'parts'),
     ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
      '(place-is (cdr e) (array-c array) (car e))', '(place-is (cdr e) (array-c array) (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
     ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
      '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
      '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects', 'nothing,nothing,nothing,nothing'),
-    # Parts of a whole program that TOWER_PARTS keeps
+    # Parts of a whole program that TOWER_STORE keeps
     ('kept-options', 'the objects kept for make do not depend on the options of the C compiler', 'bin/tower',
-     'echo "${CC:-gcc} $frames $flags $link $(basename "$c")"; ', '', 'parts'),
+     'echo "${CC:-gcc} $options"; ', '', 'parts'),
     # Exact numbers and flonums: hunted with --arithmetic
     ('sum-overflow', 'the sum of two fixnums is thought to be one', 'src/arithmetic.scm',
      '(+ %exact+ %sum-fits? %wrap+ +)', '(+ %exact+ #f %wrap+ +)', 'arithmetic'),
@@ -228,7 +238,7 @@ def plant(bug):
     shutil.rmtree(copy, ignore_errors=True)
     for part in ('bin', 'lib', 'runtime', 'src', 'tests/compiler/fuzz'):
         shutil.copytree(f'{ROOT}/{part}', f'{copy}/{part}', ignore=shutil.ignore_patterns('__pycache__'))
-    for test in ('leaves', 'calls', 'lists', 'clauses'):
+    for test in ('leaves', 'calls', 'lists', 'clauses', 'in-place'):
         shutil.copy(f'{ROOT}/tests/compiler/{test}.scm', copy + '/tests/compiler')
     os.makedirs(copy + '/build')
     shutil.copy(ROOT + '/build/seed', copy + '/build')
@@ -254,7 +264,7 @@ def plant(bug):
         return None, 'cannot be planted: ' + (out + err).decode('utf-8', 'replace')[-300:]
     if status != 0:
         return None, 'caught: the compiler does not compile itself: ' + (out + err).decode('utf-8', 'replace').split('\n')[0][:100]
-    for c in ([ROOT + '/build/tower-compiler', 'src/main.scm', '--library', 'lib/', '-o', 'build/compiler.c'],
+    for c in ([ROOT + '/build/tower-compiler', '--small', 'src/main.scm', '--library', 'lib/', '-o', 'build/compiler.c'],
               ['bin/tower', 'build/compiler.c', '-o', 'build/tower-compiler']):
         status, out, err = command(*c)
         if status != 0:
@@ -317,10 +327,15 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'parts':
         status, out, err = run([ROOT + '/tests/cli/parts.sh', copy], 1800, COMPILER_MEMORY)
         return 'NOT CAUGHT' if status == 0 else 'caught by tests/cli/parts.sh: ' + '; '.join(re.findall('FAILED: (.*)', out.decode()))
-    if mode in ('leaves', 'calls', 'lists', 'clauses'):
+    if mode == 'variants':
+        status, out, err = run([ROOT + '/tests/modules/variants.sh', copy], 1800, COMPILER_MEMORY)
+        return 'NOT CAUGHT' if status == 0 else 'caught by tests/modules/variants.sh: ' + '; '.join(re.findall('variants.sh, (.*): FAILED', out.decode())[:2])
+    if mode in ('leaves', 'calls', 'lists', 'clauses', 'in-place', 'calls-checked'):
+        env = {**os.environ, 'CFLAGS': '-DCHECK_HEAP -DBLOCK_BYTES=32768', 'OPT': '-O1'} if mode == 'calls-checked' else None
+        mode = mode.replace('-checked', '')
         for command, seconds in (['bin/tower', '--whole', f'tests/compiler/{mode}.scm', '-o', f'build/{mode}'], 1800), ([f'build/{mode}', '5000'], 60):
             os.chdir(copy)
-            status, out, err = run(command, seconds, COMPILER_MEMORY)
+            status, out, err = run(command, seconds, COMPILER_MEMORY, env=env)
             if status != 0 and command[0] == 'bin/tower':
                 return f'caught: {mode}.scm is not compiled: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
         return 'NOT CAUGHT' if status == 0 else f'caught by {mode}.scm: status {status}: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
