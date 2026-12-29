@@ -66,6 +66,7 @@
 (define (wasm-table-place t) `(i32.load 0 (i ,t))) (define (wasm-table-bytes t) `(i32.load 4 (i ,t))) (define (wasm-table-first t) `(i32.load 8 (i ,t))) (define (wasm-table-count-of t) `(i32.load 12 (i ,t)))
 (define wasm-alarm-after 262144)              ; bytes: how much a thread allocates before we look at the clock
 (define wasm-slice 10000000)                  ; nanoseconds: the turn of a thread, if others are ready
+(define wasm-breath 8000000)                  ; nanoseconds: what a program with JavaScript runs before the event loop has a turn
 (define wasm-short-slice 1000000)             ; if others are woken
 ;; Fields of a thread, lib/threads.scm; and of `self' and mutexes
 (define wasm-thread-resume-field 2) (define wasm-thread-pending-field 8) (define wasm-thread-waits-field 9) (define wasm-thread-more-field 10)
@@ -77,7 +78,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (null? js-functions) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (breathe i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
     (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 
@@ -202,7 +203,9 @@
        ,(wasm-push-frame '$end)
        (call (procedure %main) sp hp (l 5))
        (return))
-     (_resume () "" () (i32.store 0 (i ,wasm-left) (i 0)) (return_call $schedule (global.get kept)))
+     (_resume () "" () (i32.store 0 (i ,wasm-left) (i 0))
+       ,@(if (null? js-functions) '() '((global.set breathed (l 0))))
+       (return_call $schedule (global.get kept)))
      (segment $end () (return))
      ,@(if (null? js-functions) '() (js-entry-functions))
      ($fatal ((from i) (bytes i)) "" ()
@@ -255,6 +258,13 @@
            (,(wasm-set-field '(global.get thread) wasm-thread-pending-field '(l 5))
             (global.set argc (i 0))
             (return_call $enter sp hp f)))
+       ;; The thread goes on first when the event loop has had its turn: see $schedule
+       ,@(if (null? js-functions) '()
+             `((if (call $breath-due)
+                   ((call $save-thread sp)
+                    (call $add-first (i ,wasm-woken) (global.get thread))
+                    (global.set breathe (i 1))
+                    (return_call $schedule hp)))))
        (set now (call $now))
        (if (i64.eqz (global.get since)) ((global.set since now)))
        (set now (i64.sub now (global.get since)))
@@ -965,6 +975,23 @@
      (procedure (%poke t) () (if (i64.eq t (global.get thread)) (,wasm-alarm)) ,(wasm-return-word '(l #x35)))
      (procedure (%schedule) () ,@(if (null? js-functions) '() (js-no-waiting)) (return_call $schedule hp))
      (segment $schedule-again () (return_call $schedule hp))          ; what a new thread returns to
+     ,@(if (null? js-functions) '()
+           `(;; Has the program with JavaScript run so long that the event loop needs a turn, for a page to be painted, for input and timers?
+             ;; $pause asks, which every thread reaches by what it allocates and by its loops. Then the thread is set aside, and $schedule leaves.
+             ($breath-due () "i" ((now L))
+               (set now (call $now))
+               (if (i64.eqz (global.get breathed)) ((global.set breathed now)))
+               (return (i64.ge_s (i64.sub now (global.get breathed)) (l ,wasm-breath))))
+             ($add-first ((t i) (x L)) "" ((bytes i) (start i) (last i))       ; to a ring, before all others
+               (call $add t x)
+               (set bytes (i32.load 4 t))
+               (set start (i32.load 8 t))
+               (set last (i32.and (i32.add start (i32.sub (i32.load 12 t) (i 1))) (i32.sub (i32.shr_u bytes (i 3)) (i 1))))
+               (set start (i32.and (i32.sub start (i 1)) (i32.sub (i32.shr_u bytes (i 3)) (i 1))))
+               (if (i32.ne start last) ((i64.store 0 (i32.add (i32.load 0 t) (i32.shl last (i 3))) (l 0))))
+               (i64.store 0 (i32.add (i32.load 0 t) (i32.shl start (i 3))) x)
+               (i32.store 8 t start)
+               (return))))
      ($schedule ((hp i)) "" ((sp i) (t L) (resume L) (what L))         ; forget the stack, run another thread
        (set sp (global.get high))
        (if (i32.and (global.get leaving) (i 1)) (,wasm-alarm))
@@ -973,6 +1000,8 @@
        ;; is on the stack of the engine but _start, and all that we shall need is in globals. Then it calls _resume.
        (block found (loop again
          (if (global.get wish) ((global.set wish (i 0)) (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 1)) (return)))
+         ,@(if (null? js-functions) '()      ; 2: it goes on after one turn
+               `((if (global.get breathe) ((global.set breathe (i 0)) (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 2)) (return)))))
          ;; With a heartbeat of the program's own, sleepers and files are looked at only when no thread is ready, as in Gambit
          (if (i32.or (i64.eq (global.get gambit-beat) (l 5)) (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))))
              ((call $wake-sleepers)

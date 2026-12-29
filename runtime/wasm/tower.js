@@ -628,6 +628,8 @@
         if (turns.wait > 0 && !probing) { probing = true; soon(probe); }
         let timer = null, over = false;
         const enterAgain = () => { turns.last = Date.now(); turns.just = true; run(resume); };
+        // 2: it has run for long with threads that are ready, and only lets the page be painted, input and timers come
+        if (view().getUint32(LEFT, true) === 2) return soon(() => { began = Date.now(); enterAgain(); });
         const again = woken => {
             if (over) return;
             over = true; turns.settled = null;

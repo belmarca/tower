@@ -1,0 +1,7 @@
+alone #t 
+two #t #t 
+computing #t 
+computing-without-memory #t 
+waiting #t 
+(a b c a b c a b c) 
+status 0
