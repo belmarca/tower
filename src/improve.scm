@@ -125,30 +125,7 @@
 
 ;; What is known about variables, and how: facts.scm.
 
-;; Operations that check their operands: the types they need, and the variant
-;; that does not check them. If there is still an index to check: the variant that does not check that, either.
-(define checked-operations
-  (let ((t (make-table)))
-    (for-each (lambda (e) (table-set! t (car e) (cdr e)))
-      '((car (pair) %car) (cdr (pair) %cdr)
-        (set-car! (pair any) %set-car!) (set-cdr! (pair any) %set-cdr!)
-        (quotient (fix divisor) %fxquotient) (remainder (fix divisor) %fxremainder)
-        (bitwise-and (fix fix) %fxand) (bitwise-or (fix fix) %fxor) (bitwise-xor (fix fix) %fxxor)
-        (shift-left (fix count) %shift-left) (shift-right (fix count) %shift-right)
-        (wrap+ (fix fix) %wrap+) (wrap- (fix fix) %wrap-) (wrap* (fix fix) %wrap*)
-        (fixnum->flonum (fix) %fixnum->flonum) (flonum->fixnum (flo) #f)
-        (flsqrt (flo) %flsqrt) (flfloor (flo) %flfloor) (%need-flonum (flo any) #f)
-        (flonum-high (flo) #f) (flonum-low (flo) #f) (make-flonum (fix fix) #f)
-        (char->integer (char) #f) (integer->char (fix) #f)
-        (string-length (string) %string-length)
-        (byte-ref (string fix) %byte-ref %byte) (byte-set! (string fix fix) %byte-set! #f)
-        (vector-length (vector) %vector-length)
-        (vector-ref (vector fix) %vector-ref %element) (vector-set! (vector fix any) %vector-set! %set-element!)
-        (f64vector-length (doubles) %f64vector-length) (f64vector-ref (doubles fix) %f64vector-ref %f64-element)
-        (f64vector-set! (doubles fix flo) #f) (%f64vector-store! (doubles fix flo) %f64vector-set! %set-f64-element!)
-        (symbol-value (symbol) #f) (set-symbol-value! (symbol any) #f) (symbol-bound? (symbol) #f)
-        (symbol-name (symbol) #f) (symbol-hash (symbol) #f)))
-    t))
+;; Operations that check their operands, the types they need, and the variants without tests: `checked-operations' in checks.scm.
 
 ;; Those that never check: whoever wrote them, the library or a program after (declare (not safe)), knows that the operands have
 ;; these types and that the index is good. From here on, so do we.
@@ -185,11 +162,6 @@
   (if (every (lambda (a) (eq? (type-of a) 'fix)) (cdr s))
       (result! (range-of-result (cadr e) (cadr s) (caddr s)) (cons (caddr e) (cdr s)))
       (specialize-op (cons (cadr e) (cdr s)))))
-
-(define type-tests
-  '((pair? . pair) (null? . null) (fixnum? . fix) (flonum? . flo) (char? . char) (symbol? . symbol)
-    (string? . string) (vector? . vector) (procedure? . closure) (record? . record)
-    (bignum? . bignum) (ratio? . ratio) (f64vector? . doubles) (%flcomplex? . complex)))
 
 ;; These tell that both operands are fixnums, and that the result of an operation is one, too. If we know
 ;; the first, there is a variant that asks only for the second.
@@ -267,7 +239,7 @@
          (index-proven? (and index? proven? (index-of? (cadr args) (car args)))))
     (for-each (lambda (a w) (learn! a (if (memq w '(count divisor)) 'fix w))) args wanted)
     (if index? (learn-index! (cadr args) (car args)))
-    (let ((op (or (and index-proven? (caddr e)) (and proven? (cadr e)))))
+    (let ((op (or (and index-proven? (pair? (cdr e)) (pair? (cddr e)) (caddr e)) (and proven? (pair? (cdr e)) (cadr e)))))
       (if op (cons op args) s))))
 
 (define (specialize-fixnum-test e a b)   ; e: from fixnum-tests

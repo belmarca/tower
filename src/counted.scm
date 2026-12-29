@@ -106,14 +106,14 @@
           (else #t)))
   (define (access op)                      ; (check length operation without a test)
     (case op
-      ((f64vector-ref f64vector-set! %f64vector-store!) '("IS_DOUBLES($1) && INDEX_OK($1, $2)" %f64vector-length %f64-element))
-      ((%f64vector-ref %f64vector-set!) '("(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" %f64vector-length %f64-element))
+      ((f64vector-ref f64vector-set! %f64vector-store!) (list (check-template 'f64vector-ref) '%f64vector-length '%f64-element))
+      ((%f64vector-ref %f64vector-set!) (list (check-template '%f64vector-ref) '%f64vector-length '%f64-element))
       ((%f64-element %set-f64-element!) '(#f #f %f64-element))
-      ((vector-ref vector-set!) '("IS_VECTOR($1) && INDEX_OK($1, $2)" %vector-length %element))
-      ((%vector-ref %vector-set!) '("(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" %vector-length %element))
+      ((vector-ref vector-set!) (list (check-template 'vector-ref) '%vector-length '%element))
+      ((%vector-ref %vector-set!) (list (check-template '%vector-ref) '%vector-length '%element))
       ((%element %set-element!) '(#f #f %element))
-      ((byte-ref byte-set!) '("IS_STRING($1) && IS_FIXNUM($2) && (word)$2 < FIX(STRING_LENGTH($1))" %string-length %byte))
-      ((%byte-ref %byte-set!) '("(word)$2 < FIX(STRING_LENGTH($1))" %string-length %byte))
+      ((byte-ref byte-set!) (list (check-template 'byte-ref) '%string-length '%byte))
+      ((%byte-ref %byte-set!) (list (check-template '%byte-ref) '%string-length '%byte))
       ((%byte %set-byte!) '(#f #f %byte))
       (else #f)))
 
@@ -128,7 +128,7 @@
   (define (compute-before! x s)            ; or not
     (define (it) (know! x 0) (before! (list 'let x s)))
     (let ((op (car s)))
-      (cond ((assq op sure-kinds) => (lambda (e) (before! (list 'check (cdr e) (cadr s))) (it)))
+      (cond ((assq op sure-kinds) => (lambda (e) (before! (list 'check (check-template (cdr e)) (cadr s))) (it)))
             ((flonum-op? op) (know! x 0) (before! (list 'let x (cons op (map as-double (cdr s))))))
             ((not stops?) (it))
             ((memq op '(%fxquotient %fxremainder)) (if (small-count (caddr s)) (it) (compute! x s #f #f)))
@@ -236,8 +236,8 @@
        (list (reverse before) (append (reverse body) (reverse after)) arguments)))
 (define stores
   '(f64vector-set! %f64vector-store! %f64vector-set! %set-f64-element! vector-set! %vector-set! %set-element! byte-set! %byte-set! %set-byte!))
-(define sure-kinds                       ; what these read, they read of an object of this kind
-  '((%car . "IS_PAIR($1)") (%cdr . "IS_PAIR($1)") (%vector-length . "IS_VECTOR($1)") (%string-length . "IS_STRING($1)") (%f64vector-length . "IS_DOUBLES($1)")))
+(define sure-kinds                       ; what these read, they read of an object of the kind that the other one tests
+  '((%car . car) (%cdr . cdr) (%vector-length . vector-length) (%string-length . string-length) (%f64vector-length . f64vector-length)))
 (define (without-check? op) (let ((e (table-ref op-templates op #f))) (and e (not (cadr e)))))
 
 ;; ---- In C ----------------------------------------------------------------------------------------------

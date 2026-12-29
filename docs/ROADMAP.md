@@ -358,6 +358,7 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [x] `data->ir`, the inverse of `--ir`
 - [x] Variables keep their place in the frames of a procedure; what follows a join is shared, with copies for a reason: a third less C, faster programs (docs/LOWER-IR.md)
 - [x] The compilers are compiled with `--small`: nearly everything once, half the C, 40% less time in gcc (docs/LOWER-IR.md), 29 December
+- [x] What each operation tests, once and as data, for the optimizer, the checker and all back ends: src/checks.scm, 29 December
 - [ ] The lower IR as data: blocks that can be printed and checked. Put off until there is a second back end; the reasons are in docs/LOWER-IR.md
 - [ ] Before that, and for less: `--segments`, a line for each segment with its kind, frame, test for space, and what it has copies of
 - [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)
