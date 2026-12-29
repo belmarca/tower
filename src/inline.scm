@@ -53,6 +53,7 @@
               (if cycle? (table-set! recursive l #t))
               (if (not (eq? l label)) (loop))))))
       first))
+  (set! inlinees (make-table))
   (set! call-counts (make-table))
   (set! recursive (make-table))
   (for-each (lambda (p) (count! (cadr p) (list-ref p 5))) procs)
@@ -131,12 +132,24 @@
           ((arithmetic-call f) #f)
           ((procedure-to-inline callee tail?) =>
            (lambda (k)
+             (if (not origins) (set! origins (origins-in (list-ref (notes-proc (table-ref procedure-notes this-label #f)) 5))))
              (let ((new (if tail? (body-here k callee args (cdddr t) line #f)
                             (body-before k callee args (cdr (cddddr t)) line (cadr t) (list-ref t 4)))))
                (if mentions (count-mentions! new))
                (set! already-inlined (cons (cons t (cons (cadr callee) new)) already-inlined))
                new)))
           (else #f))))
+
+;; All origins in t, each once, for `origin-inside'.
+(define (origins-in t)
+  (define found '())
+  (define (look! x)
+    (when (pair? x)
+      (cond ((eq? (car x) 'quote))
+            ((spot? (car x)) (if (not (memq x found)) (begin (set! found (cons x found)) (look! (cdr x)))))
+            (else (look! (car x)) (look! (cdr x))))))
+  (look! t)
+  found)
 
 ;; The body, and then `rest' with its result as v.
 (define (body-before k f args at line v rest)
@@ -170,14 +183,14 @@
 (define (body-here k f args at line leave)
   (match (notes-proc k)
     ((_ label params _ _ body info)
-     (copy-code body params args (and (pair? (cddr f)) (caddr f)) (origin-inside label info line at) leave))))
+     (copy-code body params args (and (pair? (cddr f)) (caddr f)) (origin-of-body label info line at) leave))))
 
 (define inlinees (make-table))           ; label -> what `new-mark' in optimize.scm makes for a procedure of the program; or #f
-(define (origin-inside label info line at)
+(define (origin-of-body label info line at)
   (let ((inlinee (table-ref inlinees label 'new)))
     (if (eq? inlinee 'new)
         (let ((source (list-ref info 3)))
           (set! inlinee (if (or (not (pair? source)) (not (car source)) (string-prefix? "lib/" (car source))) #f
                             (make-inlinee (list (car info) (cadr info) '() (car source) #f) #f)))
           (table-set! inlinees label inlinee)))
-    (if inlinee (cons (make-spot inlinee line #f) at) at)))
+    (if inlinee (origin-inside inlinee line at) at)))

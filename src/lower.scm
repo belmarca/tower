@@ -442,12 +442,15 @@
 (define (node4 a b c d origin) (cons a (cons b (cons c (cons d origin)))))
 (define (node5 a b c d e origin) (cons a (cons b (cons c (cons d (cons e origin))))))
 
+;; The origin of what comes from inlinee, called at this line in code whose origin is outer
+(define (origin-inside inlinee line outer)
+  (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer) (equal? (spot-line (car o)) line))) origins)
+      (let ((new (cons (make-spot inlinee line #f) outer))) (set! origins (cons new origins)) new)))
+
 ;; As (lower e k), when e was the body of a procedure; k is outside.
 (define (lower-inside inlinee line e k)
   (define outer origin)
-  (define here
-    (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer) (equal? (spot-line (car o)) line))) origins)
-        (let ((new (cons (make-spot inlinee line #f) outer))) (set! origins (cons new origins)) new)))
+  (define here (origin-inside inlinee line outer))
   (define (outside f)
     (lambda l
       (set! origin outer)

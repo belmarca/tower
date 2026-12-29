@@ -496,7 +496,7 @@
 ;; the code in place of (return a), which is not in tail position there; or #f, if it is.
 (define (copy-code t params args self at leave)
   (define new (make-table))
-  (define origins '())                   ; ((origin . copy) ...): a `spot' belongs to one procedure
+  (define copies '())                    ; ((origin . copy) ...): a `spot' belongs to one procedure
   (define (v x)
     (if x
         (let ((n (copy-var x)))
@@ -514,9 +514,9 @@
   (define (o origin)
     (cond ((not at) origin)
           ((null? origin) at)
-          ((assq origin origins) => cdr)
-          (else (let ((copy (cons (make-spot (spot-inlinee (car origin)) (spot-line (car origin)) #f) (o (cdr origin)))))
-                  (set! origins (cons (cons origin copy) origins))
+          ((assq origin copies) => cdr)
+          (else (let ((copy (origin-inside (spot-inlinee (car origin)) (spot-line (car origin)) (o (cdr origin)))))
+                  (set! copies (cons (cons origin copy) copies))
                   copy))))
   (for-each (lambda (p a) (table-set! new (var-id p) a)) params args)
   (let copy ((t t))
@@ -806,7 +806,7 @@
     ((_ label params rest? nfree body info)
      (set! split-budget (if (and exact-names (or flonums-near? (eq? complex-numbers 'used) (mentions-flonums? body))) split-limit 0))
      (set! complex-here? #f)
-     (set! already-inlined '()) (set! inline-budget budget)
+     (set! already-inlined '()) (set! inline-budget budget) (set! origins #f)
      (set! mentions (and (> split-budget 0) (make-table)))
      (if mentions (count-mentions! body))
      (let* ((body (find-types proc)) (body (sweep (if complex-here? (complex-as-doubles body) body))) (known (this-known))
