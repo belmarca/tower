@@ -2,6 +2,7 @@
 # make quick      the same after an edit, but by the last compiler and not by the seed: some seconds
 # make check      run all the tests
 # make bench      measure against C, write bench/RESULTS.md
+# make install    copy the compiler into PREFIX (/usr/local): PREFIX/bin/tower, tower-r7rs, and PREFIX/lib/tower
 # make clean
 #
 # The bootstrap: our interpreter written in C (seed/) runs the compiler, from
@@ -69,8 +70,23 @@ build/tower-r7rs: build/tower-compiler build/version $(R7RS)
 build/version: build/tower-compiler $(R7RS) lib/regexp.scm
 	cat $(STAGE1) $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 	@# for people: the version, and the commit, with + if there are changes that are not in it
-	@{ cat VERSION; git rev-parse --short HEAD 2>/dev/null && { git diff-index --quiet HEAD -- || echo +; }; } | \
+	@{ cat VERSION; [ -e .git ] && git rev-parse --short HEAD 2>/dev/null && { git diff-index --quiet HEAD -- || echo +; }; } | \
 	    awk 'NR == 1 { s = $$0 } NR == 2 { s = s " " $$0 } NR == 3 { s = s $$0 } END { print s }' > build/about
+
+# The installed copy is laid out as the source tree is, so that bin/tower and the compiler find their parts from where they are: the
+# whole prefix can be moved. PREFIX/bin has two small scripts for that. Installing over an older copy replaces its files. What needs
+# this Makefile is not installed: recording and replaying, and the compilers for the generational collector.
+PREFIX ?= /usr/local
+TOWERDIR ?= $(PREFIX)/lib/tower
+install: all
+	mkdir -p "$(DESTDIR)$(PREFIX)/bin" $(patsubst %,"$(DESTDIR)$(TOWERDIR)/%",bin build lib runtime src)
+	cp -p bin/tower "$(DESTDIR)$(TOWERDIR)/bin"
+	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a "$(DESTDIR)$(TOWERDIR)/build"
+	cp -R lib/. "$(DESTDIR)$(TOWERDIR)/lib"
+	cp -R runtime/c runtime/wasm "$(DESTDIR)$(TOWERDIR)/runtime"
+	cp src/cfg.html "$(DESTDIR)$(TOWERDIR)/src"
+	cp COPYRIGHT LICENSE-* VERSION "$(DESTDIR)$(TOWERDIR)"
+	tools/install-commands "$(DESTDIR)$(PREFIX)/bin" "$$(realpath -m --relative-to="$(PREFIX)/bin" "$(TOWERDIR)")"
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
 # Two of them may do so at the same time: so each works on files of its own.
@@ -129,7 +145,7 @@ build:
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
 CHECKS = check-library check-seed check-threads check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
-MORE = check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-wasm
+MORE = check-install check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-wasm
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler modules numbers generational
@@ -173,6 +189,9 @@ check-long: $(LONG)
 
 check-library: all             # the library's own tests, compiled
 	@tests/part lib all
+
+check-install: all             # make install from a copy of the sources; the installed compiler after its prefix has been moved
+	@tests/part install all
 
 check-programs: all            # the benchmark programs give the same results as in C
 	bench/run.py --check --timeout 600 -i c-O2,tower-c
@@ -298,4 +317,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gambit-mode check-gambit-wrong check-gambit-smp check-gerbil-bootstrap fuzz bench reproduce clean
+.PHONY: all install generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gambit-mode check-gambit-wrong check-gambit-smp check-gerbil-bootstrap fuzz bench reproduce clean
