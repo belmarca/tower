@@ -22,3 +22,9 @@ else echo "texts where code from strings is forbidden: FAILED"; csp; exit 1; fi
 evaluated() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/texts-eval.wasm" 2>&1; }
 if evaluated | cmp -s - texts-eval.out; then echo "texts under eval: ok"
 else echo "texts under eval: FAILED"; evaluated; exit 1; fi
+# What gambit.sld has for ##process-statistics, natively and in WebAssembly
+cp statistics.scm "$tmp"
+(cd "$tmp" && "$root/bin/tower" --gambit statistics.scm -o statistics 2>warnings && "$root/build/tower-r7rs" --gambit statistics.scm --library "$root/lib/" --wasm -o statistics.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+for said in "$("$tmp/statistics")" "$(timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/statistics.wasm")"; do
+    if [ "$said" = "(#t #t #t #t)" ]; then echo "##process-statistics: ok"; else echo "##process-statistics: FAILED: $said"; exit 1; fi
+done

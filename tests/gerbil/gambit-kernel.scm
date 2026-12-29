@@ -288,6 +288,9 @@
 (define (command-args) (cdr (command-line)))
 (define start-jiffy #f)                  ; no call at the top level: of the first time that somebody asks
 (define (real-time) (if (not start-jiffy) (set! start-jiffy (current-jiffy))) (inexact (/ (- (current-jiffy) start-jiffy) (jiffies-per-second))))
+;; In WebAssembly some are approximations, or 0: the time in the program (0) is the clock, which has no beginning in common with real time;
+;; the bytes (7) are only those in the current space, not all that were ever allocated; the times in the system and of collections, and the
+;; page faults, are 0. Real time (2) is, in both, of the first time that somebody asks.
 (define (|##process-statistics|)     ; as Gambit's documentation has them, in seconds, counts and bytes; 0 for what we do not know
   (let ((v (make-f64vector 20 0.)))
     (define (put! i x) (f64vector-set! v i (inexact x)))
