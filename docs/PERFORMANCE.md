@@ -127,26 +127,20 @@ and the whole file, GCC took 0.3 s for each of 81 parts just to skip the others.
 next to the executable. By `#line`, messages and debuggers speak of the one file that people read.
 
 **After a change, only the parts that differ are compiled again**, in modules and main programs compiled separately
-([MODULES.md](MODULES.md)), and in our own compiler, for which `make` keeps the objects (`TOWER_PARTS` in bin/tower). For this, what GCC sees of a part must not depend on the rest:
+([MODULES.md](MODULES.md)), and in whole programs if `TOWER_STORE` names a directory for objects, as `make` does ([COMPILE-TIME.md](COMPILE-TIME.md#the-development-loop)). For this, what GCC sees of a part must not depend on the rest:
 
 | what depended on the rest of the program | now |
 |---|---|
 | numbers of variables and labels, and those of `gensym` | start anew in each procedure |
 | direct functions and leaves, if they were only in the part that defined them | each part that uses them has them |
 | places in `data[]` and `symbols[]`: a new constant moves all that follow | names like `k_fib_1` and `s_append`; the part with the data says where they are |
+| the name of a string: from the first procedure that has it | from what it says: `k_not_a_pair_` and a hash |
+| the numbers of procedures inside of others, as `%main/loop-7` | for each name from 1 |
 | the declarations before the parts | in each part, only those that it uses |
 | where a part begins: after one longer procedure, up to 5 others began elsewhere | a part ends after a procedure with a certain name, one of seven, if it has 8000 characters (60000 in a whole program), and at 30000 (150000) in any case |
 
-After a change of one line in src/optimize.scm, GCC compiles 4 of the 228 parts of the compiler and of that for R7RS: the changed one and
-the data, for each. In seconds of processor time, on a busy machine:
-
-| | `make` | `make quick` |
-|---|--:|--:|
-| all parts compiled again, build/tower-compiler alone | 277 | |
-| now, with build/tower-r7rs and the library | 46 to 51 | 32 to 33 |
-
-With `make`, half of what is left is the seed, 22 s on one processor. With `make quick`, it is the data, 5 s for each of the two, and our own compiler, 2 s
-each time it runs. The names of places cost nothing in the program: they are taken out of the executable, and the machine code of the
+After a change of one line in src/optimize.scm, GCC compiles 4 of the 480 parts of the two compilers: the changed one and
+the data, for each. How long that takes is in [COMPILE-TIME.md](COMPILE-TIME.md#the-development-loop). The names of places cost nothing in the program: they are taken out of the executable, and the machine code of the
 programs in bench/ that were compared is 0.4% smaller.
 
 The size of the parts of `markdown` (308 lines) of examples/site, and what GCC takes for all of them and for one, in seconds:
@@ -194,14 +188,12 @@ So what counts depends on the case:
 - Cutting the C took 1.0 s for `compiler` when it started a process for the directory of each part.
 - Our compiler has 1 or 2% from nothing if the program is not tiny, and 11 or 28% after a change; its collector has an eighth of that.
 
-To be tried: the data in assembler. The same part, with its words as `.quad data+137, ...` in an `__asm__`, takes GCC 0.8 s instead of 4.0, and 128 MB instead of 571,
-and all words of the object are the same.
+The data of whole programs are therefore in assembler now (`word-asm` in src/backend-c.scm, `WORDS_ASM` in vm.h): one `__asm__` with lines like `.quad data1+33,s_car+2`,
+which GCC only copies. And the low-level procedures, of which one part has definitions for the runtime, are no longer in that part: they do not change. So it takes 0.8 s for our compiler
+instead of 4 to 5. The data of modules are still C: there are fewer, and one can read them.
 
 `-ftime-report` is no help here: with it GCC took 49 s for `nucleic` instead of 27, and said that 18 were for parsing. The row "front end" is a run with `-fsyntax-only`,
 and "our compiler" one with `CC=true`, without awk: it includes the shell that starts the others.
-
-After one changed line in our own compiler (at 1e9990c, busy machine): `make` takes 46 to 51 s, of them the seed 22 to write the C. `make quick`, which does not
-use the seed, takes 32 to 33. GCC compiles 4 of 228 parts, both times.
 
 **The first collection.** With 32 MB instead of 4 allocated before the first collection, and 32 instead of 16 as the usual distance to the next,
 our compiler would take 0.02 to 0.05 s less:

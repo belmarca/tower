@@ -95,14 +95,26 @@ modules in it, and the files `main.main*` from `tower main.scm`. So a program th
 not even the library's macros are read. (Always compiled again are main programs with host code or C options of
 their own, those with warnings, so that you see them again, and R7RS programs with a macro that may read files when it is expanded.)
 
+All that is for the usual way: Tower Scheme, `gcc -O3` and no other options. What is made in another way is in a directory of its own below `.tower`, as `variant` in
+src/run.scm says: `core/` or `strict/` (pure R7RS) for another language, `safe/` for code with all tests (`--safe`, the REPL, the debugger), `generational/` for the other
+collector, and `options-HASH/` for other options of the C compiler, from `OPT`, `CFLAGS`, `CC` or the command line:
+
+    .tower/shapes.o                                      tower main.scm
+    .tower/options-748219354126035621/shapes.o           OPT=-O0 tower main.scm
+    .tower/core/options-748219354126035621/shapes.o      OPT=-O0 tower --core main.scm
+
+So one can go to and fro between two ways, and nothing is compiled again; and builds at the same time do not take each other's files. When new options
+come, the directories of others for which nothing was made for a week are deleted.
+
 `.tower` is only a memory of earlier work: it can be deleted at any time, and what another version of Tower has left there is
 ignored. It does not belong into version control.
 
 If the environment variable `TOWER_CACHE` names a directory, everything goes there instead, for sources in places that
 cannot be written. (So does the compiled library, if Tower's own `build/` cannot be written.) The file names then contain a hash of the source: `shapes-123456789.o`. Files are written elsewhere
 and then renamed, so several compilers can work on the same modules: at worst they do the same work twice.
-(But two that use different options at the same time each undo what the other did, and may give up. Give them different
-caches.) Nothing is ever deleted there; you may delete all of it, or whatever has not been used for long, whenever no compiler is running.
+Before an object is linked, another compiler may have replaced it, as somebody has saved the source in between. So a compiler links copies of its own
+(`hash-and-copy!` in src/run.scm), of the bytes that it has compared with the hash in the interface: what it links is always what it has compiled or checked. (tests/modules/variants.sh.)
+In the cache, nothing is ever deleted there; you may delete all of it, or whatever has not been used for long, whenever no compiler is running.
 
 The interface is text, a few S-expressions: the *exports*, the *macros* with the procedures they call, already
 expanded, the *primitives* made with `define-primitive`, and *items*: the module's definitions in the core language (`src/expand.scm`), as the optimizer left them,
