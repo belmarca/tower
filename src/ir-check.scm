@@ -230,7 +230,7 @@
                     (error "prims.scm: this operation has an effect, and says that it has none:" (car p)))))
             primitive-list))
 
-;; Has `place-tests' (backend-c.scm) put the tests for space and interrupts where they must be? On each way through
+;; Has `place-tests' (segments.scm) put the tests for space and interrupts where they must be? On each way through
 ;; the body of a procedure: before the test, nothing is allocated or changed, as it may start again there; and before
 ;; it calls anything, except for the runtime, it has made one. Loops make one in each turn. So whatever runs forever
 ;; makes tests. That holds for the IR. In C there are fewer: backend-c.scm leaves out the first one of a loop and makes up to four rounds

@@ -122,6 +122,7 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 - [x] The report sentence by sentence, chapters 2 to 7, as programs that run compiled, with `load`, in the REPL and with `--r7rs`: `tests/r7rs/*-rules.scm`, `ways.sh`
 - [x] Powers that are not integers, and `exp`, `log`, `sin` ... correctly rounded, without libm (Drew Crampsie, lib/elementary.scm), 29 December
 - [ ] Integer powers of flonums from 4 up take 1.7 to 4 times as long as plain products (15 ns instead of 9 for x^4, 82 instead of 20 for x^50), for an exact result. Faster ways for some of them?
+- [ ] tests/compiler/fuzz/constructs.scm (for coverage.py) does not compile any more: it includes the compiler's files, and ten are missing. It should import `(tower compiler)`, which did not exist then
 - [ ] `(integer->char #xD800)` should be an error, as no string can hold it: the test is in the primitive (src/backend-c.scm)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
@@ -361,6 +362,7 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [x] What each operation tests, once and as data, for the optimizer, the checker and all back ends: src/checks.scm, 29 December
 - [x] WebAssembly, for node and browsers, without any other tool (Drew Crampsie; docs/BACKENDS.md, docs/WASM.md), 29 December
 - [ ] WebAssembly: JavaScript as host, with an interface of our own (docs/HOST-JS.md)
+- [x] What both back ends decide in the same way is in a file of its own, src/segments.scm: 300 lines that were in the C back end, 29 December
 - [ ] The lower IR as data: blocks that can be printed and checked, for both back ends; docs/LOWER-IR.md
 - [ ] Before that, and for less: `--segments`, a line for each segment with its kind, frame, test for space, and what it has copies of
 - [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)

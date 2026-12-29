@@ -1,4 +1,4 @@
-;; Tests for space and interrupts that are made only on the ways that need them (place-tests in src/backend-c.scm):
+;; Tests for space and interrupts that are made only on the ways that need them (place-tests in src/segments.scm):
 ;; does whatever runs forever still make some, and does a procedure start again as if nothing had happened?
 (define (check what x expected)
   (if (not (equal? x expected)) (begin (print "WRONG: " what ": " x " instead of " expected "\n") (exit 1))))

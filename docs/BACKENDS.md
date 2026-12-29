@@ -7,9 +7,9 @@ one would need, to keep the design honest: when a change makes a line here false
 
 Everything up to the IR ([IR.md](IR.md)) knows nothing about C: `expand`, `optimize`,
 `lower`, `improve`, and the checker `ir-check`, which runs on every compilation. So do
-the library (`lib/`), the evaluator and the REPL. Two more passes can be used or
-not: `live.scm` (which variables does each call have to save?) and `image.scm`
-(static data as an array of words; for targets with memory).
+the library (`lib/`), the evaluator and the REPL. What comes after that, and is not C either, is in four files that both back ends use:
+`live.scm` (which variables does each call have to save?), `blocks.scm` (at which place of the frame?), `segments.scm` (how much space does a segment
+take, where does a procedure test for it, what does a closure say about its arguments?) and `image.scm` (static data as an array of words; for targets with memory).
 
 ## What a target provides
 

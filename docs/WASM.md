@@ -68,7 +68,7 @@ Break one of these and something fails far away from what you have changed.
 | `tests/wasm/` | programs, `run.sh`, `page.js`, which runs a program in node as a page would, and `browser.py`, which makes a browser look like any other engine |
 
 Shared with the C target, and worth reading before you change anything: `src/live.scm` (what a call must save), `src/lower.scm`, `src/image.scm` (static data as an array of
-words), and the parts of `src/backend-c.scm` that both use: `place-tests`, `segment-cost`, how closures look.
+words), `src/blocks.scm` (the frames), `src/checks.scm` (what operations test), and `src/segments.scm`: `place-tests`, `segment-cost`, what closures say about their arguments.
 
 `runtime-procedures` in `src/prims.scm` lists what a runtime must provide. `docs/BACKENDS.md` says what any target needs.
 

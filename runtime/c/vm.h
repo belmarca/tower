@@ -288,7 +288,7 @@ DECLARE(rt_tail_call_many);
 ** a procedure before a tail call, or at once if it has a rest parameter; a loop tests each
 ** time around. In this way only a bounded amount of work and space lies between
 ** two tests. A procedure does it only on the ways that need it, and not when it
-** just returns: `place-tests` in src/backend-c.scm. A segment that is returned to needs none if it takes no more on the
+** just returns: `place-tests` in src/segments.scm. A segment that is returned to needs none if it takes no more on the
 ** heap than the frame it pops, and a frame of up to 32 words: see `credit` in src/backend-c.scm. Nor does a frame for a call of
 ** slow arithmetic need one, up to 240 words: it is rare, and that procedure
 ** always tests (RARE_FRAME). What fits in the reserve: 240 words for the segment

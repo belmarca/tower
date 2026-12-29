@@ -111,7 +111,7 @@ In Tower Scheme: `bin/tower run primes.scm`. All of it is standard but the threa
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`, `leaves`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `blocks`, `segments`, `backend-c`, `direct`, `leaves`, `backend-wasm`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
 | `lib/`       | the library, in the core language; `lib/srfi/`: libraries in R7RS |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |

@@ -36,7 +36,7 @@ The collector never sees these words alone. Only a test for space or interrupts 
 What follows a join, and the body of a loop, exist once as a segment that all others jump to. There are copies
 
 - **where a procedure starts, and inside of loops**: what follows a join is in its place. There a copy knows something, types above all, and gcc sees the usual way in one piece;
-- **of little code**: up to 15 operations behind a join, 30 for a loop (`little`, `little-loop` in src/backend-c.scm), since a jump, a test and the loads cost more;
+- **of little code**: up to 15 operations behind a join, 30 for a loop (`little` in src/segments.scm, `little-loop` in src/backend-c.scm), since a jump, a test and the loads cost more;
 - **of loops that call nothing**: they are always entered directly. To enter them by a jump made spectral-norm 10.6% and diff 9.0% slower;
 - **behind leaves** (docs/DIRECT.md), where the segment behind the usual call is rare and only jumps.
 
@@ -158,7 +158,7 @@ One detail did pay, 1.2% in the mean of 13 programs: a segment first pops its fr
 The upper half is what one draws on a blackboard: a tree, facts about its nodes from a dataflow analysis, and rewriting by these facts. It stays.
 
 The lower half is one step. `src/backend-c.scm` decides how a procedure is cut at its calls, where space is tested, what is copied, and
-writes C while it does so. (What a frame holds is decided before: src/blocks.scm.) So these decisions cannot be printed, checked, or improved by another pass, and a second back end has to make them again.
+writes C while it does so. (What a frame holds is decided before: src/blocks.scm; where a procedure tests, and what a segment takes at most: src/segments.scm.) So these decisions cannot be printed, checked, or improved by another pass, and a second back end has to make them again.
 Before the frames and sharing above, 42% of the lines in the compiler's own segments were also in an earlier segment of the same procedure ([COMPILE-TIME.md](COMPILE-TIME.md)):
 what followed a call was written once for each way that leads there.
 
