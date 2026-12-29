@@ -32,7 +32,8 @@
 (define wasm-side-module #f)                  ; --base file: this is a module for that program
 (define wasm-eval-file #f)                   ; --eval-on-demand file: the evaluator is in that file, fetched when it is first used
 (define wasm-eval-digest #f)                 ; of the program as expanded, with --eval-on-demand
-(define wasm-eval-procedures '())            ; and those that it has as code; after code generation those of them that are objects too
+(define wasm-eval-procedures '())            ; and those without a variable; after code generation those of them that the program has as code or as an object
+(define wasm-eval-code (make-table))         ; names of the procedures that have code
 (define wasm-eval-has '())                   ; then: the variables of the library that the program has, which that file does not define
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold

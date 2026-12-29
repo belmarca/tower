@@ -98,13 +98,14 @@ the program that the first file has no variable for. The second command reads `p
 - A variable that the first file reads or writes is the same one in both: symbols are linked by name, and the second file does not define it again. So parameters,
   tables and ports exist once, and a `set!` from before the load stays.
 - A procedure that the program uses as a value is the same object in both (they are in one vector, by number), so `eq?` tables work.
-- A procedure that the first file only calls directly has a copy in the second. Nothing can tell, as it has no state and no one holds it.
+- A procedure that the first file only calls directly is in the same vector, and the second file takes it from there instead of compiling it again;
+  only small ones are copied. A copy cannot be told apart, as such a procedure has no state and no one holds it.
 - The second file fits the one program it was made with: the hash of the interface covers the program.
 - A thread that evaluates while another one loads waits. A fetch that failed is made again by the next call. In a call from JavaScript, where nothing can
   wait, `eval` raises an error that can be caught if the file is not there yet.
 - `js` bodies are all in the program's `.js`, also those that only evaluated code calls: the second file asks for them there.
 
-Not yet: the second file is large (the calls in it go through variables, and about two thousand procedures of a large program are in both files).
+Not yet: the second file is large (the calls in it go through variables).
 
 ## Order
 

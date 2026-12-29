@@ -57,11 +57,15 @@
              (list (cons "tower" (string-append "(tower-base " (number->string (wasm-interface-hash)) " )"))))
       (list (cons "tower" interface))))
 
-;; A procedure that the program uses as a value is an object in its data, and the second file of --eval-on-demand has to have the same one
-;; under its name. It has no variable: so they are all in one vector, which costs a word each, and no names.
+;; The second file of --eval-on-demand does not compile again what the program has as code: it takes the program's procedure objects, which are
+;; all in one vector, so that they cost a few words each and no names. Those that the program only calls directly get their object here. Where
+;; the program uses one as a value, it has the object already, and it is the same one under the name in both files.
 (define (wasm-note-eval-procedures!)
-  (set! wasm-eval-procedures (filter (lambda (name) (table-ref (image-closures c-image) name #f)) wasm-eval-procedures))
-  (let ((vector (image-object! (image-data c-image) 2 (map (lambda (name) (table-ref (image-closures c-image) name #f)) wasm-eval-procedures)))
+  (define (worth-taking? name)          ; a body of a few bytes costs less in the second file than an object here
+    (let ((f (and (table-ref wasm-eval-code name #f) (table-ref wasm-entries name #f))))
+      (and f (wasm-function-code f) (>= (wasm-bytes-fill (wasm-function-code f)) 50))))
+  (set! wasm-eval-procedures (filter (lambda (name) (or (table-ref (image-closures c-image) name #f) (worth-taking? name))) wasm-eval-procedures))
+  (let ((vector (image-object! (image-data c-image) 2 (map (lambda (name) (image-closure! c-image name)) wasm-eval-procedures)))
         (symbol (image-symbol! c-image '%eval-closures)))
     (array-put! (image-symbols-array c-image) (+ (cadr symbol) 1) vector)))
 

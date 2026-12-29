@@ -370,6 +370,7 @@
       (if (not (eq? (car x) 'quote))
           (let loop ((x x)) (when (pair? x) (walk (car x)) (loop (cdr x)))))))
   (walk procs)
+  (for-each (lambda (p) (table-set! wasm-eval-code (cadr p) #t)) procs)
   (set! wasm-eval-procedures (remove (lambda (name) (table-ref used name #f)) wasm-eval-has))
   (set! wasm-eval-has (filter (lambda (name) (table-ref used name #f)) wasm-eval-has)))
 
