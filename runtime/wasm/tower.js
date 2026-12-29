@@ -359,7 +359,12 @@
     class ScmChar { constructor(code) { this.code = code; } }
     class Scm { constructor(val) { this.val = val; } }                                    // a value of the program that has no shape here
     class Foreign { constructor(val) { this.val = val; this.id = 0; } get a() { return this.val; } }
-    class Bytes { constructor(elems) { this.elems = elems; } }                            // where they are in our memory, until the call is over
+    // The bytes of a bytevector: an array of JavaScript's own, never a view of our memory, which the collector moves. It may be kept.
+    class Bytes { constructor(elems) { this.elems = elems; } }
+    // While a promise is waited for, the arrays of the call that gave it, and what was in them when the call returned: what JavaScript writes
+    // until it settles goes into the bytevectors
+    const held = new WeakMap();
+    const snapshot = arrays => arrays.map(a => [a, a.slice()]);
     class SchemeRef { constructor(n) { this.n = n; } }                                    // a value of Scheme that JavaScript only passes on
     class Failure { constructor(text) { this.text = text; } }
     // An object that a text returns as it is, without host2scm, is that object to @1@ again. The program has it as this, one per object: a
@@ -498,7 +503,13 @@
         const next = (map, n) => { do n = (n + 1) % 0x40000000 || 1; while (map.has(n)); return n; };
         const keep = x => { stored.set(lastStored = next(stored, lastStored), x); return lastStored; };
         const done = id => { const f = frames[id], x = f.result; f.args = f.result = null; free.push(id); return x; };
-        const put = (f, x) => { f.result = x; if (f.copies) for (const [w, copy] of f.copies) bytesAt(w, copy.length).set(copy); };
+        const put = (f, x) => {
+            if (f.copies) {
+                for (const [w, copy] of f.copies) bytesAt(w, copy.length).set(copy);
+                if (x && typeof x.then === "function") { x = new Promise((done, failed) => x.then(done, failed)); held.set(x, snapshot(f.kept)); }
+            }
+            f.result = x;
+        };
         const arg = (id, x) => { frames[id].args.push(x); };
         const refs = new Map(), dropped = [];                 // n -> a WeakRef of what JavaScript holds for it
         const registry = G.FinalizationRegistry && new FinalizationRegistry(n => { const r = refs.get(n); if (r && !r.deref()) { refs.delete(n); dropped.push(n); } });
@@ -542,20 +553,18 @@
             open: () => {
                 const id = free.length ? free.pop() : frames.push({ args: null, copies: null, result: null }) - 1, f = frames[id];
                 f.args = [];
-                f.copies = null;
+                f.copies = f.kept = null;
                 return id;
             },
             string: (id, s) => arg(id, textOf("s", s)),
             object: (id, x) => arg(id, x instanceof Raw ? x.val : x instanceof Foreign ? x : new Foreign(x)),
-            // At the address p, n bytes, for argument i. A short bytevector may be kept, such as an address: it gets a copy, and it is put back at the end
+            // At the address p, n bytes, for argument i: a copy, the same one for the same bytevector, which is put back when the text returns
             bytes: (id, i, p, n) => {
                 const f = frames[id];
-                if (n > 1024) f.args[i] = new Bytes(bytesAt(p, n));
-                else {
-                    if (!f.copies) f.copies = new Map();
-                    if (!f.copies.has(p)) f.copies.set(p, bytesAt(p, n).slice());
-                    f.args[i] = new Bytes(f.copies.get(p));
-                }
+                if (!f.copies) { f.copies = new Map(); f.kept = []; }
+                if (!f.copies.has(p)) f.copies.set(p, bytesAt(p, n).slice());
+                f.args[i] = new Bytes(f.copies.get(p));
+                f.kept.push(f.copies.get(p));
             },
             frame: id => frames[id],
             fail: (f, e) => put(f, new Failure(String(e))),
@@ -662,14 +671,20 @@
             answers.delete(id);
             return id;
         }
-        // A program may keep a short bytevector, such as an address: it gets a copy, and what it has written into it meanwhile is put back.
+        // A bytevector of the request is a copy, the same one for the same bytevector, which is put back when the request is done
         let copies = null;
+        const given = [];
         const buffer = i => {
             const w = view().getUint32((buffers + 6 + 8 * i) >>> 0, true), size = view().getUint32(w, true);
-            if (size > 1024) return new Bytes(bytesAt(w + 6, size));
             if (!copies) copies = new Map();
             if (!copies.has(w)) copies.set(w, bytesAt(w + 6, size).slice());
-            return new Bytes(copies.get(w));
+            given[i] = copies.get(w);
+            return new Bytes(given[i]);
+        };
+        const awaited = promise => {                  // a promise that the program waits for, with what was held for it
+            const p = expect(promise);
+            p.kept = held.get(promise);
+            return p;
         };
         let result, answer;
         referred = [];
@@ -677,13 +692,18 @@
             const l = decode(bytesAt(p, n).slice(), buffer), what = l.shift();
             if (what === true) {
                 result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
-                if (l[0] === 2) result = expect(result);                  // a promise that is waited for
+                if (l[0] === 2) result = awaited(result);                 // a promise that is waited for
             }
             else if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
             else if (typeof what === "number") result = compiled[what](l);
             else if (what === false) {
                 result = promises.get(l[0]);
                 if (result.done) {
+                    // The bytevectors of the call, again, where they are now: only what JavaScript has changed since it returned goes into them
+                    if (result.kept) result.kept.forEach(([array, before], i) => {
+                        const now = l[i + 1].elems;
+                        for (let j = 0; j < now.length; j++) if (array[j] !== before[j]) now[j] = array[j];
+                    });
                     promises.delete(l[0]);
                     if (result.failed) throw result.value;
                     result = fromHost(result.value);
@@ -691,7 +711,11 @@
             }
             else {
                 result = (what instanceof Foreign ? what.val : what)(...l.map(toHost));
-                result = result && typeof result.then === "function" ? expect(result) : fromHost(result);
+                if (result && typeof result.then === "function") {
+                    if (copies) { const x = result; result = new Promise((done, failed) => x.then(done, failed)); held.set(result, snapshot(given)); }
+                    result = awaited(result);
+                }
+                else result = fromHost(result);
             }
             answer = result instanceof Promised ? Uint8Array.from([119, result.id & 255, result.id >> 8 & 255, result.id >> 16 & 255, 0]) : encode(result);
         } catch (e) {
