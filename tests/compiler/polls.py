@@ -13,7 +13,7 @@ Not seen: calls (each segment tests, or its callee does: check-tests), and low-l
 import os, re, subprocess, sys, tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
-POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT)\b')
+POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT|HEAP_LEFT)\b')
 LABEL = re.compile(r'\s*(\w+):(?!:)')
 GOTO = re.compile(r'\bgoto (\w+);')
 
@@ -144,7 +144,7 @@ def main():
         expect('the macros that allocate are known', SPACE.search('CONS(') and SPACE.search('OBJECT(') and not SPACE.search('MAKE_CHAR('))
         expect('space taken in repeated rounds is found', greedy != tiny and check(greedy)[0])
     total = [0, 0]
-    for f in ('build/stage1.c', 'build/tower-r7rs.c'):
+    for f in ('build/stage2.c', 'build/r7rs.c'):
         if os.path.exists(f'{ROOT}/{f}'):
             wrong, count, labels = check(open(f'{ROOT}/{f}').read())
             failures += [f'{f}: {w}' for w in wrong[:10]]

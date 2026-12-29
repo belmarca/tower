@@ -79,6 +79,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | A review of Tower by Astra, 27 December 2026 | what the profiler does not show (docs/DEBUGGING.md), the door as the example for leaves (docs/DIRECT.md), the test for interruptions in the C (tests/compiler/polls.py) |
 | GCC's manual, "Options That Control Optimization"; Gambit's INSTALL.txt (Feeley) | -O1 for large generated C: ours only for the compiler itself (docs/COMPILE-TIME.md) |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
+| two tests of `letrec` with `call/cc` in `tests/r7rs/4-rules.scm`, tests of macros in `4.3-macros.scm` | Alan Bawden and Al Petrofsky, comp.lang.scheme |
 
 docs/FASTER.md lists more papers, with what each of them says.
 

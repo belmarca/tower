@@ -196,7 +196,7 @@ What fails is built again without the bug: if it fails then too, nothing was fou
 | stale-users | 2 of 12: 0, 6 |
 | stale-includes | 2 of 12: 2, 10 |
 | stale-headers | 7 of 48, the first is number 18 |
-| stale-options | 2 of 12: 3, 5 |
+| stale-options | 2 of 12: 3, 5 (now other options are in another directory: same-names, below) |
 | stale-objects | 1 of 12: 11 |
 | stale-lines | 1 of 12: 3 |
 | stale-constants | 2 of 12: 2, 9 |

@@ -7,6 +7,53 @@ processor time, least of several runs by turns, on a machine with other work; wi
 of Scheme and becomes 945,000 lines of C, 37 MB. The headers and macros cost nearly nothing. So only two things help: less code, or fewer passes. gcc's passes earn their time in programs
 and in the library, but not in the compiler itself.
 
+## The development loop
+
+You change a line of the compiler, the library or the runtime, and want a system that works, soon. `make quick` does this. It was made faster on 29 December 2026.
+Seconds elapsed, and in brackets of processor time, with 4 C compilers at once on a machine that was busy with other work (load 14 before, 17 after; so the gain is
+rather larger):
+
+| one line changed in | gcc compiles, of 480 parts and the libraries | before | now |
+|---|---|--:|--:|
+| src/improve.scm: another constant | the part with the line, and the data; for both compilers | 22 (24) | 14 (28) |
+| src/backend-c.scm: a call | the same | | 16 (29) |
+| src/r7rs.scm | the same, but for one compiler | | 13 (23) |
+| lib/base.scm: `iota` | the same, and its part of both libraries | 92 (218) | 16 (29) |
+| runtime/c/heap.c | that file | 90 (201) | 16 (22) |
+| src/backend-c.scm, so that the C of every procedure is another | the libraries | 255 (711) | 62 (285) |
+| runtime/c/vm.h, which all C includes | everything | | 158 (1070) |
+
+What it does:
+
+    src/*.scm, lib/*.scm --(1) build/good/tower-compiler--> build/stage2.c --(2) gcc--> build/tower-compiler --(3)--> its library
+                         --(1) the same, side by side ----> build/r7rs.c   --(2) gcc--> build/tower-r7rs     --(3)--> its library
+
+1. **One generation.** The last *good* compiler compiles the sources: the last one that has compiled itself with the same C as result. A compiler that you
+   are working on never compiles the next one, so a mistake in it does no harm to that. What comes out behaves as the new sources say, though its own machine code is made as
+   the last good compiler does it. So a new code generator does not mean that both compilers are compiled again. There is one limit: `tower run` and the REPL load new code into the compiler
+   itself. If you have changed how procedures call each other, or what is in a frame, both must be of one kind: say `make twice`. `make quick` tells you when the
+   C of the library is another one.
+2. **A store of objects.** gcc compiles only what it has never seen. The directory `TOWER_STORE`, for `make` build/store, has all objects that it made for the compilers, the
+   libraries and the programs of the tests; the name of each is a hash of the C of a part, the options, the headers that this C can include, and the version of gcc. So it does not
+   matter for which program, in which directory, or when it was compiled: a change that is taken back costs nothing, and a change in runtime/c/heap.c compiles only that file. bin/tower uses it for whole programs, `compile-object` in
+   src/run.scm for modules. If it is larger than 1500 MB, `tools/prune` removes what was not used for the longest time. Several trees can share one: `export TOWER_STORE=/some/where`.
+   Not kept is what has lines in it (`-g`), and host code, as we do not know what it includes.
+3. **The libraries**, if their C is another one.
+
+For 2 to work, the C of a procedure must depend on nothing but the procedure: [PERFORMANCE.md](PERFORMANCE.md#parts) lists what had to change. The data of the whole program are the exception, always
+compiled again: so they are in assembler, 0.6 s instead of 4 to 5.
+
+**`make` proves** that all this comes from nothing. It does what `make quick` does; then the new compiler compiles itself (`make twice`), until the C is what it was made from; and meanwhile the seed, on one processor,
+writes the same C from the same sources, which is compared at the end. That is the same proof as before: a compiler made from the C that the seed has written writes this C again. Only the order is another
+one, so nobody waits for the seed. Without a good compiler, as in a new clone or after `make fresh`, the seed comes first. That is also the way if the compiler is to use something that the last
+good one does not know.
+
+**`make check`** uses the same store. With `-j6` and `JOBS=3` on the busy machine (load 16 to 35), the first one after a change of vm.h took 1771 s of processor time, as 1596 objects were new; the
+next one 512 s, 2:12 elapsed. How long it takes on a machine that has nothing else to do was not measured.
+
+    make quick      while you work              make twice     after a change of conventions
+    make            before you commit           make fresh     when the last good compiler is of no use
+
 ## Where the time goes
 
 | file | lines | machine code, KB | only syntax, s | -O0 | -O1 | -O2 | KB in a second, -O2 |
@@ -51,11 +98,12 @@ gcc's manual recommends -O1 "for large machine-generated code", as a balance of 
 
 ## What could still help
 
-1. **Tests.** gcc's time there is mostly the library, compiled again for each set of options, and programs with `--whole`. Where a test asks whether the result is right, and
+1. **Tests.** (Since 29 December, the store of objects helps: what has not changed is not compiled again.) gcc's time there is mostly the library, compiled again for each set of options, and programs with `--whole`. Where a test asks whether the result is right, and
    not whether -O2 is, `OPT=-O0` takes a quarter of the time of -O2, `-O1` 60%. Compiling the same library once for all parts of a suite helps more than any option.
 2. **Code at top level** as several procedures, for very large programs: the only thing that is worse than linear.
 3. **The compiler twice.** build/tower-r7rs contains the whole of build/tower-compiler. 65% of the text of the segments is the same, but only 30 of 190 parts, because names of variables and constants
-   have numbers that depend on the rest of the program. If they did not, up to half of one compiler need not be compiled: some 60 s (a guess). Not small.
+   have numbers that depend on the rest of the program. If they did not, up to half of one compiler need not be compiled: some 60 s (a guess). Not small. (Now they do not, but
+   for constants that are no strings; see "The development loop".)
 4. Not recommended: fewer copies in hot code, or fewer passes for programs. Both cost run time.
 
 ## Open

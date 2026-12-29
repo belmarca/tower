@@ -37,13 +37,15 @@
 (define (assigned? v) (> (var-sets v) 0))
 
 (define all-fns '())
-(define label-counter 0)
+;; Name -> how many procedures of that name are in this global procedure. So that another one leaves the names of the others as they are: C that
+;; has not changed is not compiled again (docs/COMPILE-TIME.md).
+(define label-counts (make-table))
 
 (define (make-local-fn x var home prefix)
   (match x
     (('lambda name params rest? body source)
-     (set! label-counter (+ label-counter 1))
-     (let ((f (make-fn (symbol-append prefix '/ (or name 'lambda) '- (string->symbol (number->string label-counter)))
+     (table-set! label-counts name (+ 1 (table-ref label-counts name 0)))
+     (let ((f (make-fn (symbol-append prefix '/ (or name 'lambda) '- (string->symbol (number->string (table-ref label-counts name 0))))
                        name params rest? body source var #f home '() 'goto '() '() #f '() #f)))
        (set! all-fns (cons f all-fns))
        (if rest? (add-clauses! f (clauses-once params body)))
@@ -729,7 +731,7 @@
   (set! warnings? #t)
   (if where (write-string (string-append where ": ") stderr))
   (write-string "warning: " stderr) (write-string message stderr)
-  (write-string " " stderr) (write what stderr) (newline stderr))
+  (write-string " " stderr) ((if (symbol? what) display write) what stderr) (newline stderr)) ; a name as it is, without bars
 
 ;; ---- A whole procedure --------------------------------------------------------------------------
 
@@ -743,7 +745,7 @@
   (define before (length kept))
   (set! exits '())
   (set! all-fns '())
-  (set! label-counter 0)
+  (table-clear! label-counts)
   (match x
     (('lambda name params rest? body source)
      (let ((top (make-fn label name params rest? body source #f #f #f '() 'closure '() '() #f '() #f)))

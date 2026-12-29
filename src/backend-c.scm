@@ -133,7 +133,8 @@
   (let ((clause (usual-clause label)))
     (if clause (list (list 'code (caddr clause)) clauses-word (list 'other-code label)) (list (list 'code label)))))
 (define (closure-entry label)            ; what a closure points to
-  (need! (if (or (taken-by label) (table-ref clause-entries label #f)) (named-procedure label) (named-check label))))
+  (need! (closure-code label)))
+(define (closure-code label) (if (or (taken-by label) (table-ref clause-entries label #f)) (named-procedure label) (named-check label)))
 (define (named-check label)              ; the entry that checks the number of arguments
   (named-in check-names label
     (lambda (label)
@@ -168,9 +169,10 @@
 (define (info-constant! d) (image-constant! c-image (image-info c-image) d))
 ;; symbol -> named: s_x, the place written as SYM(x)
 (define symbol-names (make-table))
+(define (symbol-place s)
+  (named-in symbol-names s (lambda (s) (image-symbol! c-image s) (new-place (string-append "s_" (c-name s))))))
 (define (symbol-c macro s)
-  (let ((place (need! (named-in symbol-names s
-                        (lambda (s) (image-symbol! c-image s) (new-place (string-append "s_" (c-name s))))))))
+  (let ((place (need! (symbol-place s))))
     (string-append (if (own-symbol? s) "" "SHARED_") macro "(" (substring place 2 (string-length place)) ")")))
 ;; Only the part with the data says where that is, see place-c.
 (define (new-place name)
@@ -187,7 +189,12 @@
         ((null? d) "NIL")
         ((char? d) (string-append "MAKE_CHAR(" (number->string (char->integer d)) ")"))
         ((symbol? d) (symbol-c "SYM" d))
+        ((string? d) (place-c (shared-constant d) (string-place-name d)))
         (else (place-c (shared-constant d)))))
+;; A string is there once, whoever uses it. So its name comes from what it says, not from the first procedure that uses it: that would be
+;; another one in another program. "expected a pair" is k_expected_a_p_ and a hash.
+(define (string-place-name s)
+  (string-append "k_" (c-name (string->symbol (substring s 0 (min 12 (string-length s))))) "_" (hex (bitwise-and (content-hash s) #xFFFFFFFF) 8)))
 ;; Optimizations copy constants around: all copies must stay the same object.
 (define (shared-constant d)
   (cond ((assq d constant-words) => cdr)
@@ -205,11 +212,12 @@
 ;; A word of the image as a C expression, in code. Each place in the static data that code refers to
 ;; has a name, given in the part with the data: a new constant moves all that follow. It is called
 ;; after the first procedure that uses it. (Never two names for one place: GCC would think that they differ.)
-(define (place-c w)
+(define (place-c w . name)
   (if (eq? (car w) 'pointer)
       (let ((place (named-in (array-places (cadddr w)) (cadr w)
                      (lambda (index)
-                       (new-place (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_" (number->string (next-place))))))))
+                       (new-place (if (pair? name) (car name)
+                                      (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_" (number->string (next-place)))))))))
         (string-append (if (= (caddr w) 1) "PAIR_IN(" "OBJECT_IN(") (need! place) ")"))
       (word-c w)))
 (define for-module? #f)
@@ -237,6 +245,21 @@
     (('raw 0 117) "CLAUSES")
     (('raw high low)
      (string-append "0x" (if (= high 0) "" (hex high 8)) (hex low 8) "u"))))
+
+;; ... and in the data of a whole program, which is in assembler: gcc needs 5 s to read the 250,000 words of our compiler as C expressions, and
+;; under 1 s like this. So nothing in it needs a declaration. TAG_OBJECT is 2.
+(define (word-asm w)
+  (match w
+    (('pointer index tag array)
+     (if (eq? (array-name array) 'symbols)
+         (string-append (named-c (symbol-place (table-ref (array-places array) index #f))) "+2")
+         (string-append (array-c array) "+" (number->string (+ (* 8 index) tag)))))
+    (('code label) (code-asm (closure-code label)))
+    (('other-code label) (code-asm (named-procedure label)))
+    (('raw high low) (if (= high 0) (number->string low) (string-append "0x" (hex high 8) (hex low 8))))))
+(define (code-asm e) (let ((name (named-c e))) (if (and generational? (string=? name "f__main")) "f__main_generational" name)))     ; as in vm.h
+(define (assembler-data?) (not (or for-module? (divided?))))
+(define (data-word w) (if (assembler-data?) (word-asm w) (word-c w)))
 
 (define (double-c d)
   (let ((high (flonum-high d)))
@@ -690,8 +713,8 @@
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
-  (define info (word-c (origin-data origin line)))
-  (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map names-in-frame vars)))) debug-entries)))
+  (define info (data-word (origin-data origin line)))
+  (set! debug-entries (cons (list (new-named name #f) info (data-word (info-constant! (map names-in-frame vars)))) debug-entries)))
 ;; Of a pack: ((name . place in the closure) ...), which `%saved-variables' in lib/debug.scm knows
 (define (names-in-frame v)
   (if (pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v))
@@ -1538,7 +1561,7 @@
        (forget-local-names!)
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))
-         (define (describe! e) (set! debug-entries (cons (list e (word-c this-info) "FALSE") debug-entries)))
+         (define (describe! e) (set! debug-entries (cons (list e (data-word this-info) (if (assembler-data?) "5" "FALSE")) debug-entries)))
          (cond (clauses (describe! (named-procedure label))
                         (emit-choice name clauses))      ; nobody calls it directly: see `lower-call'
                (else
@@ -1643,12 +1666,18 @@
             (else (loop pieces))))))
 (define (emit-rows)
   (define (emit-table macro rows)
-    (when (pair? rows)
+    (cond
+     ((null? rows))
+     ((assembler-data?)
+      (emit "\n" macro "_ASM(" (image-piece c-image) ",")
+      (for-each (lambda (row) (emit "\n    \".quad " (string-join row ",") "\\n\"")) (reverse rows))
+      (emit ");\n"))
+     (else
       (emit "\n" macro "(" (image-piece c-image) ") = {\n")
       (for-each (lambda (row) (emit "    {" (string-join row ", ") "},\n")) (reverse rows))
-      (emit "};\n")))
-  (emit-table "ROWS" (map (lambda (e) (cons (need! (car e)) (cdr e))) debug-entries))
-  (emit-table "BINDINGS" (map (lambda (b) (map word-c b)) bindings))
+      (emit "};\n"))))
+  (emit-table "ROWS" (map (lambda (e) (cons (if (assembler-data?) (code-asm (car e)) (need! (car e))) (cdr e))) debug-entries))
+  (emit-table "BINDINGS" (map (lambda (b) (map data-word b)) bindings))
   (set! debug-entries '()) (set! bindings '()))
 
 ;; An inline function: each part that uses it has a copy, for GCC to inline. body: writes it.
@@ -1734,10 +1763,13 @@
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
 (define (emit-words a)                   ; four in a line
+  (define n (array-size a))
   (let loop ((i 0))
-    (when (< i (array-size a))
-      (if (= (remainder i 4) 0) (emit "\n    "))
-      (emit (word-c (vector-ref (array-words a) i)) ", ")
+    (when (< i n)
+      (let ((word (vector-ref (array-words a) i)) (first? (= (remainder i 4) 0)))
+        (if (assembler-data?)
+            (emit (if first? "\n    \".quad " ",") (word-asm word) (if (or (= (remainder i 4) 3) (= i (- n 1))) "\\n\"" ""))
+            (emit (if first? "\n    " "") (word-c word) ", ")))
       (loop (+ i 1)))))
 
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
@@ -1772,9 +1804,10 @@
                                         (map (lambda (n) (list 'label n)) (remove (lambda (n) (assq n labels)) (table-keys (image-statics c-image))))))))
          (code (get-output-string c-out))
          (low (filter low? (cddr program)))
-         (data (begin
-                 (for-each note-low-procedure! low)
-                 (with-needs (lambda () (emitted (lambda () (emit-data low linkage))))))))
+         (low-definitions (begin
+                            (for-each note-low-procedure! low)
+                            (with-needs (lambda () (emitted (lambda () (emit-low-definitions low)))))))
+         (data (with-needs (lambda () (emitted (lambda () (emit-data linkage)))))))
     (define (emit-hashed needed data pieces)
       (define (text) (emit-part needed data code pieces))
       (if for-module?
@@ -1783,30 +1816,35 @@
             (emit text))
           (text)))
     (set! part-hashes '())
-    (set! part-count (length parts))
+    (set! part-count (if (null? (cdr parts)) 1 (+ (length parts) 1)))     ; the last one has the low-level procedures
     (set! c-out out)
     (emit "/* PARTS=" part-count ". Generated by the compiler. The macros are explained in runtime/c/vm.h. */\n"
           (host-prologue-c)
           (if generational? "#define GENERATIONAL 1\n" "") (if (divided?) "#define DIVIDED\n" "") "#include \"vm.h\"\n" (if (host-code-used?) "#include \"hostcall.h\"\n\n" "\n"))
     (if (not for-module?) (for-each (lambda (i) (emit "PIECE_DATA(" (+ i 1) ");\n")) (iota (image-piece c-image))))
     (if (= part-count 1)
-        (emit-hashed (all-needed (append (car data) (append-map cadr (car parts)))) (cdr data) (car parts))
-        (let ((parts (cons '() parts)) (needs (cons (car data) (map (lambda (p) (append-map cadr p)) parts))))      ; the first one has no code
-          (for-each (lambda (i p needed)
+        (emit-hashed (all-needed (append (car low-definitions) (car data) (append-map cadr (car parts)))) (string-append (cdr low-definitions) (cdr data)) (car parts))
+        (let* ((none (map (lambda (p) "") parts)) (texts (cons (cdr data) (append none (list (cdr low-definitions)))))
+               (needs (cons (car data) (append (map (lambda (p) (append-map cadr p)) parts) (list (car low-definitions))))) (parts (cons '() (append parts '(())))))
+          (for-each (lambda (i text p needed)
                       (emit "\n#if IN_PART(" i ")\n")
-                      (emit-hashed needed (if (= i 0) (cdr data) "") p)
+                      (emit-hashed needed text p)
                       (emit "\n#endif\n"))
-                    (iota (length parts)) parts (map all-needed needs))))))
+                    (iota (length parts)) texts parts (map all-needed needs))))))
 
-;; The part with the data. It has one external definition of each low-level procedure too, for the runtime.
-(define (emit-data low linkage)
+;; The part with the data. It changes nearly always, so there is no code in it.
+(define (emit-data linkage)
   (define (emit-array array)
     (when (or (> (array-size array) 0) for-module?)
-      (emit "\n" (cadr (assq (array-name array) '((data "DATA(") (symbols "SYMBOLS(") (names "NAMES(") (info "INFO("))))
-            (array-piece array) ") = {")
+      (emit "\n" (cadr (assq (array-name array) '((data "DATA") (symbols "SYMBOLS") (names "NAMES") (info "INFO"))))
+            (if (assembler-data?) "_ASM(" "(") (array-piece array) (if (assembler-data?) "," ") = {"))
       (emit-words array)
-      (emit (if for-module? "\n    0};\n" "\n    };\n"))))     ; its only array, never empty
-  (define (place-is place array i) (emit "PLACE_IS(" (named-c place) ", " array ", " i ");\n"))
+      (emit (cond ((assembler-data?) ");\n") (for-module? "\n    0};\n") (else "\n    };\n")))))     ; its only array, never empty
+  (define places '())                    ; in assembler: text for one statement, as gcc takes 0.3 s for our 12,000
+  (define (place-is place array i)
+    (if (assembler-data?)
+        (set! places (cons (string-append "\n    \"PLACE_IS " (named-c place) "," array "+" (number->string (* 8 i)) "\\n\"") places))
+        (emit "PLACE_IS(" (named-c place) ", " array ", " i ");\n")))
   (define (places-of-constants array)
     (for-each (lambda (e) (if (not (symbol? (cdr e))) (place-is (cdr e) (array-c array) (car e)))) (table->list (array-places array))))
   ;; In a module, a symbol that no code mentions is not there: `eval' in the host would not find these.
@@ -1815,11 +1853,6 @@
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
   (emit "\n")
-  (for-each (lambda (p)
-              (let* ((e (named-low-procedure (cadr p))) (prototype (named-declaration e)))
-                (need! e)
-                (emit "extern" (substring prototype 6 (string-length prototype)))))      ; not inline
-            low)
   (for-each emit-array (reverse (image-arrays c-image)))
   (if (not (divided?)) (emit-rows)
       (begin (emit "\nEVERYTHING(")
@@ -1835,7 +1868,16 @@
                 (let ((place (table-ref symbol-names (car e) #f)) (w (cdr e)))
                   (if place (if (own-symbol? (car e)) (place-is place (array-c (cadddr w)) (cadr w)) (place-is place "symbols" i)))))
               symbols (iota (length symbols))))
-  (for-each places-of-constants (image-arrays c-image)))
+  (for-each places-of-constants (image-arrays c-image))
+  (if (pair? places) (begin (emit "\nPLACES_ASM(") (for-each emit (reverse places)) (emit ");\n"))))
+;; Of each low-level procedure, one part has an external definition, for the runtime.
+(define (emit-low-definitions low)
+  (emit "\n")
+  (for-each (lambda (p)
+              (let* ((e (named-low-procedure (cadr p))) (prototype (named-declaration e)))
+                (need! e)
+                (emit "extern" (substring prototype 6 (string-length prototype)))))      ; not inline
+            low))
 ;; data0, or names17: not like names_17, which could be a variable, in whose scope places are used.
 (define (array-c a)
   (string-append (symbol->string (array-name a)) (number->string (array-piece a))))
