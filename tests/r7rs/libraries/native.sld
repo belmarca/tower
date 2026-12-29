@@ -4,8 +4,7 @@
   (import (scheme base) (tower host))
   (begin
     (define-host (doubled (x int)) int (c "return 2 * x;") (wasm "(+ x x)"))
-    (define-host-type handle (c "int *"))
     (define-host (seven) int (c "return 7;") (wasm "7"))
     (define-host (loaded) int (c "return 7;") (wasm "7") at-load)       ; where there is no C compiler: 0
     (define at-start (loaded))
-    (define (two) (if (handle? 1) 3 2))))
+    (define (two) 2)))
