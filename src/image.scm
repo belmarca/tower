@@ -74,7 +74,9 @@
                         (bitwise-or (shift-left (bitwise-and (char->integer d) #xFFFFFF) 8) #x85)))
         ((%special? d) (raw 0 (bitwise-or (shift-left (%special-number d) 8) #xA5)))
         ((flonum? d) (flonum-word img d))
-        ((symbol? d) (if image-names-later? (table-set! image-mentioned d #t)) (image-symbol! img d))
+        ((symbol? d)
+         (cond ((eq? a image-described-array) (image-described-word! img d))
+               (else (if image-names-later? (table-set! image-mentioned d #t)) (image-symbol! img d))))
         ((string? d) (image-string! img d))
         ((or (bignum? d) (ratio? d)) (image-number! img d))
         ((%flcomplex? d) (image-object! (image-names img) 21 (map (lambda (x) (raw (flonum-high x) (flonum-low x))) (list (%flreal d) (%flimag d)))))
@@ -100,6 +102,10 @@
 
 (define (image-string! img s)
   (or (table-ref (image-strings img) s #f)
+      (let ((result (image-new-string! img s)))
+        (table-set! (image-strings img) s result)
+        result)))
+(define (image-new-string! img s)        ; one that no other object refers to
       (let* ((n (string-length s)) (words (quotient (+ n 7) 8)) (a (image-names img))
              (start (array-allocate! a (+ 1 words))) (result (pointer-to a start 2)))
         (define (half i)                 ; 4 bytes, little endian
@@ -110,8 +116,7 @@
         (let loop ((w 0))
           (if (< w words)
               (begin (array-put! a (+ start 1 w) (raw (half (+ (* 8 w) 4)) (half (* 8 w)))) (loop (+ w 1)))))
-        (table-set! (image-strings img) s result)
-        result)))
+        result))
 
 ;; [header][value][name][hash]. The value is a procedure's closure if the name is one of `statics', but only in
 ;; a module: elsewhere it is stored when the program starts, see `bind-variable!' in backend-c.scm.
@@ -120,6 +125,18 @@
 (define image-names-later? #f)
 (define image-mentioned (make-table))
 (define image-unnamed '())              ; ((symbol array . start) ...), the symbols that wait for their name
+;; WebAssembly: a symbol that only descriptions name is no symbol of the image, but a string, from which the program makes the symbol when it
+;; starts (see _start in wasm-runtime.scm). Until the end it is not known which these are, so a description gets a word whose place is set then.
+(define image-described-array #f)       ; where descriptions are, if so
+(define image-described (make-table))   ; symbol -> that word
+(define image-described-symbols '())    ; its keys, latest first: tables have no order
+(define (image-described-word! img s)
+  (or (table-ref image-described s #f)
+      (let ((word (pointer-to (image-data img) 0 2)))
+        (table-set! image-described s word)
+        (set! image-described-symbols (cons s image-described-symbols))
+        word)))
+
 (define (image-symbol! img s)
   (or (table-ref (image-symbols img) s #f)
       (let* ((a (image-symbols-array img)) (start (array-allocate! a 4)) (result (pointer-to a start 2)))
