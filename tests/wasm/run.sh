@@ -249,6 +249,26 @@ command -v node >/dev/null && (
         [ $? = $want ] && cmp -s "$d/want" "$d/got" || exit 1
     done
 ) && echo "tests/wasm/cold.scm, builds of the two files: ok" || { echo "tests/wasm/cold.scm, builds of the two files: FAILED"; : >"$tmp/failed"; }
+# A fetch of the second file that fails once: an error, and the next call fetches again. With coldAtIdle, the idle fetch that fails is no error.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-retry; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" record >/dev/null &&
+        build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    [ "$(TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
+8" ] || exit 1
+    [ "$(TOWER_IDLE=1 TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" idle 2>&1)" = "42
+8" ] || exit 1
+    # the second file of a changed build, with the same procedures: an error that can be caught, each time
+    sed 's/(+ a 2)/(+ a 3)/' tests/wasm/cold-retry.scm >"$d/changed.scm" && ! cmp -s tests/wasm/cold-retry.scm "$d/changed.scm" &&
+        build/tower-r7rs "$d/changed.scm" --library lib/ --wasm --cold "$d/profile" -o "$d/changed.wasm" 2>>"$d/log" &&
+        cp "$d/changed.cold.wasm" "$d/split.cold.wasm" || exit 1
+    for how in "node $loader" "node tests/wasm/page.js $loader"; do
+        [ "$(timeout 60 $how "$d/split.wasm" go 2>&1)" = "the cold part is of another build
+the cold part is of another build" ] || exit 1
+    done
+) && echo "tests/wasm/cold-retry.scm: ok" || { echo "tests/wasm/cold-retry.scm: FAILED"; : >"$tmp/failed"; }
 # A call from JavaScript cannot wait for the second file: loaded at once it gives what one file gives, else an error that names what is needed.
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

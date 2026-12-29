@@ -186,7 +186,9 @@ have means a stale list, and is an error.
 
 Both files carry a digest of the two, so that a second file of another build is refused ("the cold part is of another build"): an open or cached
 page would else link a new second file to an old first. With `--cold-digest-name` the second is `p.cold.DIGEST.wasm`, so a deploy can keep both
-and caches can keep them for ever (the option `cold` of tower.js is the name without the digest).
+and caches can keep them for ever (the option `cold` of tower.js is the name without the digest). A fetch that fails is an error that can be caught,
+and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. An idle
+fetch (`coldAtIdle`) that fails is nobody's error.
 
 Never cold: the runtime, low-level procedures, what dispatches on the number of arguments, raising errors, and everything that the wait for the
 file refers to. A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once (node; a page that has it already)

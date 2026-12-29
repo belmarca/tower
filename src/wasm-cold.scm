@@ -121,16 +121,20 @@
       (drop (call path_readlink (i -4) (i 0) (i 0) (i 0) (i 0) (i 24)))
       (if (i32.load 0 (i 24)) ((global.set wasm-cold-there (i 1))))
       (return (i32.load 0 (i 24))))
-    ;; (%load-module slot), for lib/cold.scm, when the stub of that slot could not load the file at once: 0, it is there; -1, it cannot be had;
-    ;; else the number of a promise for it (-5). During a call from JavaScript, where nothing can wait, the name of the procedure (-6).
-    (procedure (%load-module what) ((bytes i))
+;; (%wasm-cold-load slot reporting), for lib/cold.scm, when the stub of that slot could not load the file at once: 0, it is there; -1, it cannot
+    ;; be had; -2, it is of another build; else the number of a promise for it (-5). reporting: 1 while the error that it could not be loaded is
+    ;; reported; if it fails then, the program ends. During a call from JavaScript, where nothing can wait: -2, or the name of the procedure (-6).
+    (procedure (%wasm-cold-load what reporting) ((bytes i) (n i))
       ,@(if (null? js-functions) '()
             `((if (global.get depth)
-                  (,(wasm-space-for '(i 1040))
+                  ((drop (call path_readlink (i -5) (i32.wrap_i64 ,(wasm-unfix 'reporting)) (i 1) (i 0) (i 0) (i 24)))
+                   (set n (i32.load 0 (i 24)))
+                   (if (i32.eq n (i -2)) (,(wasm-return-word (wasm-fix '(i64.extend_i32_s n)))))
+                   ,(wasm-space-for '(i 1040))
                    (drop (call path_readlink (i -6) (i32.wrap_i64 ,(wasm-unfix 'what)) (i 0) (i32.add hp (i 8)) (i 1023) (i 24)))
                    (set bytes (i32.load 0 (i 24)))
                    ,(wasm-return-word '(call $intern (i32.add hp (i 8)) bytes))))))
-      (drop (call path_readlink (i -5) (i 0) (i 0) (i 0) (i 0) (i 24)))
+      (drop (call path_readlink (i -5) (i32.wrap_i64 ,(wasm-unfix 'reporting)) (i 0) (i 0) (i 0) (i 24)))
       (if (i32.eqz (i32.load 0 (i 24))) ((global.set wasm-cold-there (i 1))))
       ,(wasm-return-word (wasm-fix '(i64.extend_i32_s (i32.load 0 (i 24))))))))
 

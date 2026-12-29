@@ -520,7 +520,7 @@
         // A split program, asked to (coldAtIdle): once it has done what it does first, the second file is fetched while nothing else is to be done
         if (host.coldAtIdle && !coldAsked) {
             coldAsked = true;
-            (G.requestIdleCallback || (f => setTimeout(f, 0)))(() => { if (!coldThere && !cold) coldWait(); });
+            (G.requestIdleCallback || (f => setTimeout(f, 0)))(() => { if (!coldThere && !cold) coldFetch(true); });
         }
         if (!view().getUint32(LEFT, true)) return exit(0);
         let timer = null, over = false;
@@ -610,7 +610,7 @@
     };
     // The cold file of a program that is split (--cold): beside it, with the same imports and what the program exports. A stub asks for it (-4):
     // if it can be had at once it is loaded, else the thread waits (-5), while it comes.
-    let cold, coldThere = false;                  // cold: { id, module, error }
+    let cold, coldThere = false;                  // cold: { id, idle, module, error }, while it comes, and until its error is told
     // A split program's two files say what build they are: the digest, and in the first "name" if the second has it in its name (--cold-digest-name)
     const build = module => { const [s] = WebAssembly.Module.customSections(module, "cold"); return s ? text(new Uint8Array(s)).split(" ") : [""]; };
     const otherBuild = new Error("it is of another build than the program");
@@ -632,29 +632,30 @@
         try { coldFill(module); } catch (e) { cold = { id: 0, error: e }; return 0; }
         return 1;
     }
-    function coldWait() {
-        if (coldThere) return 0;
-        if (cold && cold.module) try { coldFill(cold.module); return 0; } catch (e) { cold = { id: 0, error: e }; }
-        if (cold) {
-            if (cold.error) {
-                // Once an error of the program, which it can catch. To report it may itself need the file: then we end here.
-                const other = cold.error === otherBuild;
-                if (cold.told) {
-                    host.write(2, utf8("tower: " + (other ? "the cold part is of another build than the program"
-                        : "the cold part of the program cannot be loaded: " + messageOf(cold.error)) + "\n"));
-                    exit(70);
-                }
-                cold.told = true;
-                return other ? -2 : -1;
-            }
-            return cold.id;
-        }
-        const c = cold = { id: 0 };
+    // Fetch it, in a promise that nobody waits for if `idle'. A failure then is nobody's error: the next stub tries again.
+    function coldFetch(idle) {
+        const c = cold = { id: 0, idle };
         const coming = expect(Promise.resolve()
             .then(() => host.compile ? host.compile(coldPath()) : Promise.resolve((host.fetch || host.load)(coldPath())).then(bytes => WebAssembly.compile(bytes)))
-            .then(module => { c.module = module; }, error => { c.error = error; })
+            .then(module => { c.module = module; }, error => { c.error = error; if (c.idle && cold === c) cold = undefined; })
             .then(() => { promises.delete(coming.id); }));
         return c.id = coming.id;
+    }
+    // A stub waits (-5): 0, it is there; else the number of its promise; or -1, it cannot be had, -2, of another build. A failure is told once,
+    // and the next call fetches again. reporting: wanted while the error that says so is reported: then we end here. cannotWait: during a call
+    // from JavaScript, only -2 or not.
+    function coldWait(reporting, cannotWait) {
+        if (coldThere) return 0;
+        if (cold && cold.module) try { coldFill(cold.module); return 0; } catch (e) { cold = { id: 0, error: e }; }
+        const error = cold && cold.error;
+        if (reporting && (error || cannotWait)) {
+            host.write(2, utf8("tower: " + (error === otherBuild ? "the cold part is of another build than the program"
+                : "the cold part of the program cannot be loaded" + (error ? ": " + messageOf(error) : "")) + "\n"));
+            exit(70);
+        }
+        if (error && (!cannotWait || error === otherBuild)) { cold = undefined; return error === otherBuild ? -2 : -1; }
+        if (cannotWait) return 1;
+        return cold ? cold.id : coldFetch(false);
     }
     // The name of the procedure whose stub is in a slot: a function's own `name' is its number in the module, and the section "name" says the rest.
     function coldName(slot, buffer, size) {
@@ -770,7 +771,7 @@
             if (directory === -2) { put32(result, loadModule(p, n, buffer, size)); return; }
             if (directory === -3) { put32(result, fetchModule(p, n)); return; }
             if (directory === -4) { put32(result, coldNow()); return; }
-            if (directory === -5) { put32(result, coldWait()); return; }
+            if (directory === -5) { put32(result, coldWait(p !== 0, n !== 0)); return; }
             if (directory === -6) { put32(result, coldName(p, buffer, size)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
