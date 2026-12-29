@@ -405,7 +405,8 @@
     const turns = { needed: !!host.failed, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on, or always
     let lastPromise = 0;
     const expect = promise => {
-        const p = new Promised(lastPromise = lastPromise % (promised - 1) + 1), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (failed) p.error = value; if (turns.settled) turns.settled(); };
+        do lastPromise = lastPromise % (promised - 1) + 1; while (promises.has(lastPromise));          // after a wrap, an old one may still be waiting
+        const p = new Promised(lastPromise), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (failed) p.error = value; if (turns.settled) turns.settled(); };
         promises.set(p.id, p);
         turns.needed = true;
         promise.then(settle(false), settle(true));
@@ -620,7 +621,9 @@
     const jsRuntime = () => {
         const answers = new Map();                  // strings and bytes on their way to the program: a string of ASCII, or bytes
         let last = 0, thrown, pending = "";
-        const keep = x => { last = (last + 1) % 0x40000000 || 1; answers.set(last, x); return last; };
+        // The next number from 1 below `end' that is not in use: after a wrap, an old one may still be waiting
+        const next = (map, n, end) => { do n = (n + 1) % end || 1; while (map.has(n)); return n; };
+        const keep = x => { answers.set(last = next(answers, last, 0x40000000), x); return last; };
         const keepText = s => keep(ascii(s) ? s : encodeText(s));
         // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
         const objects = [null], types = [], free = [], slots = [], releases = [];
