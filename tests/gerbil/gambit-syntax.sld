@@ -173,7 +173,9 @@
                   (body (and (not known) (string? text) (text-body text statement?))))
              (cond (known (with-syntax ((procedure (datum->syntax #'k (cdr known)))) #'(procedure code argument ...)))
                    (body (with-syntax ((body (datum->syntax #'k body)) (runner (datum->syntax #'k 'js-run-text)) (slow (datum->syntax #'k run)))
+                           ;; (compilation-target (_)) asks whether this is expanded for `eval', where a define-host only fails.
                            #'(cond-expand
+                               ((compilation-target (_)) (slow code argument ...))
                                (,(compilation-target? js) (let () (define-host (javascript-text (f int)) void (js body)) (runner javascript-text argument ...)))
                                (else (slow code argument ...)))))
                    (else (with-syntax ((slow (datum->syntax #'k run))) #'(slow code argument ...))))))
