@@ -641,3 +641,8 @@
 (tty? 5)
 (table-ref (let ((t (make-table size: (##absent-object) test: eq? hash: (##absent-object) weak-keys: (##absent-object)))) (table-set! t 'a 1) t) 'a #f)
 (table-ref (make-table init: (##absent-object)) 'a 'none)
+
+;; How Gerbil ends a thread with an exception: from its last continuation, so that the stack is unwound; else nothing is
+(let ((after #f)) (list (with-exception-catcher (lambda (e) 'raised) (lambda () (thread-join! (thread-start! (make-thread (lambda () (with-exception-handler (lambda (e) (##continuation-capture (lambda (k) (##continuation-graft (##continuation-last k) ##primordial-exception-handler e)))) (lambda () (dynamic-wind (lambda () #f) (lambda () (raise 'boom)) (lambda () (set! after 'unwound)))))))) 2))) after))
+(let ((after #f)) (list (with-exception-catcher (lambda (e) 'raised) (lambda () (thread-join! (thread-start! (make-thread (lambda () (dynamic-wind (lambda () #f) (lambda () (raise 'boom)) (lambda () (set! after 'unwound)))))) 2))) after))
+(let ((after #f)) (list (thread-join! (thread-start! (make-thread (lambda () (dynamic-wind (lambda () #f) (lambda () (##continuation-capture (lambda (k) (##continuation-graft (##continuation-last k) (lambda () 'result))))) (lambda () (set! after 'unwound)))))) 2) after))
