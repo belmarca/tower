@@ -17,8 +17,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 RESTART = re.compile(r'\b(?:LABEL_)?POLL(?:_MORE|_POPPED)?\((\w+),')
 POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT|HEAP_LEFT)\b')
 LABEL = re.compile(r'\s*(\w+):(?!:)')
-MATTERS = re.compile(r'[{}:]|goto|return|RETURN|JUMP|TAIL|NO_INTERRUPT|SPACE_FOR|POLL|_LEFT')     # four lines of five do not: that saves half of the time
-LEAVES = re.compile(r'(goto|return|RETURN\w*|JUMP\w*|TAIL\w*)\b')
+MATTERS = re.compile(r'[{}:]|goto|return|RETURN|JUMP|TAIL|CALL_|NO_INTERRUPT|SPACE_FOR|POLL|_LEFT')     # four lines of five do not: that saves half of the time
+LEAVES = re.compile(r'(goto|return|RETURN\w*|JUMP\w*|TAIL\w*|CALL_\w*)\b')       # CALL_2 is a JUMP2: see vm.h
 GOTO = re.compile(r'\bgoto (\w+);')
 
 
@@ -151,6 +151,10 @@ def main():
         one_arm = tiny.replace(find, find.replace('if (!NO_INTERRUPT) {', 'if (x_1 == NIL) {\n        if (!NO_INTERRUPT) {\n        }', 1))
         expect('a test on one of two ways is not enough', one_arm != tiny and check(one_arm)[0])
         greedy = tiny.replace(find, re.sub(r'(loop_1_entered:\n    \{)', r'\1\n CONS(x_, NIL, NIL);', find, count=1))
+        # A label after a call is not reached from it.
+        behind = 'SEGMENT(f) {\n  a_1:;\n    CALL_2(f_1, a, b);\n  b_1:;\n    goto a_1;\n}\n'
+        expect('a call leaves the function', not check(behind)[0])
+        expect('but without the call, this is a loop', check(behind.replace('CALL_2(f_1, a, b);', 'x = 1;'))[0])
         name = next(n for n, _ in functions(tiny) if re.search(r'copy_it_\d+$', n))
         other = tiny.replace(copy, copy.replace(f'({name},', '(f_other,', 1))
         expect('a test that restarts another segment is found', other != tiny and check(other)[0])

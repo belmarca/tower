@@ -26,7 +26,11 @@ needed, so that they stay in the backtrace. Procedures of the program that never
 **Which procedure is it?** Where a type would be `closure`, we keep the labels of the procedures that the place may hold, four at most (src/facts.scm, `targets`). If there is
 only one, its call is that of a known procedure, also through a field, a global that is assigned, or a captured variable: no test that it is a procedure, no number of arguments,
 and the type of its result. That is 0-CFA (Shivers 1988) in a small form: the parameters of a procedure that is used as a value can still be anything. It
-saves 3% of the instructions in ecraven's `conform`, 2% in `matrix`, 0 to 1% in five others: calls are cheaper, but inlining is over by then ([LOWER-IR.md](LOWER-IR.md)).
+saves 3% of the instructions in ecraven's `conform`, 2% in `matrix`, 0 to 1% in five others: calls are cheaper. Small procedures found in this way are also inlined, in the last walk
+([PIPELINE.md](PIPELINE.md), *Inlining where the facts have named the procedure*).
+
+Parameters of a procedure that is used as a value stay unknown even if all of its callers are known. Doing better would gain almost nothing: with the types that these parameters would have if no unknown
+caller existed (wrong in general, but a bound), `conform` executes as many instructions as before, and `matrix` 1.6% less.
 
 ## Which code we must see
 
