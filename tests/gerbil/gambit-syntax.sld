@@ -186,6 +186,23 @@
                                                     (apply string-append (if (null? l) '() (cons (car l) (map (r7:lambda (a) (string-append ", " a)) (cdr l))))) "))")
                                      (args (- k 1) (cons (string-append "@scm2host@(@" (number->string k) "@)") l)))))
                               (else #f)))))))))
+    ;; The same for a function with a rest parameter, such as those of js-call: it is applied to what there is. Else #f.
+    (define-for-syntax variadic-call
+      (r7:lambda (code)
+        (let ((n (string-length code)))
+          (r7:define (at? i word) (and (<= (+ i (string-length word)) n) (string=? (substring code i (+ i (string-length word))) word)))
+          (r7:define (has? word) (let loop ((i 0)) (and (< i n) (or (at? i word) (loop (+ i 1))))))
+          (r7:define (escaped) (let loop ((i (- n 1)) (l '())) (if (< i 0) (apply string-append l)
+                                 (loop (- i 1) (cons (if (char=? (string-ref code i) #\@) "@@" (string (string-ref code i))) l)))))
+          (and (not (has? "await")) (> n 1) (char=? (string-ref code 0) #\()
+               (let loop ((i 1) (rest? #f))        ; plain names, and `...' before the last
+                 (and (< i n)
+                      (let ((c (string-ref code i)))
+                        (cond ((at? i "...") (and (not rest?) (loop (+ i 3) #t)))
+                              ((or (char-alphabetic? c) (char-numeric? c) (memv c '(#\_ #\$ #\space))) (loop (+ i 1) rest?))
+                              ((char=? c #\,) (and (not rest?) (loop (+ i 1) rest?)))
+                              ((at? i ") => ") (and rest? (string-append "@host2scm@((" (escaped) "\n)(...$a.map(@scm2host@)))")))
+                              (else #f)))))))))
     ;; What is in the box, if the argument is a constant box: the compiler reads #&x as (|#&| x), and `eval' gets a box
     (define-for-syntax quoted-box
       (r7:lambda (argument)
@@ -199,7 +216,7 @@
         (let* ((quoted (quoted-box argument))
                (code (and quoted (string? quoted) quoted)))
           (and code
-               (let* ((call (plain-call code))
+               (let* ((call (or (plain-call code) (variadic-call code)))
                       (body (and call (text-body call #f 'called))))
                  (if body (cons 'call body) (cons 'value (string-append "return (" code "\n);"))))))))
     ;; The procedure of the text in such a box: the macro's templates, so that their names mean what they mean here

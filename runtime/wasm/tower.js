@@ -24,7 +24,18 @@
 (function start(given) {
     "use strict";
     const G = globalThis;
-    const fromUtf8 = bytes => decodeURIComponent(escape(Array.from(bytes, b => String.fromCharCode(b)).join("")));
+    const utf8Decoder = G.TextDecoder ? new TextDecoder("utf-8", { ignoreBOM: true }) : null;
+    // Most strings are short and ASCII: those are made here, which costs less than a call of the decoder
+    const fromUtf8 = bytes => {
+        const n = bytes.length;
+        if (n < 64 || !utf8Decoder) {
+            let s = "", i = 0;
+            for (; i < n && bytes[i] < 128; i++) s += String.fromCharCode(bytes[i]);
+            if (i === n) return s;
+        }
+        if (utf8Decoder) return utf8Decoder.decode(bytes);
+        return decodeURIComponent(escape(Array.from(bytes, b => String.fromCharCode(b)).join("")));
+    };
     const utf8 = s => Uint8Array.from(unescape(encodeURIComponent(s)), c => c.charCodeAt(0));
     const text = bytes => { let s = ""; for (const c of bytes) s += String.fromCharCode(c); try { return decodeURIComponent(escape(s)); } catch (e) { return s; } };
     const failure = code => Object.assign(new Error(code), { code });
@@ -381,11 +392,10 @@
         return a => f(a, ...used.map(n => names[n]));
     };
     function decode(bytes, buffers) {
-        const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
         let at = 0;
-        const size = () => { at += 4; return v.getInt32(at - 4, true); };
+        const size = () => { at += 4; return bytes[at - 4] | bytes[at - 3] << 8 | bytes[at - 2] << 16 | bytes[at - 1] << 24; };
         const word = () => { const n = size(); at += n; return fromUtf8(bytes.subarray(at - n, at)); };
-        const many = () => Array.from({ length: size() }, value);
+        const many = () => { const n = size(), a = new Array(n); for (let i = 0; i < n; i++) a[i] = value(); return a; };
         function value() {
             const kind = String.fromCharCode(bytes[at++]);
             switch (kind) {
@@ -401,7 +411,13 @@
                 case "v": return undefined;
                 case "a": return ABSENT;
                 case "0": return null;
-                case "(": { const items = many(); let l = null; for (let i = items.length - 1; i >= 0; i--) l = new Pair(items[i], l); return l; }
+                case "(": {                                        // the pairs, first to last
+                    const n = size();
+                    if (n === 0) return null;
+                    const first = new Pair(value(), null);
+                    for (let i = 1, last = first; i < n; i++) last = last.b = new Pair(value(), null);
+                    return first;
+                }
                 case "#": return many();
                 case "T": { const k = size(), n = size(); at += n; return new typed[k](bytes.slice(at - n, at).buffer); }
                 case "o": return unraw(objects.get(size()));
