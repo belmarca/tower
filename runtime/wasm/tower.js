@@ -468,9 +468,14 @@
         if (!host.failed) return turn(enter);
         try { turn(enter); } catch (e) { host.failed(e); }              // also when it has ended, which nobody hears any more
     };
-    const turn = enter => {
+    // The texts of prog.js find the program that runs by the name tower$text: each entry sets it, and puts back what was there
+    const enterWith = enter => {
+        const was = G.tower$text;
         G.tower$text = texts;
-        enter();
+        try { enter(); } finally { G.tower$text = was; }
+    };
+    const turn = enter => {
+        enterWith(enter);
         if (!view().getUint32(LEFT, true)) return exit(0);
         let timer = null, over = false;
         const again = () => { if (over) return; over = true; turns.settled = null; if (timer !== null) clearTimeout(timer); soon(() => { turns.last = Date.now(); turns.just = true; run(resume); }); };
