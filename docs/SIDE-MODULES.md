@@ -190,6 +190,10 @@ and caches can keep them for ever (the option `cold` of tower.js is the name wit
 and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. An idle
 fetch (`coldAtIdle`) that fails is nobody's error.
 
+To deploy: build with `--cold-digest-name`; leave the second files of earlier builds on the server for a while, as open and cached pages still ask
+for them; serve `.wasm` files as `application/wasm`, which `compileStreaming` needs, compressed with brotli; keep the second file cached for ever, and
+have the first one checked on each visit (its name stays).
+
 Never cold: the runtime, low-level procedures, what dispatches on the number of arguments, raising errors, and everything that the wait for the
 file refers to. A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once (node; a page that has it already)
 it is loaded then; else the call raises an error that names the procedure. So the glue of each define-host that calls back, and what takes an
