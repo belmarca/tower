@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -32,6 +32,11 @@ else echo "functions, procedures and values of js forms: FAILED"; forms; exit 1;
 heap() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-heap.wasm" 2>&1; }
 if heap | cmp -s - js-heap.out; then echo "pairs, strings and symbols as texts see them: ok"
 else echo "pairs, strings and symbols as texts see them: FAILED"; heap; exit 1; fi
+# A function of a literal string waits for its promise
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-await.scm --library "$root/lib/" --wasm -o js-await.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+awaited() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-await.wasm" 2>&1; }
+if awaited | cmp -s - js-await.out; then echo "promises of js forms are waited for: ok"
+else echo "promises of js forms are waited for: FAILED"; awaited; exit 1; fi
 # When callbacks run, and that timers and, in a page, input still get their turns
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-turns.scm --library "$root/lib/" --wasm -o js-turns.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 turns() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-turns.wasm" 2>&1; }

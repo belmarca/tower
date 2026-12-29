@@ -182,7 +182,7 @@
                               ((at? i ") => ")
                                (let args ((k count) (l '()))
                                  (if (= k 0)
-                                     (string-append "@host2scm@((" (escaped) "\n)("
+                                     (string-append "((" (escaped) "\n)("      ; not host2scm: what waits converts, and a promise must reach it
                                                     (apply string-append (if (null? l) '() (cons (car l) (map (r7:lambda (a) (string-append ", " a)) (cdr l))))) "))")
                                      (args (- k 1) (cons (string-append "@scm2host@(@" (number->string k) "@)") l)))))
                               (else #f)))))))))
@@ -201,7 +201,7 @@
                         (cond ((at? i "...") (and (not rest?) (loop (+ i 3) #t)))
                               ((or (char-alphabetic? c) (char-numeric? c) (memv c '(#\_ #\$ #\space))) (loop (+ i 1) rest?))
                               ((char=? c #\,) (and (not rest?) (loop (+ i 1) rest?)))
-                              ((at? i ") => ") (and rest? (string-append "@host2scm@((" (escaped) "\n)(...$a.map(@scm2host@)))")))
+                              ((at? i ") => ") (and rest? (string-append "((" (escaped) "\n)(...$a.map(@scm2host@)))")))
                               (else #f)))))))))
     ;; What is in the box, if the argument is a constant box: the compiler reads #&x as (|#&| x), and `eval' gets a box
     (define-for-syntax quoted-box
