@@ -357,7 +357,10 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] `read-syntax`: the default reader gives syntax objects of `(tower syntax)`, which know their places (`syntax-source`). No second kind of object for source
 - [x] `data->ir`, the inverse of `--ir`
 - [x] Variables keep their place in the frames of a procedure; what follows a join is shared, with copies for a reason: a third less C, faster programs (docs/LOWER-IR.md)
-- [ ] The lower IR as data: blocks that can be printed and checked, for a second back end, and to test for space once for several blocks (docs/LOWER-IR.md)
+- [x] The compilers are compiled with `--small`: nearly everything once, half the C, 40% less time in gcc (docs/LOWER-IR.md), 29 December
+- [ ] The lower IR as data: blocks that can be printed and checked. Put off until there is a second back end; the reasons are in docs/LOWER-IR.md
+- [ ] Before that, and for less: `--segments`, a line for each segment with its kind, frame, test for space, and what it has copies of
+- [ ] A procedure that calls something unknown and then itself: put its first segment into the one behind the call on purpose. gcc does it or not, by chance: 3% of ecraven's quicksort
 - [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
       again is assigned and not declared once more (nbody: +2% now, and probably less than before then)
 - [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables

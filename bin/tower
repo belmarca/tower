@@ -14,6 +14,7 @@
 #                                   call has a wrong number of arguments; else a warning
 #     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
 #                                   Also: tower --safe run prog.scm
+#     tower prog.scm -o prog --small  less C, so gcc is done sooner; not for modules and the library, but with --whole
 #     tower --gc=generational prog.scm -o prog   with the other garbage collector: docs/GENERATIONS.md. Most of its pauses are
 #                                   short, also with much data; a store into an object takes a little longer. The usual one is --gc=copying.
 #                                   Also: tower run --gc=generational prog.scm, and debug and profile; and without a program, the REPL
@@ -413,7 +414,7 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
-        --explain|--strict|--safe) options="$options $1" ;;
+        --explain|--strict|--safe|--small) options="$options $1" ;;
         --whole) whole=1 ;;
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
