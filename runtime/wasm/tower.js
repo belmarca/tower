@@ -594,7 +594,7 @@
     // The cold file of a program that is split (--cold): beside it, with the same imports and what the program exports. A stub asks for it (-4):
     // if it can be had at once it is loaded, else the thread waits (-5), while it comes.
     let cold, coldThere = false;                  // cold: { id, module, error }
-    const coldPath = () => host.cold || modulePath(host.args[0].replace(/\.wasm$/, "") + ".cold.wasm");
+    const coldPath = () => host.cold || host.args[0].replace(/\.wasm$/, "") + ".cold.wasm";      // as the program was named to us
     const coldLater = G.process && G.process.env && G.process.env.TOWER_COLD_ASYNC;    // for tests: as if it could not be had at once
     const coldFill = module => {
         new WebAssembly.Instance(module, Object.assign({}, imported, { main: exports }));
@@ -627,6 +627,30 @@
             .then(module => { c.module = module; }, error => { c.error = error; })
             .then(() => { promises.delete(coming.id); }));
         return c.id = coming.id;
+    }
+    // The name of the procedure whose stub is in a slot: a function's own `name' is its number in the module, and the section "name" says the rest.
+    function coldName(slot, buffer, size) {
+        let name = "the procedure in slot " + slot;
+        const section = WebAssembly.Module.customSections(program.module, "name")[0];
+        const wanted = Number(exports.funcref.get(slot).name);
+        if (section) {
+            const b = new Uint8Array(section);
+            let i = 0;
+            const number = () => { let r = 0, s = 0, c; do { c = b[i++]; r |= (c & 127) << s; s += 7; } while (c & 128); return r >>> 0; };
+            while (i < b.length) {
+                const id = b[i++], end = number() + i;
+                if (id === 1)
+                    for (let left = number(); left > 0; left--) {
+                        const index = number(), length = number();
+                        if (index === wanted) { name = text(b.subarray(i, i + length)); break; }
+                        i += length;
+                    }
+                i = end;
+            }
+        }
+        const bytes = utf8(name).subarray(0, size);
+        bytesAt(buffer, bytes.length).set(bytes);
+        return bytes.length;
     }
     function loadModule(p, n, buffer, size) {
         const path = text(bytesAt(p, n));
@@ -719,6 +743,7 @@
             if (directory === -3) { put32(result, fetchModule(p, n)); return; }
             if (directory === -4) { put32(result, coldNow()); return; }
             if (directory === -5) { put32(result, coldWait()); return; }
+            if (directory === -6) { put32(result, coldName(p, buffer, size)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);

@@ -13,6 +13,18 @@
 (define wasm-raising '(%trap raise raise-continuable error))
 (define wasm-never-cold '(%detached %joined %on-error))
 
+;; A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once it is loaded then; else there is an error,
+;; which the call raises as any other. What such a call goes through must be there: the glue of each define-host that calls back, and what takes
+;; an error out of it (%js-back). What the procedures that JavaScript is given call, nobody knows: the profile has to see them.
+(define (wasm-callback-procedures procs)
+  (define ops (map (lambda (f) (js-op (js-function-number f))) (filter js-function-calls-back js-functions)))
+  (define (mentions? x)
+    (cond ((symbol? x) (memq x ops))
+          ((pair? x) (and (not (eq? (car x) 'quote)) (or (mentions? (car x)) (mentions? (cdr x)))))
+          (else #f)))
+  (if (null? ops) '()
+      (cons "%js-back" (map (lambda (p) (symbol->string (cadr p))) (filter (lambda (p) (mentions? (list-ref p 5))) procs)))))
+
 ;; The procedures that what waits refers to. procs: of the program, as src/backend-wasm.scm gets them; candidates: their names.
 (define (wasm-waiting-procedures candidates procs)
   (define bodies (make-table))
@@ -24,7 +36,7 @@
                  (cond ((symbol? x) (if (not (memq x wasm-raising)) (refer! (symbol->string x))))
                        ((and (pair? x) (not (eq? (car x) 'quote))) (walk (car x)) (walk (cdr x))))))))
   (for-each (lambda (p) (table-set! bodies (symbol->string (cadr p)) p)) procs)
-  (refer! "%cold-wait")
+  (for-each refer! (cons "%cold-wait" (wasm-callback-procedures procs)))
   (table-keys seen))
 
 (define wasm-calls-of (make-table))       ; index of a function -> its calls, as wasm-late-calls
@@ -109,8 +121,15 @@
       (drop (call path_readlink (i -4) (i 0) (i 0) (i 0) (i 0) (i 24)))
       (if (i32.load 0 (i 24)) ((global.set wasm-cold-there (i 1))))
       (return (i32.load 0 (i 24))))
-    ;; (%load-module #t), for lib/cold.scm: 0, the file is there; -1, it cannot be had; else the number of a promise for it (-5)
-    (procedure (%load-module what) ()
+    ;; (%load-module slot), for lib/cold.scm, when the stub of that slot could not load the file at once: 0, it is there; -1, it cannot be had;
+    ;; else the number of a promise for it (-5). During a call from JavaScript, where nothing can wait, the name of the procedure (-6).
+    (procedure (%load-module what) ((bytes i))
+      ,@(if (null? js-functions) '()
+            `((if (global.get depth)
+                  (,(wasm-space-for '(i 1040))
+                   (drop (call path_readlink (i -6) (i32.wrap_i64 ,(wasm-unfix 'what)) (i 0) (i32.add hp (i 8)) (i 1023) (i 24)))
+                   (set bytes (i32.load 0 (i 24)))
+                   ,(wasm-return-word '(call $intern (i32.add hp (i 8)) bytes))))))
       (drop (call path_readlink (i -5) (i 0) (i 0) (i 0) (i 0) (i 24)))
       (if (i32.eqz (i32.load 0 (i 24))) ((global.set wasm-cold-there (i 1))))
       ,(wasm-return-word (wasm-fix '(i64.extend_i32_s (i32.load 0 (i 24))))))))
@@ -128,7 +147,7 @@
             (i64.store 0 (local.get 0) ,(wasm-frame-word (table-ref wasm-restarts signature #f)))
             (i64.store 8 (local.get 0) (local.get ,(+ k 2)))
             ,@(map (lambda (i) `(i64.store ,(* 8 (+ i 2)) (local.get 0) (local.get ,(+ i 2)))) (iota k))
-            (return_call ,wait (local.get 0) (local.get 1) (l 5))))
+            (return_call ,wait (local.get 0) (local.get 1) (l 5) (local.get ,(+ k 2)))))        ; which slot it is
         save)))
 (define wasm-cold-saves (make-table))
 

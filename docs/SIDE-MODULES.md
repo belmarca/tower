@@ -177,6 +177,19 @@ To pass before this is used: with 40 ms there and back and 20 Mbit/s, the first 
 no later, and open+render is within 5 % of it. A second benchmark is the application of the tutorial, small and public: with Gambit's JavaScript, untrimmed, one
 file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript functions, which are being built; until then only the sizes of its modules compare.
 
+## The cold file (--cold)
+
+One program in two files. `--cold-record` makes a program that notes which procedures run (`TOWER_PROFILE=names node tower.js p.wasm ...`);
+`--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
+that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran; a name that the program does not
+have means a stale list, and is an error.
+
+Never cold: the runtime, low-level procedures, what dispatches on the number of arguments, raising errors, and everything that the wait for the
+file refers to. A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once (node; a page that has it already)
+it is loaded then; else the call raises an error that names the procedure. So the glue of each define-host that calls back, and what takes an
+error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
+call that JavaScript is given, only the profile can tell.
+
 ## What the JavaScript bridge needs (with step 3)
 
 A module may have `js` bodies of its own (its own `.js` file): the loader has one table of objects and promises for all, and imports functions for each module. The

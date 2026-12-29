@@ -231,6 +231,20 @@ command -v node >/dev/null && (
     timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
     [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
 ) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+# A call from JavaScript cannot wait for the second file: loaded at once it gives what one file gives, else an error that names what is needed.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-callback; mkdir -p "$d" &&
+        build/tower-compiler tests/wasm/cold-callback.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" r >/dev/null &&
+        build/tower-compiler tests/wasm/cold-callback.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    [ "$(timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1)" = "80
+300
+80" ] || exit 1
+    TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial >"$d/got" 2>&1 && grep -q 'needed by: .*cold-one' "$d/got" &&
+        [ "$(tail -n 2 "$d/got")" = "300
+80" ] || exit 1
+) && echo "tests/wasm/cold-callback.scm, split: ok" || { echo "tests/wasm/cold-callback.scm, split: FAILED"; : >"$tmp/failed"; }
 
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?
 build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"
