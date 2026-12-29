@@ -1,0 +1,4 @@
+"the cold part of the program is not there yet, and a procedure that JavaScript calls during a call cannot wait for it; needed by: \"cold-one\""
+300
+"the cold part of the program is not there yet, and a procedure that JavaScript calls during a call cannot wait for it; needed by: \"cold-one\""
+status 0
