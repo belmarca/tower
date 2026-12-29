@@ -225,13 +225,13 @@ all stay in the first file (`string->symbol` must find them), and so do the desc
 Both files carry a digest of the two, so that a second file of another build is refused ("the cold part is of another build"): an open or cached
 page would else link a new second file to an old first. With `--cold-digest-name` the second is `p.cold.DIGEST.wasm`, so a deploy can keep both
 and caches can keep them for ever (the option `cold` of tower.js is the name without the digest). A fetch that fails is an error that can be caught,
-and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. An idle
-fetch (`coldAtIdle`) that fails is nobody's error.
+and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. A fetch that
+nobody waits for yet and that fails is nobody's error.
 
 Code that runs for long belongs in the first file, so in the profile: from the second file it is some 9% slower (127.6 against 117.5 ms a pass in
 node, rendering rich text; it calls the first file across two instances, and copies of small functions do not help). So record twice, the start and
 then what the user does first, and split by both (the two lists, sorted and made unique). A small app that starts with a list and renders a note when
-it is opened, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7, `coldAtIdle` in the split rows:
+it is opened, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7, the second file fetched at idle in the split rows (an earlier loader):
 
 | | to first render | first render | first open |
 |:--|--:|--:|--:|
@@ -256,8 +256,20 @@ error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57
 call that JavaScript is given, only the profile can tell.
 
 In a page: tower.js compiles an address with `compileStreaming` (so the server says `application/wasm`), a page preloads the first file with
-`<link rel="preload" href="app.wasm" as="fetch" crossorigin>`, and `{ coldAtIdle: true }` fetches the second file once the program has done what it
-does first and nothing else is to be done. The benchmark as a page, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7: one file 1,053,240
+`<link rel="preload" href="app.wasm" as="fetch" crossorigin>`.
+
+**When the second file is fetched.** As soon as the page has the first one, at low priority, while the program starts (`coldLazy: true`: only when it
+is needed). Chromium with 40 ms and 20 Mbit/s over HTTP/1.1, medians of 5 (the small app; its second file is needed at the start in the second row):
+
+| ms to first render | one file | when needed, or at idle | with the first file | after the first file |
+|:--|--:|--:|--:|--:|
+| needs only the first file | 813 | 658 | 822 | 643 |
+| needs the second at the start | 1,339 | 1,508 | 1,417 | 1,416 |
+
+So it is not fetched along with the first file: over HTTP/1.1 the two then share the line, and a page that needs only the first one gains nothing.
+A server that sends by priority may do better with a preload with `fetchpriority="low"` (not measured). A page that needs both at its start stays a
+round trip and the stubs' bytes behind one file, so record what every page does first. `coldTrace` says which procedure made a page wait.
+The measurements below were made with the second file fetched at idle. The benchmark as a page, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7: one file 1,053,240
 bytes to the first render, 1,182 ms, second visit 448 ms; split 854,554 bytes, 1,100 ms, 440 ms; the first action that needs the second file 168 ms
 without the idle fetch and 4 ms with it (3 ms in one file). The corpus is synthetic.
 

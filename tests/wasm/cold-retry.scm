@@ -1,5 +1,5 @@
 ;;; The cold file (--cold) that cannot be had at first (tests/wasm/page.js, TOWER_FAIL_FETCH): an error that can be caught, and a later call
-;;; fetches again. Recorded with "record". With "idle", the fetch that fails is the one nobody waits for (coldAtIdle): no error at all. With the
+;;; fetches again. Recorded with "record". With "idle", the fetch that fails is the one of the start, which nobody waits for: no error at all. With the
 ;;; second file of a changed build, both calls say so.
 (import (scheme base) (scheme write) (scheme process-context) (srfi 18))
 

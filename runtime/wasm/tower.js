@@ -12,9 +12,11 @@
 //
 // A program with js bodies (docs/HOST-JS.md) is two files, program.wasm and program.js. Here the second is found next to the first; a page imports it
 // and passes it: import * as js from "./program.js", then tower("program.wasm", { js }).
-// A split program (--cold) is two, program.wasm and program.cold.wasm, the second fetched when it is first needed; with { coldAtIdle: true }
-// when the program has done what it does first and the page has nothing to do. So that the first file comes while this script does, a page
-// puts <link rel="preload" href="program.wasm" as="fetch" crossorigin> in its head.
+// A split program (--cold) is two, program.wasm and program.cold.wasm. A page fetches the second one as soon as it has the first, at low
+// priority, while the program runs; { coldLazy: true } only when it is first needed. { coldTrace: (what, name) => ... } is told "fetch",
+// "wait", with the name of the procedure that made the program wait for it, and "ready". So that the first file comes while this script does,
+// a page puts <link rel="preload" href="program.wasm" as="fetch" crossorigin> in its head; the same for the second, with fetchpriority="low",
+// where the server sends the more important one first.
 //
 // The program asks for some functions of WASI, preview 1. They are here, so nothing but the engine is needed. For each engine there is a host:
 //
@@ -184,8 +186,8 @@
         for (let d = directory; !directories.has(d); d = above(d)) directories.add(d);
         let at = 0;
         return {
-            args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldAtIdle: options.coldAtIdle,
-            compile: options.compile && (path => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path))) : options.compile(options.base ? new URL(path, options.base) : path)),
+            args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldLazy: options.coldLazy, coldTrace: options.coldTrace,
+            compile: options.compile && (path => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path))) : options.compile(options.base ? new URL(path, options.base) : path, { priority: "low" })),
             // Side modules: from `files', else from the network, beside the program
             load: path => files.get(find(path)),
             fetch: async path => {
@@ -283,8 +285,8 @@
         // A page may be without URL, and need none: only an address as one is asked about it
         const address = x => typeof x === "string" || typeof URL === "function" && x instanceof URL;
         // Compiled while it comes, and the browser may keep the code for the next visit; for that the server says application/wasm
-        const compile = async url => {
-            const coming = G.fetch(url), answer = await coming;
+        const compile = async (url, init) => {
+            const coming = G.fetch(url, init), answer = await coming;
             if (answer.ok === false) throw new Error(answer.status + " " + answer.statusText);
             if (WebAssembly.compileStreaming && answer.headers && answer.headers.get("Content-Type") === "application/wasm") return WebAssembly.compileStreaming(coming);
             return WebAssembly.compile(await answer.arrayBuffer());
@@ -577,7 +579,6 @@
     // $schedule in src/wasm-runtime.scm); it goes on by _resume. A thread waits for a promise as for input: the file descriptor is `promised' + its number.
     class Promised { constructor(id) { this.id = id; this.done = false; this.failed = false; this.value = undefined; } }
     const promised = 1 << 24, promises = new Map(), LEFT = 2128, LEAVE = 6;
-    let coldAsked = false;
     const turns = { needed: !!host.failed, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on, or always
     let lastPromise = 0;
     const another = () => {
@@ -625,11 +626,6 @@
         turns.wait = Infinity;
         running = true;
         try { enterWith(enter); } finally { running = false; }
-        // A split program, asked to (coldAtIdle): once it has done what it does first, the second file is fetched while nothing else is to be done
-        if (host.coldAtIdle && !coldAsked) {
-            coldAsked = true;
-            (G.requestIdleCallback || (f => setTimeout(f, 0)))(() => { if (!coldThere && !cold) coldFetch(true); });
-        }
         if (!view().getUint32(LEFT, true)) return exit(0);
         idle = false;
         if (turns.wait > 0 && !probing) { probing = true; soon(probe); }
@@ -769,18 +765,20 @@
     // Fetch it, in a promise that nobody waits for if `idle'. A failure then is nobody's error: the next stub tries again.
     function coldFetch(idle) {
         const c = cold = { id: 0, idle };
+        if (host.coldTrace) host.coldTrace("fetch");
         const coming = expect(Promise.resolve()
             .then(() => host.compile ? host.compile(coldPath()) : Promise.resolve((host.fetch || host.load)(coldPath())).then(bytes => WebAssembly.compile(bytes)))
             .then(module => coldThere || WebAssembly.instantiate(module, coldImports(module)))
-            .then(() => { coldThere = true; }, error => { c.error = error; if (c.idle && cold === c) cold = undefined; })
+            .then(() => { coldThere = true; if (host.coldTrace) host.coldTrace("ready"); }, error => { c.error = error; if (c.idle && cold === c) cold = undefined; })
             .then(() => { promises.delete(coming.id); }));
         return c.id = coming.id;
     }
     // A stub waits (-5): 0, it is there; else the number of its promise; or -1, it cannot be had, -2, of another build. A failure is told once,
     // and the next call fetches again. reporting: wanted while the error that says so is reported: then we end here. cannotWait: during a call
     // from JavaScript, only -2 or not.
-    function coldWait(reporting, cannotWait) {
+    function coldWait(reporting, cannotWait, slot) {
         if (coldThere) return 0;
+        if (host.coldTrace && !reporting) host.coldTrace("wait", slotName(slot));
         const error = cold && cold.error;
         if (reporting && (error || cannotWait)) {
             host.write(2, utf8("tower: " + (error === otherBuild ? "the cold part is of another build than the program"
@@ -789,10 +787,16 @@
         }
         if (error && (!cannotWait || error === otherBuild)) { cold = undefined; return error === otherBuild ? -2 : -1; }
         if (cannotWait) return 1;
+        if (cold) cold.idle = false;                                // somebody waits for it now
         return cold ? cold.id : coldFetch(false);
     }
     // The name of the procedure whose stub is in a slot: a function's own `name' is its number in the module, and the section "name" says the rest.
     function coldName(slot, buffer, size) {
+        const bytes = utf8(slotName(slot)).subarray(0, size);
+        bytesAt(buffer, bytes.length).set(bytes);
+        return bytes.length;
+    }
+    function slotName(slot) {
         let name = "the procedure in slot " + slot;
         const section = WebAssembly.Module.customSections(program.module, "name")[0];
         const wanted = Number(exports.funcref.get(slot).name);
@@ -811,9 +815,7 @@
                 i = end;
             }
         }
-        const bytes = utf8(name).subarray(0, size);
-        bytesAt(buffer, bytes.length).set(bytes);
-        return bytes.length;
+        return name;
     }
     // What a module is instantiated with: a place for its data and slots for its functions, both of the sizes that it names. Those of a module that does
     // not fit this program are not looked for.
@@ -913,7 +915,7 @@
             if (directory === -2) { put32(result, loadModule(p, n, buffer, size)); return; }
             if (directory === -3) { put32(result, fetchModule(p, n)); return; }
             if (directory === -4) { put32(result, coldNow()); return; }
-            if (directory === -5) { put32(result, coldWait(p !== 0, n !== 0)); return; }
+            if (directory === -5) { put32(result, coldWait(p !== 0, n !== 0, buffer >>> 0)); return; }
             if (directory === -6) { put32(result, coldName(p, buffer, size)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
@@ -1237,7 +1239,10 @@
     let imported;                                  // what the program imports, for the cold file
     const begin = (module, instance) => {
         program = { module, exports: instance.exports }; exports = instance.exports;
-        memory = exports.memory; resume = exports._resume; record(module); run(exports._start);
+        memory = exports.memory; resume = exports._resume; record(module);
+        // A page: the second file of a split program comes while the program runs, so that it is there, or on its way, when it is needed
+        if (host.compile && !host.coldLazy && WebAssembly.Module.customSections(module, "cold").length) coldFetch(true);
+        run(exports._start);
     };
     if (host.module) {
         (importsFor(host.module) || Promise.resolve({ wasi_snapshot_preview1: system }))
