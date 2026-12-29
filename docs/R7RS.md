@@ -296,6 +296,10 @@ Gambit's `(compilation-target t ...)` is there too, for its sources: true if one
 `(compilation-target (C))` or `(compilation-target (_))` for any, asks whether the code is interpreted: by `eval`, or while expanding.
 `(features)` does not name targets. With `--r7rs` both forms are errors.
 
+## (tower js)
+
+JavaScript that is known only when the program runs, for programs compiled to WebAssembly: `js-global js-ref js-set! js-call js-function js-procedure js-await`. See [HOST-JS.md](HOST-JS.md#tower-js).
+
 ## SRFIs
 
     (import (scheme base) (scheme write) (srfi 1) (srfi 69))

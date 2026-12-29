@@ -1,6 +1,6 @@
 # JavaScript as a host
 
-**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes, objects, promises, procedures and errors work; `(tower js)` is still [a design](#the-design-of-the-rest).
+**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. All of it works: values, objects, promises, procedures, errors, and the library `(tower js)`.
 
 Tower already has an interface to the language of its host: [HOST.md](HOST.md). A body is tagged with its target, `(c "hypot")`, and nothing else in the forms is about C. So JavaScript gets no interface of its own. It gets a tag, `js`,
 and what we know about types and errors stays true.
@@ -105,11 +105,9 @@ import * as js from "./prog.js";
 const { status } = await tower("prog.wasm", { js });
 ```
 
-## The design of the rest
+## `(tower js)`
 
-A design of 29 December 2026.
-
-**A second layer**, `(tower js)`, is a library for code that is known only at run time, a REPL, or exploring. It is written with the first.
+A second layer, written with the first: for code that is known only when the program runs, a REPL, or exploring.
 
 ```scheme
 (import (tower js))
@@ -119,13 +117,23 @@ A design of 29 December 2026.
 (js-call document "querySelector" "h1")         ; => #<js object>, or #f for null
 (define add (js-function "(a, b) => a + b"))    ; from text: the page must allow that
 (add 1 2)                                       ; => 3
+(define clicked (js-procedure (lambda (event) (display "click"))))
+(js-call button "addEventListener" "click" clicked)     ; ... and later removeEventListener with the same
+(js-await (js-call (js-global "globalThis") "fetch" "a.txt"))
 ```
 
-An interface in the style of another system (Gambit's `##inline-host-expression`, say) can be written with `js-function` as a library, too, and is no part of this.
+Values are converted by what they are, at each call:
 
-## Order
+| To JavaScript | From JavaScript |
+|:--|:--|
+| string, character, symbol: a string | a string |
+| exact integer: a number, or a BigInt if a number cannot hold it; another real: a number | a number, as an exact integer if it is a whole number that a number holds exactly; a BigInt, if it is a fixnum |
+| boolean; unspecified: `undefined` | a boolean; `null` and `undefined`: `#f` |
+| bytevector: a `Uint8Array`, a copy | |
+| list, vector: an array | arrays and all other objects: `js` objects |
+| procedure: a function, as `js-procedure` makes; a `js` object: itself | a function: a `js` object |
 
-1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release (built). 3. `(promise T)` (built). 4. `function` (built). 5. `(tower js)`.
+A conversion costs a call into JavaScript for each value, more for each element of a list. Where the code is known, a `define-host` with types is many times faster.
 
 ## Open
 
