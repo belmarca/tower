@@ -188,6 +188,11 @@
 ;; A global variable is its symbol. One can be there without a value, if somebody has made it: then ##global-var? is true, and ##global-var-ref gives #!unbound.
 (define made-variables (make-hash-table eq?))
 (define (|##make-global-var| name) (hash-table-set! made-variables name #t) name)
+;; Setting Gambit's ##thread-heartbeat! does nothing: here the scheduler of Tower takes turns, whatever it is set to.
+(define (|##global-var-set!| name value)
+  (if (not (eq? name '|##thread-heartbeat!|)) (begin (evaluate (list 'define name (list 'quote value))) (|##void|))))
+(define (|##foreign?| x) (foreign? x))
+(define (|##box| x) (box x))
 ;; With --no-eval there is nothing to look a name up in: whoever asks gets the error of eval.
 (cond-expand
   (no-eval (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))

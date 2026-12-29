@@ -84,6 +84,17 @@
 (##host-define-function-dynamic "___f" (list "a" "b") "a + b")
 (##host-define-procedure-dynamic "___p" (list "a") "seen.push(a);")
 (show (##host-function-call "___f" (vector "c" "d")) (##host-procedure-call "___p" (vector #\a)) (##host-eval "seen.join()"))
-(define descriptor (box "(x) => x + 1"))
+(define descriptor (##box "(x) => x + 1"))
 (show ((##host-function-memoized descriptor) 1) (procedure? (##unbox descriptor)) ((##host-function-memoized descriptor) 2))
+;; As Gambit's target js answers: a box whose string makes no function keeps what it makes
+(define five-box (##box "5"))
+(show (##host-function-memoized five-box) (##unbox five-box) (##host-function-memoized five-box))
+;; What texts of the ECM's app ask of Gambit's machine: a foreign object's `a', a string's `codes'; and ##foreign?, ##global-var-set!
+(define held (##inline-host-expression "@host2foreign@([1, 2])"))
+(show (##inline-host-expression "@host2scm@(@1@.a.length)" held) (##inline-host-expression "@host2scm@(@1@.@codes@)" "a\x1F600;")
+      (##foreign? held) (##foreign? (vector 1)))
+(define made (##make-global-var 'made-here))
+(##global-var-set! made 5)
+(##global-var-set! (##make-global-var '##thread-heartbeat!) void)
+(show (##global-var-ref 'made-here) (##global-var? '##thread-heartbeat!))
 (exit 0)

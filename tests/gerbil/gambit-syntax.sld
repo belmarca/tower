@@ -161,7 +161,7 @@
                               (next (+ close 1)))
                          (cond ((string=? name "") (loop next (cons "@" parts) used))
                                ((digits? name) (loop next (cons (string-append "$a[" (number->string (- (string->number name) 1)) "]") parts) used))
-                               ((member name '("elems" "slots")) (loop next (cons name parts) used))
+                               ((member name '("elems" "slots" "codes")) (loop next (cons name parts) used))
                                ((member name text-names) (loop next (cons (string-append "$" name) parts) (if (member name used) used (cons name used))))
                                (else #f))))))))))
     ;; The body of std/js's (js "...") and its like: (descr) is a box with the text of a function. If its parameters are plain names, the

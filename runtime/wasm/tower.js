@@ -302,8 +302,9 @@
     // ---- JavaScript for programs: `%javascript'. The code is written for Gambit's JavaScript: @1@ is the first argument, @name@ something of the runtime.
     // Arguments and results have a letter each, and then: a number of 4 bytes; or so many bytes of text; or so many values.
     class Flonum { constructor(val) { this.val = val; } }
-    class Text { constructor(kind, text) { this.kind = kind; this.text = text; } }       // s: string, y: symbol, k: keyword, c: character
-    class Foreign { constructor(val) { this.val = val; this.id = 0; } }
+    // `a' of a foreign object and `codes' of a string are what texts call them in Gambit's machine
+    class Text { constructor(kind, text) { this.kind = kind; this.text = text; } get codes() { return Array.from(this.text, c => c.codePointAt(0)); } }       // s: string, y: symbol, k: keyword, c: character
+    class Foreign { constructor(val) { this.val = val; this.id = 0; } get a() { return this.val; } }
     class Bytes { constructor(elems) { this.elems = elems; } }                            // where they are in our memory, until the call is over
     class List { constructor(items) { this.items = items; } }
     class SchemeRef { constructor(n) { this.n = n; } }                                    // a value of Scheme that JavaScript only passes on
@@ -355,7 +356,7 @@
         const used = [], unknown = [], text = code.replace(/@([^@]*)@/g, (all, name) => {
             if (name === "") return "@";
             if (/^[0-9]+$/.test(name)) return "$a[" + (name - 1) + "]";
-            if (name === "elems" || name === "slots") return name;
+            if (name === "elems" || name === "slots" || name === "codes") return name;
             if (!(name in names)) unknown.push(name);
             else if (!used.includes(name)) used.push(name);
             return "$" + name;

@@ -114,7 +114,7 @@
   (|##flinteger?| |##flinteger?|) (|##fllog1p| |##fllog1p|) (|##fllog| |##fllog|) (|##flnumerator| |##flnumerator|) (|##flodd?| |##flodd?|) (|##floor-quotient| |##floor-quotient|)
   (|##floor-remainder| |##floor-remainder|) (|##floor/| |##floor/|) (|##floor| |##floor|) (|##flscalbn| |##flscalbn|) (|##flsinh| |##flsinh|) (|##flsin| |##flsin|) (|##flsquare| |##flsquare|)
   (|##fltanh| |##fltanh|) (|##fltan| |##fltan|) (|##fold-right| |##fold-right|) (|##fold| |##fold|) (|##force-output| |##force-output|) (|##force| |##force|) (|##foreign-address| |##foreign-address|)
-  (|##foreign?| |##foreign?|) (|##fourth| |##fourth|) (|##fxabs| |##fxabs|) (|##fxandc1| |##fxandc1|) (|##fxandc2| |##fxandc2|) (|##fxbit-count| |##fxbit-count|) (|##fxeqv| |##fxeqv|)
+  (|##fourth| |##fourth|) (|##fxabs| |##fxabs|) (|##fxandc1| |##fxandc1|) (|##fxandc2| |##fxandc2|) (|##fxbit-count| |##fxbit-count|) (|##fxeqv| |##fxeqv|)
   (|##fxfirst-set-bit| |##fxfirst-set-bit|) (|##fxif| |##fxif|) (|##fxlength| |##fxlength|) (|##fxnand| |##fxnand|) (|##fxnor| |##fxnor|) (|##fxorc1| |##fxorc1|) (|##fxorc2| |##fxorc2|)
   (|##fxsquare| |##fxsquare|) (|##fxwrap*| |##fxwrap*|) (|##fxwrap+| |##fxwrap+|) (|##fxwrap-| |##fxwrap-|) (|##fxwrapabs| |##fxwrapabs|) (|##fxwraparithmetic-shift| |##fxwraparithmetic-shift|)
   (|##fxwraplogical-shift-right| |##fxwraplogical-shift-right|) (|##fxwrapquotient| |##fxwrapquotient|) (|##fxwrapsquare| |##fxwrapsquare|) (|##gcd| |##gcd|)
