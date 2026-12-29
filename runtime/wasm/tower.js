@@ -12,6 +12,9 @@
 //
 // A program with js bodies (docs/HOST-JS.md) is two files, program.wasm and program.js. Here the second is found next to the first; a page imports it
 // and passes it: import * as js from "./program.js", then tower("program.wasm", { js }).
+// A split program (--cold) is two, program.wasm and program.cold.wasm, the second fetched when it is first needed; with { coldAtIdle: true }
+// when the program has done what it does first and the page has nothing to do. So that the first file comes while this script does, a page
+// puts <link rel="preload" href="program.wasm" as="fetch" crossorigin> in its head.
 //
 // The program asks for some functions of WASI, preview 1. They are here, so nothing but the engine is needed. For each engine there is a host:
 //
@@ -51,6 +54,8 @@
             sleep: ms => { Atomics.wait(pause, 0, 0, ms); },
             exit: status => process.exit(status),
             load: path => fs.readFileSync(path),
+            fetch: path => fs.promises.readFile(path),
+            modulePath: path => path.startsWith("/") ? path : process.getBuiltinModule("node:path").resolve(process.argv[2], "..", path),
             bodies: path => import(process.getBuiltinModule("node:url").pathToFileURL(path).href),
             read: (fd, bytes) => { if (input === null) input = openInput(); return fs.readSync(input, bytes, 0, bytes.length, null); },
             write: (fd, bytes) => fs.writeSync(fd, bytes, 0, bytes.length),
@@ -168,7 +173,16 @@
         for (let d = directory; !directories.has(d); d = above(d)) directories.add(d);
         let at = 0;
         return {
-            args: ["program.wasm"].concat(options.args || []), directory, module, failed,
+            args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldAtIdle: options.coldAtIdle,
+            compile: options.compile && (path => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path))) : options.compile(options.base ? new URL(path, options.base) : path)),
+            // Side modules: from `files', else from the network, beside the program
+            load: path => files.get(find(path)),
+            fetch: async path => {
+                if (files.has(whole(path))) return files.get(whole(path));
+                const answer = await G.fetch(options.base ? new URL(path, options.base) : path);
+                if (!answer.ok) throw new Error(answer.status + " " + answer.statusText);
+                return answer.arrayBuffer();
+            },
             bodies: () => options.js ? Promise.resolve(options.js) : Promise.reject(new Error("the program has js bodies: pass what program.js exports as the option js")),
             environment: () => options.environment || {},
             exit: status => { if (!write) lines.flush(); ended({ status, files }); },
@@ -255,10 +269,22 @@
 
     const isGjs = typeof imports === "object" && !!imports.gi, isNode = typeof process === "object" && !!process.getBuiltinModule;
     if (!given && !isGjs && !isNode && (typeof document === "object" || typeof importScripts === "function")) {
+        // A page may be without URL, and need none: only an address as one is asked about it
+        const address = x => typeof x === "string" || typeof URL === "function" && x instanceof URL;
+        // Compiled while it comes, and the browser may keep the code for the next visit; for that the server says application/wasm
+        const compile = async url => {
+            const coming = G.fetch(url), answer = await coming;
+            if (answer.ok === false) throw new Error(answer.status + " " + answer.statusText);
+            if (WebAssembly.compileStreaming && answer.headers && answer.headers.get("Content-Type") === "application/wasm") return WebAssembly.compileStreaming(coming);
+            return WebAssembly.compile(await answer.arrayBuffer());
+        };
         G.tower = async (program, options = {}) => {
             const module = program instanceof WebAssembly.Module ? program
-                : await WebAssembly.compile(typeof program === "string" || program instanceof URL ? await (await fetch(program)).arrayBuffer() : program);
-            return new Promise((ended, failed) => start(browserHost(module, options, ended, failed)));
+                : address(program) ? await compile(program) : await WebAssembly.compile(program);
+            // Where its modules are: beside it, if we have its address
+            const base = options.base || address(program) && G.location && new URL(program, G.location.href);
+            const cold = options.cold || typeof program === "string" && program.replace(/\.wasm$/, "") + ".cold.wasm";      // a split program
+            return new Promise((ended, failed) => start(browserHost(module, { ...options, compile, ...(base && { base }), ...(cold && { cold }) }, ended, failed)));
         };
         return;
     }
@@ -457,6 +483,7 @@
     // $schedule in src/wasm-runtime.scm); it goes on by _resume. A thread waits for a promise as for input: the file descriptor is `promised' + its number.
     class Promised { constructor(id) { this.id = id; this.done = false; this.failed = false; this.value = undefined; } }
     const promised = 1 << 24, promises = new Map(), LEFT = 2128, LEAVE = 6;
+    let coldAsked = false;
     const turns = { needed: !!host.failed, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on, or always
     let lastPromise = 0;
     const another = () => {
@@ -490,6 +517,11 @@
         turns.wait = Infinity;
         running = true;
         try { enterWith(enter); } finally { running = false; }
+        // A split program, asked to (coldAtIdle): once it has done what it does first, the second file is fetched while nothing else is to be done
+        if (host.coldAtIdle && !coldAsked) {
+            coldAsked = true;
+            (G.requestIdleCallback || (f => setTimeout(f, 0)))(() => { if (!coldThere && !cold) coldFetch(true); });
+        }
         if (!view().getUint32(LEFT, true)) return exit(0);
         let timer = null, over = false;
         const again = () => { if (over) return; over = true; turns.settled = null; if (timer !== null) clearTimeout(timer); soon(() => { turns.last = Date.now(); turns.just = true; run(resume); }); };
@@ -543,6 +575,137 @@
         view().setUint32(p, answer.length, true);
         answers.set(lastAnswer = lastAnswer % 1073741823 + 1, answer);
         return lastAnswer;
+    }
+
+    // Side modules (docs/SIDE-MODULES.md): (%load-module path) in src/wasm-runtime.scm. The answer goes to `buffer': the closure that runs
+    // the module, 8 bytes, or why it cannot be loaded; the result is the length of that text, or 0.
+    let program;                                    // { module, exports }
+    const loaded = new Set();                       // paths: a module is loaded once
+    const about = module => { const [s] = WebAssembly.Module.customSections(module, "tower"); return s ? text(new Uint8Array(s)) : ""; };
+    // (%fetch-module path): the number of a promise while the file comes, 0 once it is here. A failure is kept until %load-module tells it.
+    const modulePath = path => host.modulePath ? host.modulePath(path) : path;     // relative names are beside the program, as in a page
+    const fetched = new Map();                      // path -> { id } while it comes, then { module } or { error }
+    function fetchModule(p, n) {
+        const path = text(bytesAt(p, n));
+        if (loaded.has(path)) return 0;
+        let f = fetched.get(path);
+        if (f) return f.id;
+        fetched.set(path, f = { id: 0 });
+        const coming = expect(Promise.resolve()
+            .then(() => (host.fetch || host.load)(modulePath(path)))
+            .then(bytes => WebAssembly.compile(bytes))
+            .then(module => { f.module = module; }, error => { f.error = error; })
+            .then(() => { f.id = 0; promises.delete(coming.id); }));           // whoever waits finds no such promise, and goes on
+        return f.id = coming.id;
+    }
+    // The program's section is read once: it names all that the program defines, and is long. Slots are taken many at a time: a table that grows is copied.
+    let ours, free = 0, slots = 0;
+    const interfaceOf = () => ours === undefined ? ours = /^\(tower-base (-?\d+) /.exec(about(program.module)) : ours;
+    const takeSlots = n => {
+        if (n > slots) { slots = Math.max(n, 65536); free = program.exports.funcref.grow(slots); }
+        const first = free;
+        free += n;
+        slots -= n;
+        return first;
+    };
+    // The cold file of a program that is split (--cold): beside it, with the same imports and what the program exports. A stub asks for it (-4):
+    // if it can be had at once it is loaded, else the thread waits (-5), while it comes.
+    let cold, coldThere = false;                  // cold: { id, idle, module, error }, while it comes, and until its error is told
+    // A split program's two files say what build they are: the digest, and in the first "name" if the second has it in its name (--cold-digest-name)
+    const build = module => { const [s] = WebAssembly.Module.customSections(module, "cold"); return s ? text(new Uint8Array(s)).split(" ") : [""]; };
+    const otherBuild = new Error("it is of another build than the program");
+    const coldPath = () => {                                                        // as the program was named to us
+        const path = host.cold || host.args[0].replace(/\.wasm$/, "") + ".cold.wasm", [digest, named] = build(program.module);
+        return named ? path.replace(/\.wasm$/, "." + digest + ".wasm") : path;
+    };
+    const coldLater = G.process && G.process.env && G.process.env.TOWER_COLD_ASYNC;    // for tests: as if it could not be had at once
+    const coldFill = module => {
+        if (build(module)[0] !== build(program.module)[0]) throw otherBuild;
+        new WebAssembly.Instance(module, Object.assign({}, imported, { main: exports }));
+        coldThere = true;
+    };
+    function coldNow() {
+        if (coldThere) return 1;
+        if (!(cold && cold.module) && coldLater) return 0;
+        let module;
+        try { module = cold && cold.module || new WebAssembly.Module(host.load(coldPath())); } catch (e) { return 0; }
+        try { coldFill(module); } catch (e) { cold = { id: 0, error: e }; return 0; }
+        return 1;
+    }
+    // Fetch it, in a promise that nobody waits for if `idle'. A failure then is nobody's error: the next stub tries again.
+    function coldFetch(idle) {
+        const c = cold = { id: 0, idle };
+        const coming = expect(Promise.resolve()
+            .then(() => host.compile ? host.compile(coldPath()) : Promise.resolve((host.fetch || host.load)(coldPath())).then(bytes => WebAssembly.compile(bytes)))
+            .then(module => { c.module = module; }, error => { c.error = error; if (c.idle && cold === c) cold = undefined; })
+            .then(() => { promises.delete(coming.id); }));
+        return c.id = coming.id;
+    }
+    // A stub waits (-5): 0, it is there; else the number of its promise; or -1, it cannot be had, -2, of another build. A failure is told once,
+    // and the next call fetches again. reporting: wanted while the error that says so is reported: then we end here. cannotWait: during a call
+    // from JavaScript, only -2 or not.
+    function coldWait(reporting, cannotWait) {
+        if (coldThere) return 0;
+        if (cold && cold.module) try { coldFill(cold.module); return 0; } catch (e) { cold = { id: 0, error: e }; }
+        const error = cold && cold.error;
+        if (reporting && (error || cannotWait)) {
+            host.write(2, utf8("tower: " + (error === otherBuild ? "the cold part is of another build than the program"
+                : "the cold part of the program cannot be loaded" + (error ? ": " + messageOf(error) : "")) + "\n"));
+            exit(70);
+        }
+        if (error && (!cannotWait || error === otherBuild)) { cold = undefined; return error === otherBuild ? -2 : -1; }
+        if (cannotWait) return 1;
+        return cold ? cold.id : coldFetch(false);
+    }
+    // The name of the procedure whose stub is in a slot: a function's own `name' is its number in the module, and the section "name" says the rest.
+    function coldName(slot, buffer, size) {
+        let name = "the procedure in slot " + slot;
+        const section = WebAssembly.Module.customSections(program.module, "name")[0];
+        const wanted = Number(exports.funcref.get(slot).name);
+        if (section) {
+            const b = new Uint8Array(section);
+            let i = 0;
+            const number = () => { let r = 0, s = 0, c; do { c = b[i++]; r |= (c & 127) << s; s += 7; } while (c & 128); return r >>> 0; };
+            while (i < b.length) {
+                const id = b[i++], end = number() + i;
+                if (id === 1)
+                    for (let left = number(); left > 0; left--) {
+                        const index = number(), length = number();
+                        if (index === wanted) { name = text(b.subarray(i, i + length)); break; }
+                        i += length;
+                    }
+                i = end;
+            }
+        }
+        const bytes = utf8(name).subarray(0, size);
+        bytesAt(buffer, bytes.length).set(bytes);
+        return bytes.length;
+    }
+    function loadModule(p, n, buffer, size) {
+        const path = text(bytesAt(p, n));
+        let module, sizes;
+        if (loaded.has(path)) { view().setBigInt64(buffer >>> 0, 0n, true); return 0; }
+        try {
+            const wanted = interfaceOf();
+            if (!wanted) throw new Error("this program was not made for modules: see --with-modules");
+            const f = fetched.get(path);
+            if (f && !f.id) fetched.delete(path);
+            if (f && f.error) throw f.error;
+            module = f && f.module || new WebAssembly.Module(host.load(modulePath(path)));
+            sizes = /^\(tower-module (-?\d+) (\d+) (\d+)\)/.exec(about(module));
+            if (!sizes || sizes[1] !== wanted[1]) throw new Error("not a module for this program");
+        } catch (e) {
+            const message = utf8(path + ": " + String(e && (e.code || e.message) || e)).subarray(0, size);
+            bytesAt(buffer, message.length).set(message);
+            return message.length;
+        }
+        const data = program.exports.$place(Number(sizes[2])) >>> 0, table = takeSlots(Number(sizes[3]));
+        const instance = new WebAssembly.Instance(module, { base: program.exports,
+            module: { "data-base": data, data64: BigInt(data), "table-base": table, code64: BigInt(8 * table) } });
+        loaded.add(path);                           // before it runs: modules may load each other
+        const run = instance.exports._load();
+        view().setBigInt64(buffer >>> 0, run, true);
+        return 0;
     }
 
     const transfer = f => guarded((fd, vectors, count, result) => {
@@ -605,6 +768,11 @@
         // More than WASI says: where any file is, without symbolic links. And we are /proc/self/exe.
         path_readlink: guarded((directory, p, n, buffer, size, result) => {
             if (directory === -1) { put32(result, javascript(p, n, buffer, size)); return; }
+            if (directory === -2) { put32(result, loadModule(p, n, buffer, size)); return; }
+            if (directory === -3) { put32(result, fetchModule(p, n)); return; }
+            if (directory === -4) { put32(result, coldNow()); return; }
+            if (directory === -5) { put32(result, coldWait(p !== 0, n !== 0)); return; }
+            if (directory === -6) { put32(result, coldName(p, buffer, size)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);
@@ -904,15 +1072,29 @@
         });
     };
     let resume;
-    const begin = instance => { exports = instance.exports; memory = exports.memory; resume = exports._resume; run(exports._start); };
+    // --cold-record: which procedures have run, written at the end to $TOWER_PROFILE, for --cold
+    const record = module => {
+        const names = WebAssembly.Module.customSections(module, "profile")[0], file = G.process && G.process.env && G.process.env.TOWER_PROFILE;
+        if (!names || !file) return;
+        process.on("exit", () => {
+            const seen = new Uint8Array(exports.memory.buffer, exports["wasm-profile"].value >>> 0);
+            const list = new TextDecoder().decode(names).split("\n").filter((name, i) => name && seen[i]);
+            process.getBuiltinModule("node:fs").writeFileSync(file, list.join("\n") + "\n");
+        });
+    };
+    let imported;                                  // what the program imports, for the cold file
+    const begin = (module, instance) => {
+        program = { module, exports: instance.exports }; exports = instance.exports;
+        memory = exports.memory; resume = exports._resume; record(module); run(exports._start);
+    };
     if (host.module) {
         (importsFor(host.module) || Promise.resolve({ wasi_snapshot_preview1: system }))
-            .then(all => WebAssembly.instantiate(host.module, all)).then(begin).catch(host.failed);
+            .then(all => WebAssembly.instantiate(host.module, imported = all)).then(instance => begin(host.module, instance)).catch(host.failed);
         return;
     }
     if (host.idle) host.idle(() => { if (turns.settled) { host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n")); exit(70); } });
-    const module = new WebAssembly.Module(host.load(host.args[0])), later = importsFor(module);
-    const instantiate = all => begin(new WebAssembly.Instance(module, all));
+    const main = new WebAssembly.Module(host.load(host.args[0])), later = importsFor(main);
+    const instantiate = all => begin(main, new WebAssembly.Instance(main, imported = all));
     if (!later) instantiate({ wasi_snapshot_preview1: system });
     else later.then(instantiate, e => { host.write(2, utf8("tower: " + messageOf(e) + "\n")); host.exit(70); });
     if (host.loop) host.loop();
