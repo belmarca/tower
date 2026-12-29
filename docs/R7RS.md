@@ -375,8 +375,8 @@ Gambit's: `##car` is a symbol like any other, and its macros and lambda lists ar
 - A token that ends in `:` is a keyword, also `|a b|:`; `|a:|` is a symbol. Keywords are not symbols: `%keyword?`, `%string->keyword` and
   `%keyword->string` of `(tower core)`. `write` shows them as `a:`.
 - `#!eof`, `#!void`, `#!optional`, `#!rest`, `#!key`, `#!unbound` and the other special objects are data.
-- Gambit's names of characters and escapes in strings, `#<<END` strings, `#f64(...)`, and `[a b]` as `(|[...]| a b)`.
-- Not there: vectors of other numbers (`#s8(...)` and so on), boxes, `{...}`, and `read` at run time reads R7RS.
+- Gambit's names of characters and escapes in strings, `#<<END` strings, `#f64(...)` and the other vectors of numbers, and `[a b]` as `(|[...]| a b)`.
+- Not there: boxes, `{...}`, and `read` at run time reads R7RS.
 
 A program without imports that has a library `(gambit)` next to it, as `tests/gerbil/gambit.sld`, imports that and `(gambit-syntax)` with R7RS;
 so the Scheme that Gerbil writes for Gambit is compiled as it is, one `include` per file. In every program read this way:
@@ -385,6 +385,8 @@ so the Scheme that Gerbil writes for Gambit is compiled as it is, one `include` 
   the second time.
 - A procedure that is defined once is there from the beginning, so that it can be used before its definition.
 - In a file that says `(declare (not safe))`, `for-each` is `##for-each`, which ends at anything that is not a pair. Other declarations of safety change nothing.
+- `c-declare`, `c-lambda`, `c-define-type`, `c-initialize` and `##c-code` of `(gambit-syntax)` are Gambit's interface to C, see *C in Gerbil programs* in docs/GERBIL.md.
+  A file that has them is a module of its own: its static functions and macros do not clash with those of others.
 
 ## (tower specialize)
 
