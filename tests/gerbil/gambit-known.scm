@@ -14,6 +14,8 @@
     ;; std/serde/util.ss: in JavaScript a symbol or keyword of any name is found here
     ("((table, name) => Object.hasOwn(table, name) ? table[name] : false)(@symbol_table@, @scm2host@(@1@))" . |%js:symbol|)
     ("((table, name) => Object.hasOwn(table, name) ? table[name] : false)(@keyword_table@, @scm2host@(@1@))" . |%js:keyword|)
+    ;; std/js.ss: js-sync calls its bridge so
+    ("@foreign2host@(@1@)(@2@)" . |%js:apply-foreign|)
     ;; std/crypto/evp.ss
     ("((a, b) => @host2scm@(a.length === b.length ? a.reduce((r, x, i) => r | x ^ b[i], 0) : 1))(@1@.@elems@, @2@.@elems@)" . |%js:memcmp|)
     ("@host2scm@(@1@ instanceof @Foreign@ && @foreign2host@(@1@)?.compress !== undefined)" . |%js:of-object|)
