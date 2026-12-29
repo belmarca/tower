@@ -79,7 +79,7 @@ def check(text):
                     for l in here: free[l].add(g[1])
             if tested and re.match(r'if \(!|POLL', s): here = set()
             if s.endswith('{'): blocks.append(('block' if s == '{' else 'if', set(here)))
-            elif re.match(r'(goto|return|RETURN\w*|JUMP\w*|TAIL\w*)\b', s): here = set()
+            elif re.match(r'(goto|return|RETURN\w*|JUMP\w*|TAIL\w*|CALL_\w*)\b', s): here = set()       # CALL_2 is a JUMP2: see vm.h
         if blocks: wrong.append(f'{name}: blocks that this test does not understand')
         state = {}
         def visit(l):
@@ -141,6 +141,10 @@ def main():
         one_arm = tiny.replace(find, find.replace('if (!NO_INTERRUPT) {', 'if (x_1 == NIL) {\n        if (!NO_INTERRUPT) {\n        }', 1))
         expect('a test on one of two ways is not enough', one_arm != tiny and check(one_arm)[0])
         greedy = tiny.replace(find, re.sub(r'(loop_1_entered:\n    \{)', r'\1\n CONS(x_, NIL, NIL);', find, count=1))
+        # A label after a call is not reached from it.
+        behind = 'SEGMENT(f) {\n  a_1:;\n    CALL_2(f_1, a, b);\n  b_1:;\n    goto a_1;\n}\n'
+        expect('a call leaves the function', not check(behind)[0])
+        expect('but without the call, this is a loop', check(behind.replace('CALL_2(f_1, a, b);', 'x = 1;'))[0])
         expect('the macros that allocate are known', SPACE.search('CONS(') and SPACE.search('OBJECT(') and not SPACE.search('MAKE_CHAR('))
         expect('space taken in repeated rounds is found', greedy != tiny and check(greedy)[0])
     total = [0, 0]
