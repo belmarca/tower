@@ -110,7 +110,7 @@ no_mistake states-16 states "$strict" 16 8; no_mistake control-3 control "$stric
 # A processor that adds a thread may see that all are busy, while the one that goes to sleep does not see the thread, if it looks before the thread is in the
 # queue. That is what the fence in wake_somebody is for. To leave out the fence itself is a mistake that nothing here finds: on x86, in 300000 tries, the
 # processor never did it by itself. So this does what the processor may do, with a microsecond in between: it shows that a wake-up lost there would be seen, no more.
-mistake looks-too-early waking "$strict" 3 50 scheduler.c '/^SEGMENT(rt_readyX)/,/^}/{s/^    start_scheduler();/&  int early_ = __atomic_load_n(\&searching, 0) || __atomic_load_n(\&idle, 0); for (int i_ = 0; i_ < 30; i_++) __builtin_ia32_pause();/; s/^        wake_for_ours(&vm);/        if (early_) wake_for_ours(\&vm);/}'
+mistake looks-too-early waking "$strict" 3 400 scheduler.c '/^SEGMENT(rt_readyX)/,/^}/{s/^    start_scheduler();/&  int early_ = __atomic_load_n(\&searching, 0) || __atomic_load_n(\&idle, 0); for (int i_ = 0; i_ < 30; i_++) __builtin_ia32_pause();/; s/^        wake_for_ours(&vm);/        if (early_) wake_for_ours(\&vm);/}'
 mistake no-last-look waking "$strict" 3 50 scheduler.c 's/__atomic_load_n(&vm.ready, __ATOMIC_ACQUIRE) || some_wait();/__atomic_load_n(\&vm.ready, __ATOMIC_ACQUIRE) != NULL;/'
 mistake nobody-woken waking "$strict" 3 50 scheduler.c 's/^        wake_for_ours(&vm);$/        ;/'
 mistake last-searcher-silent waking "$strict" 16 50 scheduler.c 's/^    if (thread && !others) wake_for_ours(P);.*$//'
