@@ -156,6 +156,9 @@ step_js() {                             # the library for JavaScript, and gerbil
     TARGET=js std "$tmp/gerbil2" "$tmp/lib-js"
     case $ENGINE in *node) before="--stack-size=50000 --require $here/std-test-locks.js" ;; esac
     make_wasm gerbil2
+    mkdir -p "$tmp/installed-js/bin"            # the gxi that tests start
+    sed "s|g[a-z]*-main.ss|$tmp/src/gerbil/&|" "$here/gxi.ss" > "$tmp/gxi-js.ss"
+    printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$tmp/gerbil2-wasm" "$tmp/gxi-js.ss" > "$tmp/installed-js/bin/gxi"; chmod +x "$tmp/installed-js/bin/gxi"
     modules=${NODE_MODULES:-$GERBIL/src/gerbil/js/gerbil-scheme/node_modules}; [ ! -d "$modules" ] || ln -sfn "$modules" "$tmp/js/node_modules"
 }
 

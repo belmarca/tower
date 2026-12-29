@@ -93,8 +93,8 @@
 ;; Gambit takes a relative path from `current-directory', a parameter; the system from the directory where the program began.
 (define (at path) (if (or (= 0 (string-length path)) (slash? (string-ref path 0)) (eq? (current-directory) first-directory)) path (path-append (current-directory) path)))
 (define (file-stat path follow what) (os:file-stat (at path) follow what))
-(define (make-directory path mode) (os:make-directory (at path) mode))
-(define (make-file path mode new) (os:make-file (at path) mode new))
+(define (make-directory path mode) (if (= (in-javascript?) 1) (js-make-directory (at path) mode) (os:make-directory (at path) mode)))
+(define (make-file path mode new) (if (= (in-javascript?) 1) (js-make-file (at path) mode new) (os:make-file (at path) mode new)))
 (define (rename-path from to) (os:rename-path (at from) (at to)))
 (define (link-path from to) (os:link-path from (at to)))
 (define (remove-path path) (os:remove-path (at path)))

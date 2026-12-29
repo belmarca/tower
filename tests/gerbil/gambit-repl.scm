@@ -34,14 +34,15 @@
 (define (tcp-fail code who arguments) (raise (make-gambit-exception 'os-exception 'procedure who 'arguments arguments 'message #f 'code code)))
 (define (address-and-port text default)   ; "host:port", "[host]:port" or "*"
   (let ((i (last-index text (lambda (c) (char=? c #\:)))))
-    (let* ((host (if i (substring text 0 i) text)) (host (if (equal? host "*") "" host)) (n (string-length host)))
+    (let* ((host (if i (substring text 0 i) text)) (host (cond ((equal? host "*") "") ((equal? host "") "127.0.0.1") (else host))) (n (string-length host)))
       (cons (if (and (> n 1) (char=? (string-ref host 0) #\[)) (substring host 1 (- n 1)) host)
             (if i (or (string->number (substring text (+ i 1) (string-length text))) default) default)))))
+;; Without an address, a server is only for this machine, as in Gambit: only "*" lets others connect.
 (define (tcp-settings x server?)          ; -> (host port eol reuse?)
-  (let* ((l (cond ((number? x) (list port-number: x)) ((string? x) (list (string->keyword (if server? "server-address" "address")) x)) (else x)))
+  (let* ((l (cond ((number? x) (list (string->keyword "port-number") x)) ((string? x) (list (string->keyword (if server? "server-address" "address")) x)) (else x)))
          (given (setting "port-number" l))
          (text (or (and server? (setting "server-address" l)) (and (not server?) (or (setting "address" l) (setting "server-address" l))))))
-    (let ((where (if (string? text) (address-and-port text given) (cons (if server? "" "127.0.0.1") given))))
+    (let ((where (if (string? text) (address-and-port text given) (cons "127.0.0.1" given))))
       (list (car where) (or (cdr where) 0) (setting "eol-encoding" l) (option (string->keyword "reuse-address") l #t)))))
 (define (tcp-port fd name)                ; a port for both directions
   (let ((p (bytes->source (bytevector) name)))
