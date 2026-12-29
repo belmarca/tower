@@ -123,9 +123,9 @@
   (define (check base)
     (cond ((eq? base 'void) (if (not (within? 'result 'callback-result)) (bad "void is only for results")))
           ((eq? base 'buffer) (if (not (within? 'parameter)) (bad "buffer is only for parameters")))
-          ((eq? base 'bytes) (if (not (within? 'parameter 'result)) (bad "not possible here")))
+          ((eq? base 'bytes) (if (not (or wasm? (within? 'parameter 'result))) (bad "not possible here")))
           ((eq? base 'string)
-           (if (within? 'callback-result) (bad "a callback cannot return a string, which may move"))
+           (if (and (not wasm?) (within? 'callback-result)) (bad "a callback cannot return a string, which may move"))
            (if (within? 'element) (bad "not possible in a list")))
           ((eq? base 'any) (if (not (within? 'parameter 'result)) (bad "not possible here")))))
   (cond
@@ -268,7 +268,7 @@
       (host-syntax (not (and (pair? flags) (any (lambda (t) (eq? t 'any)) types)))
                    "`any' is not possible if the call blocks or calls back, as values may move:" signature)
       (if js?
-          (let ((js (expand-js-function signature name params result bodies #f)))
+          (let ((js (expand-js-function signature name params result bodies #f (and (memq 'calls-back (filter symbol? (cddr form))) #t))))
             `(define (,(theirs name) ,@(car js)) ,(from-host (js-settled-type result) (cadr js))))
           `(define (,(theirs name) ,@(map car params))
              ,(from-host result (cons (if wasm? `(lambda ,(map car params) ,body) (add-host-function! name params result flags body))
@@ -285,7 +285,7 @@
     (check-type type 'result form)
     (host-syntax (not (eq? type 'void)) "a constant has a value:" form)
     `(define ,(theirs name)
-       ,(from-host type (cond ((js-body? (cddr form)) (cadr (expand-js-function form name '() type (cddr form) #t)))
+       ,(from-host type (cond ((js-body? (cddr form)) (cadr (expand-js-function form name '() type (cddr form) #t #f)))
                               (wasm? (select-expression (cddr form) form))
                               (else (list (add-host-function! name '() type '(constant) (select-body (cddr form) form)))))))))
 

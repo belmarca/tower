@@ -264,7 +264,7 @@
     }
     const host = given ? given : isGjs ? gjsHost() : isNode ? nodeHost(process) : shellHost();
     const fs = host.files || wholeFiles(host.simpleFiles), C = fs.constants;
-    const exit = status => { if (fs.flushAll) fs.flushAll(); host.exit(status); throw new Error("exit " + status); };
+    const exit = status => { if (fs.flushAll) fs.flushAll(); host.exit(status); throw Object.assign(new Error("exit " + status), { towerExit: true }); };
 
     // ---- WASI
     const errors = { EACCES: 2, EAGAIN: 6, EBADF: 8, EBUSY: 10, EEXIST: 20, EFBIG: 22, EINVAL: 28, EIO: 29, EISDIR: 31, ELOOP: 32, EMFILE: 33, EMLINK: 34, ENAMETOOLONG: 37,
@@ -276,7 +276,11 @@
 
     let memory;
     // Promises of js bodies, by their number: the program waits for them as for the files PROMISE + number
-    const PROMISE = 0x1000000, promises = new Map();
+    const PROMISE = 0x1000000, EVENTS = 0x2000000, promises = new Map();
+    // Procedures of the program that JavaScript holds, and calls of them. allowed: during how many bodies may they be called right now
+    const functions = new Map(), incoming = [], calls = new Map();
+    let allowed = 0, called = 0, frame = 0, running = false, exports = null;
+    const awaited = () => Array.from(promises.values()).some(p => !p.done);
     const view = () => new DataView(memory.buffer), bytesAt = (p, n) => new Uint8Array(memory.buffer, p >>> 0, n >>> 0);          // numbers come as signed
     const put32 = (p, n) => view().setUint32(p >>> 0, n, true), put64 = (p, n) => view().setBigUint64(p >>> 0, BigInt(n), true);
 
@@ -308,14 +312,20 @@
         try { turn(enter); } catch (e) { host.failed(e); }              // also when it has ended, which nobody hears any more
     };
     const turn = enter => {
-        enter();
+        turns.wait = Infinity;
+        running = true;
+        try { enter(); } finally { running = false; }
         if (!view().getUint32(LEFT, true)) return exit(0);
         const again = () => { turns.again = null; turns.last = Date.now(); turns.just = true; run(resume); };
         if (host.hold) host.hold();
         if (turns.wait <= 0) soon(again);
-        else { turns.again = again; turns.timer = setTimeout(again, Math.min(turns.wait, 2147483647)); }
+        else {
+            // If only events can wake it, no timer: what can cause one keeps the engine running
+            turns.again = again;
+            turns.timer = turns.wait === Infinity && !awaited() ? undefined : setTimeout(again, Math.min(turns.wait, 2147483647));
+        }
     };
-    // A promise has been settled: if the program waits for a time, it need not
+    // A promise has been settled, or something else: if the program waits for a time, it need not
     const wake = () => {
         if (!turns.again) return;
         clearTimeout(turns.timer);
@@ -420,7 +430,9 @@
             for (let i = 0; i < count; i++) {
                 const s = asked + 48 * i, fd = v.getUint32(s + 16, true);
                 if (!v.getUint8(s + 8)) { const ms = Number(v.getBigUint64(s + 24, true)) / 1e6; clocks.push([s, ms]); time = Math.min(time, ms); }
-                else if (fd >= PROMISE) {
+                else if (fd === EVENTS) {
+                    if (incoming.length || !functions.size) ready.push(s); else pending = true;
+                } else if (fd >= PROMISE) {
                     const p = promises.get(fd - PROMISE);
                     if (p && !p.done) pending = true; else ready.push(s);
                 } else (onDisk(files.get(fd)) ? ready : slow).push(s);
@@ -477,7 +489,39 @@
         const next = (map, n, end) => { do n = (n + 1) % end || 1; while (map.has(n)); return n; };
         const keep = x => { answers.set(last = next(answers, last, 0x40000000), x); return last; };
         const keepText = s => keep(ascii(s) ? s : encode(s));
-        let promised = 0;
+        let promised = 0, held = 0;
+        // Procedures: number -> { ref: to the function, kind, address }. The same procedure has the same number as long as it is held.
+        const ids = new Map(), dropped = [];
+        const forget = id => {
+            const f = functions.get(id);
+            functions.delete(id);
+            if (f) ids.delete(f.key);
+            if (!functions.size) wake();
+        };
+        const registry = G.FinalizationRegistry ? new FinalizationRegistry(id => {
+            const f = functions.get(id);
+            if (f && f.ref && !f.ref.deref()) { forget(id); dropped.push(id); }
+        }) : null;
+        const make = (id, result) => (...args) => {
+            const f = functions.get(id);
+            if (!f) throw new Error("this procedure of Scheme has been released");
+            if (running && !allowed) throw new Error("a procedure of Scheme is called while the program runs: its define-host needs the flag calls-back");
+            const n = called = called % 0x40000000 + 1, c = { args, value: undefined, error: null };
+            calls.set(n, c);
+            if (running) {
+                const outer = frame, may = allowed;
+                frame = n;
+                allowed = 0;                    // the procedure's own calls say for themselves
+                try { exports._back(id); } finally { frame = outer; allowed = may; calls.delete(n); }
+                if (c.error) throw c.error;
+                return c.value;
+            }
+            const promise = result ? new Promise((done, failed) => { c.done = done; c.failed = failed; }) : undefined;
+            incoming.push({ id, n });
+            wake();
+            return promise;
+        };
+        const keyed = (address, kind) => address + ":" + kind;
         // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
         const objects = [null], types = [], free = [], slots = [], releases = [];
         // A Map takes -0 and 0 for one key
@@ -496,6 +540,29 @@
             rt: {
                 string: readString,
                 object: n => objects[n],
+                function: (id, result) => {
+                    if (!id) return null;
+                    const f = functions.get(id);
+                    let g = f.ref && f.ref.deref();
+                    if (!g) {
+                        g = make(id, result);
+                        f.ref = G.WeakRef ? new WeakRef(g) : { deref: () => g };
+                        if (registry) registry.register(g, id);
+                    }
+                    return g;
+                },
+                during: f => { allowed++; try { return f(); } finally { allowed--; } },
+                answered: (value, buffers) => {
+                    const n = promised = (promised + 1) % 0x1000000 || 1;
+                    promises.set(n, { done: true, failed: false, value, buffers });
+                    return n;
+                },
+                argument: i => calls.get(frame).args[i],
+                result: (n, x) => {
+                    const c = calls.get(n);
+                    c.value = x;
+                    if (c.done) { c.done(x); calls.delete(n); } else if (!c.failed && !running) calls.delete(n);
+                },
                 promise: (x, buffers) => {
                     const n = promised = next(promises, promised, 0x1000000), p = { done: false, failed: false, value: undefined, error: undefined, buffers };
                     promises.set(n, p);
@@ -514,7 +581,7 @@
                 },
                 bytes: (p, n) => n < 0 ? null : bytesAt(p, n).slice(),
                 back: (bytes, p) => { if (bytes) bytesAt(p, bytes.length).set(bytes); },
-                fail: e => { thrown = e; view().setUint32(RAISED, 1, true); },
+                fail: e => { if (e && e.towerExit) throw e; thrown = e; view().setUint32(RAISED, 1, true); },
                 double: x => { if (typeof x !== "number") throw wrong("double", x); return x; },
                 int: (x, low, high, type) => {
                     if (!Number.isSafeInteger(x) || low !== null && x < low || high !== null && x > high) throw wrong(type, x);
@@ -543,6 +610,45 @@
                 },
             },
             imports: {
+                procedure: (address, kind) => {
+                    const key = keyed(address >>> 0, kind);
+                    let id = ids.get(key);
+                    if (id === undefined) {
+                        while (functions.has(++held) || !held) held %= 0x100000;
+                        functions.set(id = held, { key, kind, ref: null });
+                        ids.set(key, id);
+                    }
+                    return id;
+                },
+                // The collector has moved the procedures: where each is now, we read from the program's table of them
+                moved: (place, bytes) => {
+                    ids.clear();
+                    for (const [id, f] of functions) {
+                        f.key = keyed(view().getUint32((place >>> 0) + 16 * id, true), f.kind);
+                        ids.set(f.key, id);
+                    }
+                },
+                forget: address => { for (const [id, f] of functions) if (f.key.startsWith((address >>> 0) + ":")) { forget(id); return id; } return 0; },
+                dropped: () => dropped.pop() || 0,
+                frame: () => frame,
+                event: () => {
+                    const e = incoming.shift();
+                    if (!e) return functions.size ? 0 : -1;
+                    frame = e.n;
+                    return functions.has(e.id) ? e.id : 0;
+                },
+                threw: (n, p, length) => {
+                    const c = calls.get(frame);
+                    c.error = Object.assign(new Error(readString(p >>> 0, length)), { towerCondition: n });
+                },
+                rejected: (n, p, length) => {
+                    const c = calls.get(n);
+                    calls.delete(n);
+                    if (!c || !c.failed) return 0;
+                    c.failed(new Error(readString(p >>> 0, length)));
+                    return 1;
+                },
+                own: slot => { const e = objects[slot]; return e && e.towerCondition || 0; },
                 settled: n => { const p = promises.get(n); return !p || p.done ? 1 : 0; },
                 length: number => answers.get(number).length,
                 take: (number, p) => {
@@ -589,7 +695,7 @@
         });
     };
     let resume;
-    const begin = instance => { memory = instance.exports.memory; resume = instance.exports._resume; run(instance.exports._start); };
+    const begin = instance => { exports = instance.exports; memory = exports.memory; resume = exports._resume; run(exports._start); };
     if (host.module) {
         (importsFor(host.module) || Promise.resolve({ wasi_snapshot_preview1: system }))
             .then(all => WebAssembly.instantiate(host.module, all)).then(begin).catch(host.failed);

@@ -12,9 +12,12 @@
   params                                 ; ((name . type) ...)
   result
   kind                                   ; name expression statements
-  text file line)
+  text file line
+  calls-back)                            ; may the body call a procedure of ours while it runs?
 
 (define js-functions '())                ; in reverse order
+;; The types (function (T ...) R) of parameters, (number T ... R): each has its imports, cNaI for the I-th argument and cNr for the result
+(define js-signatures '())
 
 ;; A type of define-host-type, or `js', number 0, which is anything: class, release: text, or ""
 (define-record js-type name number class release)
@@ -69,7 +72,25 @@
 (define (js-promise? type) (type-is? type 'promise))
 (define (js-settled-type type) (if (js-promise? type) (cadr type) type))
 (define (js-buffer? p) (let ((t (cdr p))) (eq? (if (type-is? t 'maybe) (cadr t) t) 'buffer)))
+;; Is the call made in two steps? The first returns a number, under which the loader keeps the answer: for a promise, and for a body that calls back,
+;; during which much may happen.
+(define (js-two-step? f) (or (js-function-calls-back f) (js-promise? (js-function-result f))))
 (define (check-js-type type result? form)
+  (if (js-function-type? type)
+      (begin
+        (if result? (host-error "a js body cannot return a function yet, in" form))
+        (for-each (lambda (t) (if (js-function-type? t) (host-error "a procedure cannot take one, in" form)) (check-js-type t #t form)) (cadr (js-base type)))
+        (let ((r (caddr (js-base type))))
+          (if (or (js-function-type? r) (js-promise? r) (js-buffer-type? r)) (host-error "a procedure for JavaScript cannot return that, in" form))
+          (if (not (eq? r 'void)) (check-js-type r #f form))))
+      (check-js-value-type type result? form)))
+(define (js-base type) (if (type-is? type 'maybe) (cadr type) type))
+(define (js-function-type? type) (type-is? (js-base type) 'function))
+;; What comes before the exit at the end of the program
+(define (js-lingering)
+  (if (any (lambda (f) (any (lambda (p) (js-function-type? (cdr p))) (js-function-params f))) js-functions) '((call (global %js-linger))) '()))
+(define (js-buffer-type? type) (eq? (js-base type) 'buffer))
+(define (check-js-value-type type result? form)
   (let* ((type (if result? (js-settled-type type) type)) (base (if (type-is? type 'maybe) (cadr type) type)))
     (if (not (or (assq base js-numbers) (assq base js-big-numbers) (memq base '(double float bool char char32 string bytes buffer))
                  (find-js-type base) (and result? (eq? type 'void))))
@@ -101,7 +122,10 @@
 (define (js-operands type i)
   (let* ((base (if (type-is? type 'maybe) (cadr type) type))
          (word `($n ,i)) (address `(i32.wrap_i64 ,word)))
-    (cond ((find-js-type base)            ; the slot of the object, which its record holds: 0 for #f
+    (cond ((type-is? base 'function)      ; the number of the procedure, a fixnum from %js-function; 0 for #f
+           (let ((number `(i32.wrap_i64 ,(unfix word))))
+             (list (cons "i" (if (type-is? type 'maybe) `(choose i (i64.eq ,word (l #x05)) (i 0) ,number) number)))))
+          ((find-js-type base)            ; the slot of the object, which its record holds: 0 for #f
            (let ((slot `(i32.wrap_i64 ,(unfix `(i64.load 14 (i32.wrap_i64 ,word))))))
              (list (cons "i" (if (type-is? type 'maybe) `(choose i (i64.eq ,word (l #x05)) (i 0) ,slot) slot)))))
           ((assq base js-numbers) (list (cons "D" `(f64.convert_i64_s ,(unfix word)))))
@@ -132,18 +156,49 @@
 
 (define (js-op n) (string->symbol (string-append "%js:" (if (number? n) (number->string n) n))))
 
-(define (add-js-function! name params result kind body)
-  (let ((f (make-js-function (length js-functions) name params result kind (host-code-text body) (host-code-file body) (host-code-line body))))
+(define (add-js-function! name params result kind body calls-back)
+  (let* ((f (make-js-function (length js-functions) name params result kind (host-code-text body) (host-code-file body) (host-code-line body) calls-back))
+         (n (js-function-number f)))
     (if (eq? kind 'name) #f (for-each (lambda (p) (js-parameter (car p))) params))
     (set! js-functions (cons f js-functions))
-    (add-primitive! (js-op (js-function-number f)) (length params) (if (js-promise? result) 'fix (caddr (js-result result))))
-    (if (js-promise? result)
-        (add-primitive! (js-wait-op (js-function-number f)) (+ 1 (length (filter js-buffer? params))) (caddr (js-result (cadr result)))))
-    (js-function-number f)))
+    (cond (calls-back (add-runtime-procedure! (js-op n) (length params)))      ; it needs our stack and heap: see `js-runtime-functions'
+          (else (add-primitive! (js-op n) (length params) (if (js-two-step? f) 'fix (caddr (js-result result))))))
+    (if (js-two-step? f)
+        (add-primitive! (js-wait-op n) (+ 1 (length (filter js-buffer? params))) (caddr (js-result (js-settled-type result)))))
+    n))
 (define (js-wait-op n) (js-op (string-append (number->string n) "w")))
 
+;; The number of the signature of a parameter (function (T ...) R), with its operations
+(define (js-signature-number types)
+  (cond ((find (lambda (s) (equal? (cdr s) types)) js-signatures) => car)
+        (else
+         (let* ((k (length js-signatures)) (result (list-ref types (- (length types) 1))) (n (- (length types) 1)))
+           (set! js-signatures (cons (cons k types) js-signatures))
+           (for-each (lambda (i) (add-primitive! (js-argument-op k i) 0 (caddr (js-result (list-ref types i))))) (iota n))
+           (add-primitive! (js-result-op k) (if (eq? result 'void) 1 2) 'none)
+           k))))
+(define (js-argument-op k i) (js-op (string-append "c" (number->string k) "a" (number->string i))))
+(define (js-result-op k) (js-op (string-append "c" (number->string k) "r")))
+
+;; What the dispatcher of lib/js.scm calls, with the procedure and the number of the call: it takes the arguments, and returns what calls the procedure
+(define (js-invoker name type)
+  (let* ((args (cadr type)) (result (caddr type))
+         (k (js-signature-number (append args (list result))))
+         (names (map (lambda (i) (js-op (string-append "c" (number->string i)))) (iota (length args))))
+         (procedure (js-op "procedure")) (call (js-op "call")) (value (js-op "value")) (x (js-op "x"))
+         (failed `(raise (%js-failure '#(,name) (%js-error))))
+         (applied (cons procedure names)))
+    `(lambda (,procedure ,call)
+       (let* ,(map (lambda (v t i) (list v (from-host t (js-answer t (list (js-argument-op k i)) failed)))) names args (iota (length args)))
+         (lambda ()
+           ,(if (eq? result 'void)
+                `(begin ,applied (,(js-result-op k) ,call))
+                `(let* ((,value ,applied)
+                        (,x ,(js-check result (to-host name 'result result value) `(%trap 'host-argument ,value '#(,name result ,result)))))
+                   (,(js-result-op k) ,call ,x))))))))
+
 ;; The definition's parameters and body. constant?: the text is an expression, whatever it looks like.
-(define (expand-js-function form name params result bodies constant?)
+(define (expand-js-function form name params result bodies constant? calls-back)
   (check-js-type result #t form)
   (for-each (lambda (p) (check-js-type (cdr p) #f form)) params)
   (let* ((body (select-js-body bodies form))
@@ -152,39 +207,55 @@
                  (if (and (eq? kind 'name) (or constant? (assq (string->symbol (car (string-split (host-code-text body) "."))) params)))
                      'expression
                      kind)))
-         (number (add-js-function! name params result kind body))
+         (number (add-js-function! name params result kind body calls-back))
          (indices (iota (length params)))
          (given (map (lambda (i) (js-op (string-append "p" (number->string i)))) indices))
          (values (map (lambda (p v)
-                        (js-check (cdr p) (to-host name (car p) (cdr p) v) `(%trap 'host-argument ,v '#(,name ,(car p) ,(cdr p)))))
+                        (let ((trap `(%trap 'host-argument ,v '#(,name ,(car p) ,(cdr p)))))
+                          (if (js-function-type? (cdr p))
+                              (let* ((type (js-base (cdr p)))
+                                     (number `(if (procedure? ,v)
+                                                  (%js-function ,v ,(js-invoker name type) ,(js-signature-number (append (cadr type) (list (caddr type)))))
+                                                  ,trap)))
+                                (if (type-is? (cdr p) 'maybe) `(if ,v ,number #f) number))
+                              (js-check (cdr p) (to-host name (car p) (cdr p) v) trap))))
                       params given))
          (checked (map (lambda (i) (js-op (string-append "a" (number->string i)))) indices))
          (call (cons (js-op number) checked))
-         (failed `(%js-raise '#(,name) (%js-error))))     ; what was thrown is taken before the call: threads may switch at it
+         (failed `(raise (%js-failure '#(,name) (%js-error)))))     ; what was thrown is taken before the call: threads may switch at it
     (list given
           `(let ,(map list checked values)
-             ,(if (js-promise? result)
-                  (let ((ticket (js-op "t"))
-                        (buffers (append-map* (lambda (p v) (if (js-buffer? p) (list v) '())) params checked)))
+             ,(if (or calls-back (js-promise? result))
+                  (let* ((ticket (js-op "t"))
+                         (buffers (append-map* (lambda (p v) (if (js-buffer? p) (list v) '())) params checked))
+                         (take (cons (js-wait-op number) (cons ticket buffers))))
+                    ;; After a body that calls back, no thread may switch until we have looked: %js-done
                     `(let ((,ticket ,call))
-                       (if (%js-failed?) ,failed
-                           (begin (%js-await ,ticket)
-                                  ,(js-answer (cadr result) (cons (js-wait-op number) (cons ticket buffers)) failed)))))
+                       (if (%js-failed?)
+                           ,(if calls-back `(let ((,(js-op "e") (%js-error))) (%js-done) (raise (%js-failure '#(,name) ,(js-op "e")))) failed)
+                           (begin ,@(if (js-promise? result) (append (if calls-back '((%js-done)) '()) `((%js-await ,ticket))) '())
+                                  ,(if (and calls-back (not (js-promise? result)))
+                                       `(begin ,(js-answer result take `(begin (%js-done) ,failed) '(%js-done)))
+                                       (js-answer (js-settled-type result) take failed))))))
                   (js-answer result call failed))))))
 
-;; What a call returns, or raises
-(define (js-answer result call failed)
+;; What a call returns, or raises. after: what to do once nothing can get lost if threads switch
+(define (js-answer result call failed . after)
+  (define (then value)
+    (cond ((null? after) value)
+          ((eq? value (js-op "r")) `(begin ,(car after) ,value))
+          (else `(let ((,(js-op "v") ,value)) ,(car after) ,(js-op "v")))))
   (if (eq? result 'void)
-      `(begin ,call (if (%js-failed?) ,failed (if #f #f)))
+      `(begin ,call (if (%js-failed?) ,failed ,(then '(if #f #f))))
       (let* ((base (if (type-is? result 'maybe) (cadr result) result))
              (answer (js-op "r"))
              (rest (lambda (value) `(let ((,answer ,call)) (if (%js-failed?) ,failed ,value)))))
-        (cond ((js-text-type? base) (rest `(%js-answer ,answer)))
+        (cond ((js-text-type? base) (rest (if (null? after) `(%js-answer ,answer) `(begin ,(car after) (%js-answer ,answer)))))
               ((find-js-type base)    ; its record is made before the call, so that nothing can come between: see $js-adopt
                => (lambda (t)
                     `(let ((,(js-op "f") (%record ,(js-descriptor t) 0)))
-                       ,(rest `(%js-adopt ,answer ,(js-op "f"))))))
-              (else (rest answer))))))
+                       ,(rest (then `(%js-adopt ,answer ,(js-op "f")))))))
+              (else (rest (then answer)))))))
 
 ;; (define-host-type name (js "Class") [(release (js "text"))]). The class may be "", or a name that is no class: then there is nothing to check.
 (define (expand-js-type form)
@@ -216,22 +287,30 @@
 (define (append-map* f a b) (apply append (map f a b)))
 
 ;; What the program asks of the loader besides the bodies: see lib/js.scm
-(define js-runtime-imports '(("take" . "ii>") ("length" . "i>i") ("error" . ">i") ("message" . "i>i") ("drop" . "i>") ("settled" . "i>i")))
+(define js-runtime-imports '(("take" . "ii>") ("length" . "i>i") ("error" . ">i") ("message" . "i>i") ("drop" . "i>") ("settled" . "i>i")
+                             ("procedure" . "ii>i") ("moved" . "ii>") ("frame" . ">i") ("event" . ">i") ("own" . "i>i") ("threw" . "iii>") ("rejected" . "iii>i")
+                             ("forget" . "i>i") ("dropped" . ">i")))
 
 (define (js-parameter-letters f)
   (string-append* (append-map* (lambda (p i) (map car (js-operands (cdr p) i))) (js-function-params f) (iota (length (js-function-params f))))))
 (define (js-signature f)
-  (string-append (js-parameter-letters f) ">" (if (js-promise? (js-function-result f)) "i" (car (js-result (js-function-result f))))))
+  (string-append (js-parameter-letters f) ">" (if (js-two-step? f) "i" (car (js-result (js-function-result f))))))
 (define (js-wait-signature f)
-  (string-append "i" (string-append* (map (lambda (p) "i") (filter js-buffer? (js-function-params f)))) ">" (car (js-result (cadr (js-function-result f))))))
+  (string-append "i" (string-append* (map (lambda (p) "i") (filter js-buffer? (js-function-params f)))) ">" (car (js-result (js-settled-type (js-function-result f))))))
+(define (js-result-operands type)        ; of cNr: the value, as a parameter of this type
+  (if (eq? type 'void) '() (js-operands type 1)))
+(define (js-signature-imports s)
+  (let* ((k (car s)) (types (cdr s)) (n (- (length types) 1)) (result (list-ref types n)))
+    (append (map (lambda (i) (cons (js-argument-op k i) (string-append ">" (car (js-result (list-ref types i)))))) (iota n))
+            (list (cons (js-result-op k) (string-append "i" (string-append* (map car (js-result-operands result))) ">"))))))
 
 ;; (name . signature) of the imports of the module that is being written: none without js bodies
 (define (js-imports)
   (if (null? js-functions) '()
       (let ((l (reverse js-functions)))
         (append (map (lambda (f) (cons (js-op (js-function-number f)) (js-signature f))) l)
-                (map (lambda (f) (cons (js-wait-op (js-function-number f)) (js-wait-signature f)))
-                     (filter (lambda (f) (js-promise? (js-function-result f))) l))
+                (map (lambda (f) (cons (js-wait-op (js-function-number f)) (js-wait-signature f))) (filter js-two-step? l))
+                (append-map js-signature-imports (reverse js-signatures))
                 (map (lambda (i) (cons (js-op (car i)) (cdr i))) js-runtime-imports)))))
 
 (define (js-import-place name)          ; (module . field), or #f
@@ -244,17 +323,22 @@
   (define (call-template op result operands)
     (list op (cadr result) #f ((cadddr result) `(call ,op ,@operands))))
   (define (start f)
-    (let ((type (js-function-result f)))
-      (call-template (js-op (js-function-number f))
-                     (if (js-promise? type) (list "i" 'w 'fix (lambda (call) (fix `(i64.extend_i32_u ,call)))) (js-result type))
-                     (append-map* (lambda (p i) (map cdr (js-operands (cdr p) i))) (js-function-params f) (iota (length (js-function-params f)))))))
-  (define (wait f)                      ; operands: the number of the promise, and the buffers, to be copied back where they are now
-    (call-template (js-wait-op (js-function-number f)) (js-result (cadr (js-function-result f)))
+    (call-template (js-op (js-function-number f))
+                   (if (js-two-step? f) (list "i" 'w 'fix (lambda (call) (fix `(i64.extend_i32_u ,call)))) (js-result (js-function-result f)))
+                   (append-map* (lambda (p i) (map cdr (js-operands (cdr p) i))) (js-function-params f) (iota (length (js-function-params f))))))
+  (define (wait f)                      ; operands: the number of the answer, and the buffers, to be copied back where they are now
+    (call-template (js-wait-op (js-function-number f)) (js-result (js-settled-type (js-function-result f)))
                    (cons `(i32.wrap_i64 ,(unfix '($n 0)))
                          (map (lambda (i) `(i32.add (i32.wrap_i64 ($n ,(+ i 1))) (i 6))) (iota (length (filter js-buffer? (js-function-params f))))))))
   (append
-   (map start js-functions)
-   (map wait (filter (lambda (f) (js-promise? (js-function-result f))) js-functions))
+   (map start (remove js-function-calls-back js-functions))
+   (map wait (filter js-two-step? js-functions))
+   (append-map (lambda (s)
+                  (let* ((k (car s)) (types (cdr s)) (n (- (length types) 1)) (result (list-ref types n)))
+                    (cons (call-template (js-result-op k) (js-result 'void)
+                                         (cons `(i32.wrap_i64 ,(unfix '($n 0))) (map cdr (js-result-operands result))))
+                          (map (lambda (i) (call-template (js-argument-op k i) (js-result (list-ref types i)) '())) (iota n)))))
+                js-signatures)
    (list (runtime '%js-failed? 't `(i32.load 0 (i ,raised)) '(i 0))
          (runtime '%js-error 'w (fix `(i64.extend_i32_u (call ,(js-op "error")))) '(l 5))
          (runtime '%js-length 'w (fix `(i64.extend_i32_u (call ,(js-op "length") (i32.wrap_i64 ,(unfix '$1))))) '(l 5))
@@ -263,6 +347,20 @@
          (runtime '%js-take! 'n `(call ,(js-op "take") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))) '(seq))
          (runtime '%js-adopt 'w `(call $js-adopt (i32.wrap_i64 ,(unfix '$1)) $2) '(l 5))
          (runtime '%js-release 'n '(call $js-release $1) '(seq))
+         (runtime '%js-done 'n '(global.set inside (i32.sub (global.get inside) (i 1))) '(seq))
+         (runtime '%js-procedure 'w `(call $js-procedure $1 $2 (i32.wrap_i64 ,(unfix '$3))) '(l 5))
+         (runtime '%js-held 'w `(call $js-entry (i32.wrap_i64 ,(unfix '$1)) (i 0)) '(l 5))
+         (runtime '%js-invoker 'w `(call $js-entry (i32.wrap_i64 ,(unfix '$1)) (i 8)) '(l 5))
+         (runtime '%js-set-dispatcher! 'n '(call $js-store (i 0) $1 (l 0)) '(seq))
+         (runtime '%js-frame 'w (fix `(i64.extend_i32_u (call ,(js-op "frame")))) '(l 5))
+         (runtime '%js-event 'w (fix `(i64.extend_i32_s (call ,(js-op "event")))) '(l 5))
+         (runtime '%js-own 'w (fix `(i64.extend_i32_u (call ,(js-op "own") (i32.wrap_i64 ,(unfix '$1))))) '(l 5))
+         (runtime '%js-threw 'n `(call ,(js-op "threw") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))
+                                        (i32.wrap_i64 (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $2) (i 2))) (l 16)))) '(seq))
+         (runtime '%js-rejected 't `(call ,(js-op "rejected") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))
+                                          (i32.wrap_i64 (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $2) (i 2))) (l 16)))) '(i 0))
+         (runtime '%js-forget 'w (fix `(i64.extend_i32_u (call $js-forget $1))) '(l 5))
+         (runtime '%js-dropped 'w (fix `(i64.extend_i32_u (call $js-dropped))) '(l 5))
          ;; Has this record a field 4?
          (list '%js-carries? 't #f '(i64.gt_u (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 2))) (l 16)) (l 4))))))
 
@@ -275,13 +373,91 @@
 (add-primitive! '%js-adopt 2 'any)
 (add-primitive! '%js-release 1 'none)
 (add-primitive! '%js-carries? 1 'bool)
+(add-primitive! '%js-done 0 'none)
+(add-primitive! '%js-procedure 3 'fix)
+(add-primitive! '%js-held 1 'any)
+(add-primitive! '%js-invoker 1 'any)
+(add-primitive! '%js-set-dispatcher! 1 'none)
+(add-primitive! '%js-frame 0 'fix)
+(add-primitive! '%js-event 0 'fix)
+(add-primitive! '%js-own 1 'fix)
+(add-primitive! '%js-threw 2 'none)
+(add-primitive! '%js-rejected 2 'bool)
+(add-primitive! '%js-forget 1 'fix)
+(add-primitive! '%js-dropped 0 'fix)
+
+;; A procedure of ours that runs for JavaScript, during a call: it must come back the way it was called. So it must not wait; and a continuation
+;; from outside of it must not be called inside, where `base' says how deep its frame is from the top of the stack.
+(define (js-error-operation text) (trap text 'self '(l 5)))
+(define (no-waiting) `((if (global.get depth) (,(js-error-operation "a procedure that JavaScript calls during a call cannot wait")))))
+(define (staying to) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i32.lt_u (i32.sub (global.get high) ,to) (global.get base)))
+                           (,(js-error-operation "a callback cannot be left by a continuation")))))
+(define (no-continuing) `((if (global.get depth) (,(js-error-operation "a continuation cannot be called inside a callback")))))
+;; The export _back: JavaScript calls the procedure of this number, during a call. $back-end returns to it.
+(define (js-entry-functions)
+  `((_back ((id i)) "" ((sp i) (hp i))
+      (set sp (global.get back-sp)) (set hp (global.get back-hp))
+      (global.set depth (i32.add (global.get depth) (i 1)))
+      ,(push-frame '$back-end '(i64.extend_i32_u (global.get base)))
+      (global.set base (i32.sub (global.get high) sp))
+      (return_call $call-1 sp hp (call $js-entry (i 0) (i 0)) ,(fix '(i64.extend_i32_u id))))
+    (segment $back-end ()
+      (if (i32.eqz (global.get depth)) (,(trap 'callback-over '(l 5) '(l 5))))
+      (global.set base (i32.wrap_i64 ,(saved 1)))
+      ,(pop-frame 1)
+      (global.set depth (i32.sub (global.get depth) (i 1)))
+      (global.set back-sp sp) (global.set back-hp hp)
+      (return))))
 
 ;; What the runtime has for objects, src/wasm-runtime.scm: the table at `handles', [address][bytes][new since the last collection][how many may be new].
 ;; Entry n is the record that stands for the object in slot n, or 0. The collector does not look there: an object that nobody else refers to is gone, and
 ;; its slot is emptied. So the same object has the same record, and `eq?' works.
 (define (js-runtime-functions)
   (define at `(i32.add (i32.load 0 (i ,handles)) (i32.shl slot (i 3))))
-  `(($js-adopt ((slot i) (fresh L)) "L" ((p i) (w L) (bytes i) (new i))         ; the record of the slot; if it has none, fresh
+  (define (procedure-entry id at) `(i32.add (i32.load 0 (i ,procedures)) (i32.add (i32.shl ,id (i 4)) ,at)))
+  ;; A call of a body that calls back: the body's procedures run on our stack and allocate in our heap, above what is there now. So we publish where
+  ;; both are, and take them back afterwards: a collection moves them.
+  (define (starting f)
+    (let* ((n (js-function-number f)) (params (js-function-params f))
+           (names (map (lambda (i) (string->symbol (string-append "p" (number->string i)))) (iota (length params)))))
+      (define (fill x)
+        (cond ((not (pair? x)) x)
+              ((eq? (car x) '$n) (list-ref names (cadr x)))
+              ((eq? (car x) '%n) (flonum-value (list-ref names (cadr x))))
+              ((memq (car x) '(l i d)) x)
+              (else (map fill x))))
+      `(procedure (,(js-op n) ,@names) ((r i))
+         (global.set back-sp sp) (global.set back-hp hp)
+         (global.set inside (i32.add (global.get inside) (i 1)))
+         (set r (call ,(js-op n) ,@(append-map* (lambda (p i) (map (lambda (o) (fill (cdr o))) (js-operands (cdr p) i))) params (iota (length params)))))
+         (set sp (global.get back-sp)) (set hp (global.get back-hp))
+         ,(return-word (fix '(i64.extend_i32_u r))))))
+  `(,@(map starting (filter js-function-calls-back js-functions))
+    ;; The procedures that JavaScript holds, and what calls them, by number; number 0: the dispatcher. They are roots: see $collect
+    ($js-store ((n i) (procedure L) (invoker L)) "" ((bytes i) (new i) (p i))
+      (set bytes (i32.load 4 (i ,procedures)))
+      (if (i32.ge_u (i32.shl n (i 4)) bytes)
+          ((set new (i32.add (i32.shl n (i 5)) (i 1024)))
+           (set p (call $place new))
+           (memory.copy p (i32.load 0 (i ,procedures)) bytes)
+           (i32.store 0 (i ,procedures) p) (i32.store 4 (i ,procedures) new)))
+      (i64.store 0 ,(procedure-entry 'n '(i 0)) procedure)
+      (i64.store 0 ,(procedure-entry 'n '(i 8)) invoker)
+      (return))
+    ($js-entry ((n i) (at i)) "L" () (return (i64.load 0 ,(procedure-entry 'n 'at))))
+    ($js-procedure ((procedure L) (invoker L) (kind i)) "L" ((n i))       ; the number of a procedure: the same one for the same procedure and signature
+      (set n (call ,(js-op "procedure") (i32.wrap_i64 procedure) kind))
+      (call $js-store n procedure invoker)
+      (return ,(fix '(i64.extend_i32_u n))))
+    ($js-forget ((procedure L)) "i" ((n i))                                 ; host-release!: was it held?
+      (set n (call ,(js-op "forget") (i32.wrap_i64 procedure)))
+      (if n ((call $js-store n (l 0) (l 0))))
+      (return n))
+    ($js-dropped () "i" ((n i))                                              ; JavaScript has dropped the function of this number: 0 if none
+      (set n (call ,(js-op "dropped")))
+      (if n ((call $js-store n (l 0) (l 0))))
+      (return n))
+    ($js-adopt ((slot i) (fresh L)) "L" ((p i) (w L) (bytes i) (new i))         ; the record of the slot; if it has none, fresh
       (if (i32.eqz slot) ((return (l #x05))))
       (set bytes (i32.load 4 (i ,handles)))
       (if (i32.ge_u (i32.shl slot (i 3)) bytes)
@@ -367,54 +543,70 @@
                   ((string) (string-append "return rt.keepString(" v ", " maybe ");"))
                   (else (string-append "return rt.keepBytes(" v ", " maybe ");")))))))
 
-;; One import. answer: statements; they are inside of a try, and `after' is done in any case.
-(define (js-wrapper name in type before answer after)
-  (let ((letter (car (js-result type))))
-    (string-append "    \"" name "\": (" (string-join in ", ") ") => { "
-                   (string-append* (map (lambda (s) (string-append s " ")) before))
-                   "try { " answer " } catch (e) { rt.fail(e); " (cond ((equal? letter "") "") ((equal? letter "L") "return 0n; ") (else "return 0; ")) "}"
-                   (if (null? after) "" (string-append " finally { " (string-join after " ") " }"))
-                   " },\n")))
+;; One import, which returns a value of this wasm type. answer: statements; they are inside of a try, and `after' is done in any case.
+(define (js-wrapper name in letter before answer after)
+  (string-append "    \"" name "\": (" (string-join in ", ") ") => { "
+                 (string-append* (map (lambda (s) (string-append s " ")) before))
+                 "try { " answer " } catch (e) { rt.fail(e); " (cond ((equal? letter "") "") ((equal? letter "L") "return 0n; ") (else "return 0; ")) "}"
+                 (if (null? after) "" (string-append " finally { " (string-join after " ") " }"))
+                 " },\n"))
+
+;; A value of ours, of this type, from the imports' parameters a (and n, for where a text ends): the expression that JavaScript gets
+(define (js-given type a n)
+  (let ((b (js-base type)))
+    (cond ((eq? b 'string) (string-append "rt.string(" a ", " n ")"))
+          ((eq? b 'bytes) (string-append "rt.bytes(" a ", " n ")"))
+          ((find-js-type b) (string-append "rt.object(" a ")"))
+          ((type-is? b 'function)
+           (let ((types (append (cadr b) (list (caddr b)))))
+             (string-append "rt.function(" a ", " (if (eq? (caddr b) 'void) "false" "true") ")")))
+          ((eq? b 'bool) (string-append a " !== 0"))
+          ((memq b '(char char32)) (string-append "String.fromCodePoint(" a ")"))
+          (else a))))
 
 (define (js-glue f)
-  (let* ((params (js-function-params f)) (result (js-function-result f)) (promise? (js-promise? result))
+  (let* ((params (js-function-params f)) (result (js-function-result f)) (settled (js-settled-type result))
          (number (number->string (js-function-number f)))
          (in '()) (given '()) (before '()) (after '()) (buffers '()))
     (for-each
      (lambda (p i)
-       (let* ((type (cdr p)) (b (if (type-is? type 'maybe) (cadr type) type)) (i (number->string i)) (a (string-append "a" i)))
-         (cond ((js-text-type? b)
-                (set! in (append in (list a (string-append "n" i))))
-                (case b
-                  ((string) (set! given (append given (list (string-append "rt.string(" a ", n" i ")")))))
-                  ((bytes) (set! given (append given (list (string-append "rt.bytes(" a ", n" i ")")))))
-                  (else (set! before (append before (list (string-append "const b" i " = rt.bytes(" a ", n" i ");"))))
-                        (set! after (append after (list (string-append "rt.back(b" i ", " a ");"))))
-                        (set! buffers (append buffers (list (string-append "b" i))))
-                        (set! given (append given (list (string-append "b" i)))))))
-               ((find-js-type b)
-                (set! in (append in (list a)))
-                (set! given (append given (list (string-append "rt.object(" a ")")))))
-               (else
-                (set! in (append in (list a)))
-                (set! given (append given (list (case b
-                                                  ((bool) (string-append a " !== 0"))
-                                                  ((char char32) (string-append "String.fromCodePoint(" a ")"))
-                                                  (else a)))))))))
+       (let* ((type (cdr p)) (b (js-base type)) (i (number->string i)) (a (string-append "a" i)) (n (string-append "n" i)))
+         (set! in (append in (if (js-text-type? b) (list a n) (list a))))
+         (if (eq? b 'buffer)
+             (begin (set! before (append before (list (string-append "const b" i " = rt.bytes(" a ", " n ");"))))
+                    (set! after (append after (list (string-append "rt.back(b" i ", " a ");"))))
+                    (set! buffers (append buffers (list (string-append "b" i))))
+                    (set! given (append given (list (string-append "b" i)))))
+             (set! given (append given (list (js-given type a n)))))))
      params (iota (length params)))
     (let ((call (string-append "tower$" number "(" (string-join given ", ") ")")))
-      (if (not promise?)
-          (js-wrapper number in result before (js-convert result call) after)
-          ;; Buffers go back when the promise has been settled, to where they are then
-          (let ((back (map (lambda (i) (string-append "q" (number->string i))) (iota (length buffers)))))
+      (if (not (js-two-step? f))
+          (js-wrapper number in (car (js-result result)) before (js-convert result call) after)
+          ;; The answer is kept until the program takes it. Buffers go back then, to where they are then.
+          (let ((back (map (lambda (i) (string-append "q" (number->string i))) (iota (length buffers))))
+                (kept (string-append "[" (string-join buffers ", ") "]")))
             (string-append
-             (js-wrapper number in 'int32 before (string-append "return rt.promise(" call ", [" (string-join buffers ", ") "]);") '())
-             (js-wrapper (string-append number "w") (cons "t" back) (cadr result) '()
+             (js-wrapper number in "i" before
+                         (string-append "return rt." (if (js-promise? result) "promise" "answered") "("
+                                        (if (js-function-calls-back f) (string-append "rt.during(() => " call ")") call) ", " kept ");")
+                         '())
+             (js-wrapper (string-append number "w") (cons "t" back) (car (js-result settled)) '()
                          (string-append "const s = rt.settled(t); "
                                         (string-append* (map (lambda (q i) (string-append "rt.back(s.buffers[" (number->string i) "], " q "); "))
                                                              back (iota (length back))))
-                                        "if (s.failed) throw s.error; " (js-convert (cadr result) "s.value"))
+                                        "if (s.failed) throw s.error; " (js-convert settled "s.value"))
                          '())))))))
+
+;; The imports of a signature: the arguments of the current call, and its result
+(define (js-signature-glue s)
+  (let* ((k (number->string (car s))) (types (cdr s)) (n (- (length types) 1)) (result (list-ref types n)))
+    (string-append
+     (string-append* (map (lambda (i)
+                            (js-wrapper (string-append "c" k "a" (number->string i)) '() (car (js-result (list-ref types i))) '()
+                                        (js-convert (list-ref types i) (string-append "rt.argument(" (number->string i) ")")) '()))
+                          (iota n)))
+     (js-wrapper (string-append "c" k "r") (cons "c" (if (eq? result 'void) '() (if (js-text-type? (js-base result)) '("a1" "n1") '("a1")))) "" '()
+                 (string-append "rt.result(c, " (if (eq? result 'void) "undefined" (js-given result "a1" "n1")) ");") '()))))
 
 (define (js-type-text t)
   (let ((n (number->string (js-type-number t))) (name (symbol->string (js-type-name t))) (class (js-type-class t)) (release (js-type-release t)))
@@ -434,7 +626,7 @@
                    (string-append* (map (lambda (t) (let ((n (number->string (js-type-number t))))
                                                       (if (equal? (js-type-release t) "") "" (string-append "    rt.release(" n ", tower$release" n ");\n"))))
                                         types))
-                   "    return {\n" (string-append* (map js-glue l)) "    };\n};\n")))
+                   "    return {\n" (string-append* (map js-glue l)) (string-append* (map js-signature-glue (reverse js-signatures))) "    };\n};\n")))
 (define (js-module-name) (string-append "js:" (number->string (bitwise-and (content-hash (js-code)) #xFFFFFFFFFFFFFFF) 16)))
 
 (define (js-file)

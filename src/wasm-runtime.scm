@@ -43,6 +43,7 @@
 (define subscriptions 2112)              ; for poll_oneoff
 (define raised 2132)                     ; 1 if the js body just called has thrown: src/host-js.scm
 (define handles 2144)                    ; objects of JavaScript: see `js-runtime-functions' there
+(define procedures 2160)                 ; those of ours that JavaScript holds: a table like those of the scheduler
 (define left 2128)                       ; 1 if the program has only returned to let JavaScript go on: see $schedule
 (define tables-with-values (list woken others sleepers waiters))
 (define (table-place t) `(i32.load 0 (i ,t))) (define (table-bytes t) `(i32.load 4 (i ,t))) (define (table-first t) `(i32.load 8 (i ,t))) (define (table-count-of t) `(i32.load 12 (i ,t)))
@@ -58,7 +59,8 @@
     (space i 0) (spare i 0) (size i ,first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
-    ,@(if (null? js-functions) '() '((crowded i 0)))
+    ,@(if (null? js-functions) '()
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.
@@ -169,6 +171,7 @@
        (return))
      (_resume () "" () (i32.store 0 (i ,left) (i 0)) (return_call $schedule (global.get kept)))
      (segment $end () (return))
+     ,@(if (null? js-functions) '() (js-entry-functions))
      ($fatal ((from i) (bytes i)) "" ()
        (i32.store 0 (i 16) from) (i32.store 0 (i 20) bytes)
        (drop (call fd_write (i 2) (i 16) (i 1) (i 24)))
@@ -201,6 +204,8 @@
        (if (i32.lt_s bytes (i 0)) ((return_call $wait-for-file sp hp (i32.sub (i -1) bytes))))
        (if ,(if (null? js-functions) (no-room? 'bytes) `(i32.or ,(no-room? 'bytes) (global.get crowded))) ((return_call $collect sp hp bytes)))
        (global.set limit (i ,wasm-reserve)) (global.set alarms (i 0))
+       ;; While a procedure of ours runs for JavaScript, no thread switches
+       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(return-word '(l #x35))))))
        (if (global.get leaving) ((global.set leaving (i32.or (global.get leaving) (i 1))) ,(return-word '(l #x35))))
        (if (i64.eq (global.get thread) (l 5)) (,(return-word '(l #x35))))
        (global.set alarms (i 1))
@@ -250,11 +255,12 @@
               `((l ,(+ roots (* 8 (length root-globals)))) (i64.extend_i32_u end) (i64.extend_i32_u (global.get symbols))))
        ,@(map (lambda (t) `(if ,(table-bytes t)            ; an end of 0 has a meaning of its own
                                ((set free (call %copy-reachable! (i64.extend_i32_u ,(table-place t)) (i64.extend_i32_u (i32.add ,(table-place t) ,(table-bytes t))) free from from-end)))))
-              tables-with-values)
+              (if (null? js-functions) tables-with-values (cons procedures tables-with-values)))
        (set free (call %copy-symbol-values! (i64.extend_i32_u (global.get table)) (i64.extend_i32_u (global.get slots)) free from from-end))
        (set free (call %copy-reachable! (i64.extend_i32_u (global.get spare)) (l 0) free from from-end))      ; and what these point to
        ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ roots (* 8 i)) (i 0)))) root-globals (iota (length root-globals)))
-       ,@(if (null? js-functions) '() '((call $js-sweep from from-end)))
+       ,@(if (null? js-functions) '() `((call $js-sweep from from-end)
+                                        (if ,(table-bytes procedures) ((call ,(js-op "moved") ,(table-place procedures) ,(table-bytes procedures))))))
        (set hp (i32.wrap_i64 free))
        (set alive (i32.add n (i32.sub hp (global.get spare))))
        (set from (i64.extend_i32_u (choose i new (choose i (i32.eq new old) old (i32.add new (global.get size))) (global.get space))))
@@ -865,6 +871,7 @@
      (procedure (%suspend f) ()                            ; f must not be interrupted before it has shown the thread to others
        ,(space-for '(i 0))
        ,(unless-ok (closure-word? 'f) (trap 'call 'f '(l 5)))
+       ,@(if (null? js-functions) '() (no-waiting))
        (call $save-thread sp)
        (set sp (i32.sub (global.get high) (i 24)))
        (global.set leaving (i 256))
@@ -884,7 +891,7 @@
        (call $add (i ,others) (global.get thread))
        (return_call $schedule hp))
      (procedure (%poke t) () (if (i64.eq t (global.get thread)) (,alarm)) ,(return-word '(l #x35)))
-     (procedure (%schedule) () (return_call $schedule hp))
+     (procedure (%schedule) () ,@(if (null? js-functions) '() (no-waiting)) (return_call $schedule hp))
      (segment $schedule-again () (return_call $schedule hp))          ; what a new thread returns to
      ($schedule ((hp i)) "" ((sp i) (t L) (resume L) (what L))         ; forget the stack, run another thread
        (set sp (global.get high))
@@ -969,13 +976,15 @@
             (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
        (set to (call $cut sp self))
        (if (i32.eqz to) (,(trap 'exit-over 'self '(l 5))))
+       ,@(if (null? js-functions) '() (staying 'to))
        (set sp to)
        (global.set dynamic ,(field-of 'self 2))
        ,(return-word 'x))
      (procedure (%call-at k f) ((to i))
-       (if (i64.eq ,(field-of 'k 1) (entry $continue)) ((set to (call $install ,(field-of 'k 2))))
+       (if (i64.eq ,(field-of 'k 1) (entry $continue)) (,@(if (null? js-functions) '() (no-continuing)) (set to (call $install ,(field-of 'k 2))))
            ((set to (call $cut sp k))
             (if (i32.eqz to) (,(trap 'exit-over 'k '(l 5))))
+            ,@(if (null? js-functions) '() (staying 'to))
             (global.set dynamic ,(field-of 'k 2))))
        (global.set argc (i 0))
        (return_call $call-other to hp f))
