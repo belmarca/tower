@@ -559,12 +559,22 @@
             .then(() => { f.id = 0; promises.delete(coming.id); }));           // whoever waits finds no such promise, and goes on
         return f.id = coming.id;
     }
+    // The program's section is read once: it names all that the program defines, and is long. Slots are taken many at a time: a table that grows is copied.
+    let ours, free = 0, slots = 0;
+    const interfaceOf = () => ours === undefined ? ours = /^\(tower-base (-?\d+) /.exec(about(program.module)) : ours;
+    const takeSlots = n => {
+        if (n > slots) { slots = Math.max(n, 65536); free = program.exports.funcref.grow(slots); }
+        const first = free;
+        free += n;
+        slots -= n;
+        return first;
+    };
     function loadModule(p, n, buffer, size) {
         const path = text(bytesAt(p, n));
         let module, sizes;
         if (loaded.has(path)) { view().setBigInt64(buffer >>> 0, 0n, true); return 0; }
         try {
-            const wanted = /^\(tower-base (-?\d+) /.exec(about(program.module));
+            const wanted = interfaceOf();
             if (!wanted) throw new Error("this program was not made for modules: see --with-modules");
             const f = fetched.get(path);
             if (f && !f.id) fetched.delete(path);
@@ -577,7 +587,7 @@
             bytesAt(buffer, message.length).set(message);
             return message.length;
         }
-        const data = program.exports.$place(Number(sizes[2])) >>> 0, table = program.exports.funcref.grow(Number(sizes[3]));
+        const data = program.exports.$place(Number(sizes[2])) >>> 0, table = takeSlots(Number(sizes[3]));
         const instance = new WebAssembly.Instance(module, { base: program.exports,
             module: { "data-base": data, data64: BigInt(data), "table-base": table, code64: BigInt(8 * table) } });
         loaded.add(path);                           // before it runs: modules may load each other
