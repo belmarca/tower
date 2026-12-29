@@ -32,6 +32,7 @@
 (include "facts.scm")
 (include "improve.scm")
 (include "inline.scm")
+(include "kinds.scm")
 (include "places.scm")
 (include "complex.scm")
 (include "low.scm")

@@ -19,6 +19,7 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
     IR, a tree in which each result has a name docs/IR.md
       | clean                                  src/improve.scm
       | places: types of the whole program     src/places.scm          repeated until nothing changes
+      |   and the kinds of objects there are   src/kinds.scm           only with --whole
       | specialize-types, sweep                src/improve.scm, src/facts.scm
       |   and inline, in the same walk         src/inline.scm
       | check                                  src/ir-check.scm        always; a mistake stops the compiler

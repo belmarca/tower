@@ -132,7 +132,6 @@
 ;; Syntax: a real number; or one or none, then one with a sign, or only a sign, then i; or a@b, for polar coordinates.
 ;; Prefixes are for both parts. rectangular and polar make the number of the parts.
 (define (%parse-any-number s radix) (%parse-parts s radix %rectangular %polar))
-(define (%number-syntax? s) (if (%parse-parts s 10 (lambda (a b) 0) (lambda (r angle) 0)) #t #f)) ; this makes none
 (define (%parse-parts s radix rectangular polar)
   (or (%parse-number s radix)
       (let ((end (string-length s)))
