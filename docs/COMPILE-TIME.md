@@ -7,6 +7,22 @@ processor time, least of several runs by turns, on a machine with other work; wi
 of Scheme and becomes 945,000 lines of C, 37 MB. The headers and macros cost nearly nothing. So only two things help: less code, or fewer passes. gcc's passes earn their time in programs
 and in the library, but not in the compiler itself.
 
+## `tower run` after an edit
+
+A program of one line, changed each time; elapsed, median of 10, load 5 to 10 (29 December 2026): 0.22 s before, 0.12 s now. Where the time was, of a run of 0.31 s under `strace`:
+
+| | ms | now |
+|---|--:|---|
+| our compiler | 70 | |
+| gcc: cc1 | 104 | 60 |
+| the shell, `mkdir`, `awk`, `xargs`, `cp`, `mv`, `rm`: 25 processes | 70 | one shell; directories and names are changed by calls of the system |
+| `ld -r`, `objcopy`, and gcc once more to link | 40 | 20: the same gcc links |
+
+What cc1 did with 120 lines was not our macros (vm.h: 7 ms), nor its optimizer. **gcc 16 takes about 10 ms each time that it goes from a function with `preserve_none` to an ordinary one, or back**: it sets up its tables of
+registers anew. 20 segments and 20 ordinary functions take 75 ms one kind after the other, and 610 by turns. In the program there were three low-level procedures, all in line, that gcc compiled once more as functions of their own, for calls from
+other parts. There are no other parts, so with `-DONE_PART` (runtime/c/vm.h) they are `static`, and gone. In larger programs it matters less: without `preserve_none`, which we want, parts of the library would take 13 to 15% less, parts of
+the compiler nothing.
+
 ## The development loop
 
 You change a line of the compiler, the library or the runtime, and want a system that works, soon. `make quick` does this. It was made faster on 29 December 2026.
