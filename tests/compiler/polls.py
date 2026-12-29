@@ -3,7 +3,8 @@
 src/ir-check.scm) sees where tests are, but not that backend-c.scm leaves out the first one of a loop, repeats the body of a tiny loop between
 two of them, and that counted.scm makes many rounds without. (After a review by Astra, December 2026, who asked for this test.)
 
-1. In each function of C: no way from a label back to it that has no test.
+1. In each function of C: no way from a label back to it that has no test. (In code under (declare (not interrupts-enabled)) the test asks only
+   for collections: QUIET_ and NO_COLLECT in vm.h.)
 2. Between two tests, the space of one round is not taken twice: a round that allocates is not repeated.
 3. Counted rounds stop at FAST_ROUNDS.
 
@@ -13,7 +14,7 @@ Not seen: calls (each segment tests, or its callee does: check-tests), and low-l
 import os, re, subprocess, sys, tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
-POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT)\b')
+POLL = re.compile(r'\b(NO_INTERRUPT|NO_COLLECT|(QUIET_)?SPACE_FOR|(QUIET_)?POLL\w*|STACK_LEFT)\b')
 LABEL = re.compile(r'\s*(\w+):(?!:)')
 GOTO = re.compile(r'\bgoto (\w+);')
 

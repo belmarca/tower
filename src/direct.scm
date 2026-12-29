@@ -18,12 +18,13 @@
 
 (define (may-stop? s)                    ; operation s
   (and (pair? s)
-       (not (memq (car s) '(quote proc free self %global closure-set! cell-ref)))
+       (not (memq (car s) '(quote proc free self %global closure-set! cell-ref %uninterrupted %inlining)))
        (let ((p (primitive (car s)))) (not (and p (primitive-flag? p 'pure) (not (primitive-flag? p 'alloc)))))))
 (define (effect? s)
   (and (pair? s)
        (or (and (memq (car s) '(set-global! cell-set!)) #t)
-           (let ((p (primitive (car s)))) (and p (not (primitive-flag? p 'pure)) (not (primitive-flag? p 'fails)))))))
+           (let ((p (and (not (memq (car s) '(%uninterrupted %inlining))) (primitive (car s)))))     ; those are marks: see declare.scm
+             (and p (not (primitive-flag? p 'pure)) (not (primitive-flag? p 'fails)))))))
 (define (contains-effect? t)
   (some-part? (lambda (t) (case (car t) ((let) (effect? (caddr t))) ((do) (effect? (cadr t))) (else #f))) t))
 
@@ -269,10 +270,13 @@
       ((return) #t)
       ((let) (and (simple? (caddr t)) (leaf? (cadddr t))))
       ((if) (or (leaf? (caddr t)) (leaf? (cadddr t))))
+      ((do) (and (mark? (cadr t)) (leaf? (caddr t))))
       (else #f)))
+  (define (mark? s) (and (memq (car s) '(%uninterrupted %inlining)) #t))      ; see declare.scm
   (define (simple? s) (and (not (effect? s)) (= (words-of s) 0)))
   (cond ((not (leaf? t)) (emit "    " (stop-c) ";\n"))
         ((eq? (car t) 'let) (emit-op (cadr t) (caddr t)) (emit-leaves (cadddr t)))
+        ((eq? (car t) 'do) (emit-leaves (caddr t)))
         ((eq? (car t) 'if)
          (emit "    if (" (condition-c (cadr t)) ") {\n") (emit-leaves (caddr t))
          (emit "    } else {\n") (emit-leaves (cadddr t)) (emit "    }\n"))

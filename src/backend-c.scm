@@ -831,7 +831,7 @@
     ((goto return) #t)
     (else #f)))
 (define (repeatable? s)                  ; can s be done twice without anybody noticing? (%line and %blame! are for us)
-  (or (atom? s) (memq (car s) '(free self global %global cell-ref %line %blame!)) (op-flag? (car s) 'pure) (op-flag? (car s) 'fails)))
+  (or (atom? s) (memq (car s) '(free self global %global cell-ref %line %blame! %uninterrupted %inlining)) (op-flag? (car s) 'pure) (op-flag? (car s) 'fails)))
 
 (define (operation-cost x s)             ; for x = s
   (define (result) (if (and x (flonum-var? x)) 0 2))
