@@ -47,6 +47,14 @@ CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-
 $limited "$root/tools/compile-and-run" "$here/places.scm"
 #@ places-checked long
 TOWER_CHECK_TYPES=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/places.scm"
+#@ in-place-seed
+$limited "$root/build/seed" "$here/in-place.scm"
+#@ in-place
+$limited "$root/tools/compile-and-run" "$here/in-place.scm" 1000000
+#@ in-place-ir
+python "$here/in-place.py"                               # what is gone, and what stays
+#@ in-place-checked long
+TOWER_CHECK_TYPES=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/in-place.scm" 5000
 #@ direct
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 #@ direct-checked long

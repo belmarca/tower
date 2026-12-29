@@ -2,7 +2,8 @@
 ;; the whole program finds behind a variable or field. Whatever becomes of them, the program does the same. Prints nothing but the last line if good.
 ;; An argument says how many turns the loops make, which need constant space.
 
-(define turns (let ((l (command-line))) (if (pair? (cdr l)) (string->number (cadr l)) 1000)))
+(include "../../lib/all.scm")
+(define turns (let ((l (command-line))) (if (pair? l) (string->number (car l)) 1000)))
 (define failures 0)
 (define (check name got wanted)
   (if (not (equal? got wanted))

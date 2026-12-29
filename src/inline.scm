@@ -12,7 +12,7 @@
 ;; The parameters become the arguments, which are atoms and have been computed; captured variables become those that the closure was made with. A `return' becomes
 ;; a jump to what follows the call, and a tail call a call before this jump. Where the call was a tail call, both stay what they are.
 
-(define small-limit 12)                  ; operations of a procedure that may be copied
+(define small-limit 5)                   ; operations of a procedure that may be copied
 (define once-limit 200)                  ; of one that has a single call
 (define inline-limit-here 400)           ; all that comes into one procedure
 (define inline-budget 0)
