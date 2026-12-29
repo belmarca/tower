@@ -3096,3 +3096,6 @@ no-such-variable => exception: Unbound variable: no-such-variable
 (keyword? (call-with-input-string "#:foo:" read)) => #t
 (call-with-input-string "#!fold-case (ABC |DeF| \"Gh\" Foo: #\\SPACE #\\NEWLINE)" read) => (abc DeF "Gh" foo: #\space #\newline)
 (call-with-input-string "#;#0=1 #0#" read) => 1
+(call-with-input-string "#(#s8(-1 2) #u16(3) #s16() #u32(4) #s32(-5) #u64(18446744073709551615) #s64(-6) #f32(1.5 0.1) #f64(2.) #u8(255))" read) => #(#s8(-1 2) #u16(3) #s16() #u32(4) #s32(-5) #u64(18446744073709551615) #s64(-6) #f32(1.5 .10000000149011612) #f64(2.) #u8(255))
+(call-with-input-string "#u16(70000)" read) => exception: Unsigned 16 bit exact integer expected
+(s8vector? (call-with-input-string "#s8(1)" read)) => #t
