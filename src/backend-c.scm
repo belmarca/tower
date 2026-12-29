@@ -1757,6 +1757,14 @@
 
 (define include-source? #f)
 
+(define (describe-procedure! info)
+  (set! this-description (map (lambda (d) (info-constant! d))
+                              (list (or (car info) 'lambda) (cadr info) (caddr info)
+                                    (car (cadddr info))    ; position
+                                    (and include-source? (cdr (cadddr info))))))
+  (set! this-info (image-object! (image-info c-image) 2 this-description))
+  (set! info-by-line '()))
+
 (define (emit-procedure proc)
   (match proc
     ((_ label params rest? nfree body info)
@@ -1764,13 +1772,8 @@
        (set! this-procedure name)
        (set! closure? (> nfree 0))
        (set! place-count 0)
-       (set! this-description (map (lambda (d) (info-constant! d))
-                                   (list (or (car info) 'lambda) (cadr info) (caddr info)
-                                         (car (cadddr info))         ; position
-                                         (and include-source? (cdr (cadddr info))))))
-       (set! this-info (image-object! (image-info c-image) 2 this-description))
+       (describe-procedure! info)
        (bind-variable! label)
-       (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '()) (set! resumed-segments '())
        (set! label-code '())

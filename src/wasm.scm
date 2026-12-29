@@ -1,0 +1,250 @@
+;; An assembler for WebAssembly: from S-expressions to the bytes of a module. No other program is needed.
+;;
+;; The code is written as trees, operands inside of their operation, as in the text format of WebAssembly:
+;;
+;;     (i64.add (local.get 3) (i64.const 1))
+;;
+;; What is shorter or different here:
+;;     x                       a symbol: the local variable of that name, in a function written by hand
+;;     (i n) (l n)             i32.const, i64.const
+;;     (l (fix n))             the word of the fixnum n;  (l (raw high low)): two halves of 32 bits
+;;     (d x)                   f64.const, x is a flonum
+;;     (set x e)               local.set
+;;     (if c (s ...) (s ...))  statements;  (choose type c a b): the same with a value
+;;     (block l s ...) (loop l s ...) (br l) (br_table (l ...) l e)     l: any object, compared with eq?
+;;     (call f e ...) (return_call f e ...)      f: a function, or the name of one
+;;     (return_call_indirect signature e ... index)
+;;     (T.load offset address) (T.store offset address value)
+;; A signature is a string, such as "iiL>L": parameters, >, results; i is i32, L is i64, D is f64.
+
+;; ---- Bytes ------------------------------------------------------------------------------
+
+(define-record wasm-bytes string fill)
+(define (wasm-new-bytes) (make-wasm-bytes (make-string 256 0) 0))
+(define (wasm-bytes-reserve! b n)
+  (let ((need (+ (wasm-bytes-fill b) n)) (size (string-length (wasm-bytes-string b))))
+    (if (> need size)
+        (let ((new (make-string (* 2 need) 0)))
+          (string-copy! new 0 (wasm-bytes-string b) 0 (wasm-bytes-fill b))
+          (set-wasm-bytes-string! b new)))))
+(define (wasm-put-byte! b x)
+  (wasm-bytes-reserve! b 1)
+  (byte-set! (wasm-bytes-string b) (wasm-bytes-fill b) x)
+  (set-wasm-bytes-fill! b (+ (wasm-bytes-fill b) 1)))
+(define (wasm-put-string! b s) (wasm-put-part! b s (string-length s)))
+(define (wasm-put-part! b s n)
+  (wasm-bytes-reserve! b n)
+  (string-copy! (wasm-bytes-string b) (wasm-bytes-fill b) s 0 n)
+  (set-wasm-bytes-fill! b (+ (wasm-bytes-fill b) n)))
+(define (wasm-put-bytes! b other) (wasm-put-part! b (wasm-bytes-string other) (wasm-bytes-fill other)))
+
+(define (wasm-put-unsigned! b n)              ; LEB128
+  (if (< n 128) (wasm-put-byte! b n)
+      (begin (wasm-put-byte! b (bitwise-or 128 (bitwise-and n 127))) (wasm-put-unsigned! b (shift-right n 7)))))
+(define (wasm-put-signed! b n)
+  (let ((low (bitwise-and n 127)) (rest (shift-right n 7)))
+    (if (= rest (if (< low 64) 0 -1)) (wasm-put-byte! b low)
+        (begin (wasm-put-byte! b (bitwise-or 128 low)) (wasm-put-signed! b rest)))))
+;; The same for the word of the fixnum n, 8 n, which may be no fixnum itself...
+(define (wasm-put-signed-fix! b n)
+  (let ((low (shift-left (bitwise-and n 15) 3)) (rest (shift-right n 4)))
+    (if (= rest (if (< low 64) 0 -1)) (wasm-put-byte! b low)
+        (begin (wasm-put-byte! b (bitwise-or 128 low)) (wasm-put-signed! b rest)))))
+;; ... and for any 64 bits.
+(define (wasm-put-signed-raw! b high low)
+  (let loop ((high (if (>= high #x80000000) (- high #x100000000) high)) (low low))
+    (if (= high (if (< low #x80000000) 0 -1))
+        (wasm-put-signed! b (if (= high 0) low (- low #x100000000)))
+        (begin (wasm-put-byte! b (bitwise-or 128 (bitwise-and low 127)))
+               (loop (shift-right high 7) (bitwise-or (shift-right low 7) (shift-left (bitwise-and high 127) 25)))))))
+(define (wasm-put-word! b high low)           ; 8 bytes, the lowest first
+  (define (half n) (for-each (lambda (s) (wasm-put-byte! b (bitwise-and (shift-right n s) 255))) '(0 8 16 24)))
+  (half low) (half high))
+(define (wasm-put-name! b s) (wasm-put-unsigned! b (string-length s)) (wasm-put-string! b s))
+
+;; ---- Functions and types --------------------------------------------------------------------
+
+(define-record wasm-function
+  name                                   ; a string, for people: profilers and backtraces of the engine show it
+  signature
+  index
+  slot                                   ; in the table for indirect calls, or #f
+  code)                                  ; bytes
+
+(define wasm-functions '())              ; the last one first
+(define wasm-function-count 0)
+(define wasm-imports '())                ; ((name . signature) ...)
+(define wasm-types (make-table))         ; signature -> index
+(define wasm-type-list '())
+(define wasm-slots '())                  ; functions in the table, the last one first
+(define wasm-slot-count 1)               ; 0 is none
+(define wasm-globals '())                ; ((name type value mutable?) ...) in order
+
+(define (wasm-reset-assembler! imports globals)
+  (set! wasm-imports imports) (set! wasm-globals globals)
+  (set! wasm-functions '()) (set! wasm-function-count (length imports))
+  (set! wasm-types (make-table)) (set! wasm-type-list '())
+  (set! wasm-slots '()) (set! wasm-slot-count 1))
+
+(define (wasm-type-index signature)
+  (or (table-ref wasm-types signature #f)
+      (let ((n (length wasm-type-list)))
+        (table-set! wasm-types signature n)
+        (set! wasm-type-list (cons signature wasm-type-list))
+        n)))
+(define (wasm-new-function name signature)
+  (let ((f (make-wasm-function name signature wasm-function-count #f #f)))
+    (set! wasm-function-count (+ wasm-function-count 1))
+    (set! wasm-functions (cons f wasm-functions))
+    f))
+(define (wasm-slot-of f)
+  (or (wasm-function-slot f)
+      (let ((n wasm-slot-count))
+        (set-wasm-function-slot! f n)
+        (set! wasm-slot-count (+ n 1))
+        (set! wasm-slots (cons f wasm-slots))
+        n)))
+
+(define (wasm-value-type c) (case c ((#\i i) #x7F) ((#\L L) #x7E) ((#\D D) #x7C) (else (error "no such type in WebAssembly:" c))))
+
+;; ---- Code ----------------------------------------------------------------------------------------
+
+(define wasm-operations                  ; operands, then the operation
+  (let ((t (make-table)))
+    (for-each (lambda (e) (table-set! t (car e) (cdr e)))
+      '((unreachable 0) (return 15) (drop 26) (select 27)
+        (i32.eqz 69) (i32.eq 70) (i32.ne 71) (i32.lt_s 72) (i32.lt_u 73) (i32.gt_s 74) (i32.gt_u 75) (i32.le_s 76) (i32.le_u 77) (i32.ge_s 78) (i32.ge_u 79)
+        (i64.eqz 80) (i64.eq 81) (i64.ne 82) (i64.lt_s 83) (i64.lt_u 84) (i64.gt_s 85) (i64.gt_u 86) (i64.le_s 87) (i64.le_u 88) (i64.ge_s 89) (i64.ge_u 90)
+        (f64.eq 97) (f64.ne 98) (f64.lt 99) (f64.gt 100) (f64.le 101) (f64.ge 102)
+        (i32.add 106) (i32.sub 107) (i32.mul 108) (i32.div_u 110) (i32.and 113) (i32.or 114) (i32.xor 115) (i32.shl 116) (i32.shr_s 117) (i32.shr_u 118)
+        (i64.clz 121) (i64.ctz 122) (i64.add 124) (i64.sub 125) (i64.mul 126) (i64.div_s 127) (i64.div_u 128) (i64.rem_s 129) (i64.rem_u 130)
+        (i64.and 131) (i64.or 132) (i64.xor 133) (i64.shl 134) (i64.shr_s 135) (i64.shr_u 136) (i64.rotl 137) (i64.rotr 138)
+        (f64.abs 153) (f64.neg 154) (f64.floor 156) (f64.sqrt 159) (f64.add 160) (f64.sub 161) (f64.mul 162) (f64.div 163)
+        (i32.wrap_i64 167) (i64.trunc_f64_s 176) (i64.extend_i32_u 173) (i64.extend_i32_s 172) (f64.convert_i64_s 185)
+        (i64.reinterpret_f64 189) (f64.reinterpret_i64 191)
+        (memory.size 63 0) (memory.grow 64 0) (memory.copy 252 10 0 0) (memory.fill 252 11 0)))
+    t))
+(define wasm-memory-operations                ; (name code alignment)
+  '((i32.load 40 2) (i64.load 41 3) (f64.load 43 3) (i32.load8_u 45 0) (i64.load8_u 49 0) (i64.load32_u 53 2)
+    (i32.store 54 2) (i64.store 55 3) (f64.store 57 3) (i32.store8 58 0) (i64.store8 60 0)))
+
+(define wasm-asm-code #f)                     ; the function being assembled
+(define wasm-asm-labels '())                  ; around the current place, innermost first
+(define wasm-asm-locals '())                  ; ((name . index) ...), if it is written by hand
+(define wasm-asm-special (make-table))        ; what others add: name -> f, which gets the tree and returns another one
+(define wasm-function-named #f)               ; name -> function, set by backend-wasm.scm
+
+(define (wasm-byte! x) (wasm-put-byte! wasm-asm-code x))
+(define (wasm-unsigned! n) (wasm-put-unsigned! wasm-asm-code n))
+(define (wasm-the-function f) (if (or (symbol? f) (pair? f)) (wasm-function-named f) f))
+(define (wasm-local-index x) (if (fixnum? x) x (cdr (or (assq x wasm-asm-locals) (error "no such variable in a function of the runtime:" x)))))
+(define (wasm-label-depth l) (or (list-index (lambda (x) (eq? x l)) wasm-asm-labels) (error "WebAssembly: a jump to a label that is not around it:" l)))
+(define (wasm-asm-all l) (for-each wasm-asm l))
+(define (wasm-asm-inside l statements)
+  (set! wasm-asm-labels (cons l wasm-asm-labels))
+  (wasm-asm-all statements)
+  (set! wasm-asm-labels (cdr wasm-asm-labels)))
+
+(define (wasm-asm x)
+  (cond
+   ((symbol? x) (wasm-byte! 32) (wasm-unsigned! (wasm-local-index x)))
+   ((table-ref wasm-operations (car x) #f) => (lambda (codes) (wasm-asm-all (cdr x)) (for-each wasm-byte! codes)))
+   ((assq (car x) wasm-memory-operations) =>
+    (lambda (e) (wasm-asm-all (cddr x)) (wasm-byte! (cadr e)) (wasm-unsigned! (caddr e)) (wasm-unsigned! (cadr x))))
+   (else
+    (case (car x)
+      ((local.get) (wasm-byte! 32) (wasm-unsigned! (cadr x)))
+      ((set) (wasm-asm (caddr x)) (wasm-byte! 33) (wasm-unsigned! (wasm-local-index (cadr x))))
+      ((global.get) (wasm-byte! 35) (wasm-unsigned! (wasm-global-index (cadr x))))
+      ((global.set) (wasm-asm (caddr x)) (wasm-byte! 36) (wasm-unsigned! (wasm-global-index (cadr x))))
+      ((i) (wasm-byte! 65) (wasm-put-signed! wasm-asm-code (cadr x)))
+      ((l) (wasm-byte! 66) (wasm-put-literal! wasm-asm-code (cadr x)))
+      ((d) (wasm-byte! 68) (wasm-put-word! wasm-asm-code (flonum-high (cadr x)) (flonum-low (cadr x))))
+      ((block) (wasm-byte! 2) (wasm-byte! 64) (wasm-asm-inside (cadr x) (cddr x)) (wasm-byte! 11))
+      ((loop) (wasm-byte! 3) (wasm-byte! 64) (wasm-asm-inside (cadr x) (cddr x)) (wasm-byte! 11))
+      ((if)
+       (wasm-asm (cadr x)) (wasm-byte! 4) (wasm-byte! 64)
+       (wasm-asm-inside #f (caddr x))
+       (when (and (pair? (cdddr x)) (pair? (cadddr x))) (wasm-byte! 5) (wasm-asm-inside #f (cadddr x)))
+       (wasm-byte! 11))
+      ((choose)
+       (wasm-asm (caddr x)) (wasm-byte! 4) (wasm-byte! (wasm-value-type (cadr x)))
+       (wasm-asm-inside #f (list (cadddr x))) (wasm-byte! 5) (wasm-asm-inside #f (cddddr x)) (wasm-byte! 11))
+      ((br) (wasm-byte! 12) (wasm-unsigned! (wasm-label-depth (cadr x))))
+      ((br_table)
+       (wasm-asm (cadddr x)) (wasm-byte! 14) (wasm-unsigned! (length (cadr x)))
+       (for-each (lambda (l) (wasm-unsigned! (wasm-label-depth l))) (cadr x)) (wasm-unsigned! (wasm-label-depth (caddr x))))
+      ((call return_call)
+       (let ((f (cadr x)))
+         (wasm-asm-all (cddr x))
+         (wasm-byte! (if (eq? (car x) 'call) 16 18))
+         (wasm-unsigned! (let ((i (and (symbol? f) (list-index (lambda (e) (eq? (car e) f)) wasm-imports)))) (or i (wasm-function-index (wasm-the-function f)))))))
+      ((return_call_indirect) (wasm-asm-all (cddr x)) (wasm-byte! 19) (wasm-unsigned! (wasm-type-index (cadr x))) (wasm-byte! 0))
+      ((seq) (wasm-asm-all (cdr x)))
+      (else (let ((f (table-ref wasm-asm-special (car x) #f)))
+              (if f (wasm-asm (f x)) (error "no such operation in WebAssembly:" x))))))))
+
+(define (wasm-put-literal! b n)
+  (cond ((fixnum? n) (wasm-put-signed! b n))
+        ((eq? (car n) 'fix) (wasm-put-signed-fix! b (cadr n)))
+        (else (wasm-put-signed-raw! b (cadr n) (caddr n)))))
+(define (wasm-global-index name) (or (list-index (lambda (g) (eq? (car g) name)) wasm-globals) (error "WebAssembly: no such global:" name)))
+
+;; locals: their types, after the parameters. names: of all, or '().
+(define (wasm-define-function! f locals names statements)
+  (define code (wasm-new-bytes))
+  (wasm-put-unsigned! code (length locals))
+  (for-each (lambda (t) (wasm-put-byte! code 1) (wasm-put-byte! code (wasm-value-type t))) locals)
+  (set! wasm-asm-code code) (set! wasm-asm-labels '())
+  (set! wasm-asm-locals (map cons names (iota (length names))))
+  (wasm-asm-all statements)
+  (wasm-byte! 0)                              ; unreachable: all ways end before
+  (wasm-byte! 11)
+  (set-wasm-function-code! f code))
+
+;; ---- The module -------------------------------------------------------------------------------------
+
+;; data: bytes for the memory, from address `base'. exports: ((name kind index) ...), kind 0: function, 2: memory.
+(define (wasm-write port base data pages exports)
+  (define out (wasm-new-bytes))
+  (define (section id f)
+    (let ((b (wasm-new-bytes))) (f b) (wasm-put-byte! out id) (wasm-put-unsigned! out (wasm-bytes-fill b)) (wasm-put-bytes! out b)))
+  (define (many b l f) (wasm-put-unsigned! b (length l)) (for-each f l))
+  (define functions (reverse wasm-functions))
+  (define types (map (lambda (f) (wasm-type-index (wasm-function-signature f))) functions))      ; before the types are written
+  (define import-types (map (lambda (e) (wasm-type-index (cdr e))) wasm-imports))
+  (define (put-type! b signature)
+    (let* ((n (string-index signature #\>)) (l (string->list signature)))
+      (define (put-types! l) (many b l (lambda (c) (wasm-put-byte! b (wasm-value-type c)))))
+      (wasm-put-byte! b 96) (put-types! (list-head l n)) (put-types! (list-tail l (+ n 1)))))
+  (wasm-put-word! out 1 #x6D736100)           ; "\0asm", version 1
+  (section 1 (lambda (b) (many b (reverse wasm-type-list) (lambda (s) (put-type! b s)))))
+  (section 2 (lambda (b)
+               (wasm-put-unsigned! b (length wasm-imports))
+               (for-each (lambda (e t) (wasm-put-name! b "wasi_snapshot_preview1") (wasm-put-name! b (symbol->string (car e))) (wasm-put-byte! b 0) (wasm-put-unsigned! b t))
+                         wasm-imports import-types)))
+  (section 3 (lambda (b) (many b types (lambda (t) (wasm-put-unsigned! b t)))))
+  (section 4 (lambda (b) (wasm-put-byte! b 1) (wasm-put-byte! b #x70) (wasm-put-byte! b 0) (wasm-put-unsigned! b wasm-slot-count)))
+  (section 5 (lambda (b) (wasm-put-byte! b 1) (wasm-put-byte! b 0) (wasm-put-unsigned! b pages)))
+  (section 6 (lambda (b)
+               (many b wasm-globals
+                     (lambda (g)
+                       (let ((type (cadr g)) (value (caddr g)))
+                         (wasm-put-byte! b (wasm-value-type type)) (wasm-put-byte! b 1)
+                         (wasm-put-byte! b (if (eq? type 'i) 65 66)) (wasm-put-literal! b value) (wasm-put-byte! b 11))))))
+  (section 7 (lambda (b) (many b exports (lambda (e) (wasm-put-name! b (car e)) (wasm-put-byte! b (cadr e)) (wasm-put-unsigned! b (caddr e))))))
+  (section 9 (lambda (b)
+               (wasm-put-byte! b 1) (wasm-put-byte! b 0) (wasm-put-byte! b 65) (wasm-put-signed! b 1) (wasm-put-byte! b 11)
+               (many b (reverse wasm-slots) (lambda (f) (wasm-put-unsigned! b (wasm-function-index f))))))
+  (section 10 (lambda (b)
+                (many b functions
+                      (lambda (f) (wasm-put-unsigned! b (wasm-bytes-fill (wasm-function-code f))) (wasm-put-bytes! b (wasm-function-code f))))))
+  (section 11 (lambda (b)
+                (wasm-put-byte! b 1) (wasm-put-byte! b 0) (wasm-put-byte! b 65) (wasm-put-signed! b base) (wasm-put-byte! b 11)
+                (wasm-put-unsigned! b (wasm-bytes-fill data)) (wasm-put-bytes! b data)))
+  (section 0 (lambda (b)
+               (wasm-put-name! b "name")
+               (let ((names (wasm-new-bytes)))
+                 (many names functions (lambda (f) (wasm-put-unsigned! names (wasm-function-index f)) (wasm-put-name! names (wasm-function-name f))))
+                 (wasm-put-byte! b 1) (wasm-put-unsigned! b (wasm-bytes-fill names)) (wasm-put-bytes! b names))))
+  (write-string (substring (wasm-bytes-string out) 0 (wasm-bytes-fill out)) port))

@@ -164,7 +164,7 @@ build:
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
 CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
-MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
+MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-wasm
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler debug modules numbers generational smp
@@ -237,6 +237,9 @@ check-regexp: all               # regular expressions, compared with Python's
 
 check-host: all                # calling C and being called by it
 	@tests/part host all
+
+check-wasm: all                # WebAssembly in node; tests/wasm/run.sh knows other engines, and browsers, too
+	@if command -v node >/dev/null; then tests/part wasm all; else echo "WebAssembly: not tested, there is no node"; fi
 
 check-http: all                # the web server of bench/http, with good and bad clients
 	@tests/part http all
