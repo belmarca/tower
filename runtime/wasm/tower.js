@@ -85,7 +85,7 @@
         };
         let Unix = Gio;
         try { Unix = imports.gi.GioUnix; } catch (e) { /* an older version */ }
-        let input = null;
+        let input = null, loop = null;
         const none = Gio.FileCreateFlags.NONE;
         const status = attempt((path, file) => {
             const i = file.query_info("standard::type,standard::size,time::modified,time::modified-usec", Gio.FileQueryInfoFlags.NONE, null), type = i.get_file_type();
@@ -107,6 +107,8 @@
                 return b.length;
             },
             write: lines.write, terminal: () => false,
+            // Timers and promises need a main loop, which gjs does not run by itself. The program ends by exit.
+            hold: () => { if (!loop) { loop = new GLib.MainLoop(null, false); loop.runAsync(); } },
             simpleFiles: {
                 status,
                 read: attempt((path, file) => file.load_contents(null)[1]),
@@ -273,6 +275,8 @@
     const guarded = f => (...l) => { try { return f(...l) || 0; } catch (e) { return errorNumber(e); } };
 
     let memory;
+    // Promises of js bodies, by their number: the program waits for them as for the files PROMISE + number
+    const PROMISE = 0x1000000, promises = new Map();
     const view = () => new DataView(memory.buffer), bytesAt = (p, n) => new Uint8Array(memory.buffer, p >>> 0, n >>> 0);          // numbers come as signed
     const put32 = (p, n) => view().setUint32(p >>> 0, n, true), put64 = (p, n) => view().setBigUint64(p >>> 0, BigInt(n), true);
 
@@ -306,8 +310,17 @@
     const turn = enter => {
         enter();
         if (!view().getUint32(LEFT, true)) return exit(0);
-        const again = () => { turns.last = Date.now(); turns.just = true; run(resume); };
-        if (turns.wait <= 0) soon(again); else setTimeout(again, Math.min(turns.wait, 2147483647));
+        const again = () => { turns.again = null; turns.last = Date.now(); turns.just = true; run(resume); };
+        if (host.hold) host.hold();
+        if (turns.wait <= 0) soon(again);
+        else { turns.again = again; turns.timer = setTimeout(again, Math.min(turns.wait, 2147483647)); }
+    };
+    // A promise has been settled: if the program waits for a time, it need not
+    const wake = () => {
+        if (!turns.again) return;
+        clearTimeout(turns.timer);
+        soon(turns.again);
+        turns.again = null;
     };
 
     const transfer = f => guarded((fd, vectors, count, result) => {
@@ -402,13 +415,18 @@
         poll_oneoff(asked, events, count, result) {
             asked >>>= 0; events >>>= 0;
             const v = view(), slow = [], clocks = [];
+            let pending = false;
             let time = Infinity, ready = [], ms;
             for (let i = 0; i < count; i++) {
                 const s = asked + 48 * i, fd = v.getUint32(s + 16, true);
                 if (!v.getUint8(s + 8)) { const ms = Number(v.getBigUint64(s + 24, true)) / 1e6; clocks.push([s, ms]); time = Math.min(time, ms); }
-                else (onDisk(files.get(fd)) ? ready : slow).push(s);
+                else if (fd >= PROMISE) {
+                    const p = promises.get(fd - PROMISE);
+                    if (p && !p.done) pending = true; else ready.push(s);
+                } else (onDisk(files.get(fd)) ? ready : slow).push(s);
             }
-            if (turns.needed) {
+            // While a promise is pending we cannot sleep: it is settled only when the program has left
+            if (turns.needed || pending) {
                 const just = turns.just;
                 turns.just = false;
                 if (just) ready = ready.concat(slow);
@@ -457,6 +475,7 @@
         let last = 0, thrown, pending = "";
         const keep = x => { last = (last + 1) % 0x40000000 || 1; answers.set(last, x); return last; };
         const keepText = s => keep(ascii(s) ? s : encode(s));
+        let promised = 0;
         // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
         const objects = [null], types = [], free = [], slots = [], releases = [];
         const fill = (x, type) => {
@@ -473,6 +492,13 @@
             rt: {
                 string: readString,
                 object: n => objects[n],
+                promise: (x, buffers) => {
+                    const n = promised = (promised + 1) % 0x1000000 || 1, p = { done: false, failed: false, value: undefined, error: undefined, buffers };
+                    promises.set(n, p);
+                    Promise.resolve(x).then(value => { p.value = value; p.done = true; wake(); }, error => { p.error = error; p.failed = p.done = true; wake(); });
+                    return n;
+                },
+                settled: n => { const p = promises.get(n); promises.delete(n); return p; },
                 release: (type, f) => { releases[type] = f; },
                 keep: (x, type, isOne, maybe, name) => {
                     if (none(x)) { if (maybe) return 0; if (type) throw wrong(name, x); }
@@ -513,6 +539,7 @@
                 },
             },
             imports: {
+                settled: n => { const p = promises.get(n); return !p || p.done ? 1 : 0; },
                 length: number => answers.get(number).length,
                 take: (number, p) => {
                     const x = answers.get(number), m = all();

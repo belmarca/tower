@@ -158,6 +158,9 @@
        (for-each (lambda (t) (check-type t 'callback-parameter form)) (cadr type))
        (check-type (caddr type) 'callback-result form)
        (check-if-escape (cdddr type) (caddr type) form))
+      ((promise)
+       (if (not (and wasm? (within? 'result) (well-formed? 2) (null? (cddr type)))) (bad "promise is only for results of js bodies"))
+       (check-type (cadr type) position form))
       ((list)
        (if (not (within? 'result)) (bad "list is only for results"))
        (for-each (lambda (e)
@@ -266,7 +269,7 @@
                    "`any' is not possible if the call blocks or calls back, as values may move:" signature)
       (if js?
           (let ((js (expand-js-function signature name params result bodies #f)))
-            `(define (,(theirs name) ,@(car js)) ,(from-host result (cadr js))))
+            `(define (,(theirs name) ,@(car js)) ,(from-host (js-settled-type result) (cadr js))))
           `(define (,(theirs name) ,@(map car params))
              ,(from-host result (cons (if wasm? `(lambda ,(map car params) ,body) (add-host-function! name params result flags body))
                                       (map (lambda (p) (to-host name (car p) (cdr p) (car p))) params))))))))

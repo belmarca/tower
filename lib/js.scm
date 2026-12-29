@@ -4,6 +4,12 @@
 ;; A string of the core, which is bytes: in R7RS programs that name means another thing.
 (define (%js-string? x) (string? x))
 
+;; A promise is waited for as a file is, by its number, far above those of files: the loader answers poll_oneoff. So other threads run, and in a page the
+;; page.
+(define (%js-await number)
+  (if (not (%js-settled? number))
+      (begin (wait-for-input (+ #x1000000 number)) (%js-await number))))
+
 ;; Strings and bytes: JavaScript has kept them under a number, 0 for null. Threads may switch while we make room.
 (define (%js-answer number)
   (if (eq? number 0)
