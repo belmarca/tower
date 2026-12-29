@@ -145,6 +145,7 @@
            (%read-prefixed port note 1 'unquote)))
       ((34) (%read-string port))
       ((35) (%read-hash port note))
+      ((124) (%syntax-error port (%position port) "|symbols| are not supported"))
       ((41) (%syntax-error port (%position port) "unexpected )"))
       ((93) (%syntax-error port (%position port) "unexpected ]"))
       (else (%read-atom port)))))
@@ -158,7 +159,6 @@
                (if (string=? token ".")
                    (%syntax-error port start "unexpected .")
                    (or (%token->number port start token 10) (string->symbol token))))
-              ((eq? b 124) (%syntax-error port start "|symbols| are not supported"))
               (else (string->symbol token)))))))
 
 (define (%token->number port start token radix)
