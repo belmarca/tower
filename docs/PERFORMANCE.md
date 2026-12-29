@@ -443,7 +443,8 @@ What was tried on the way, each counted on the same 25 programs, with the back e
 - **Into a procedure that is a leaf**: json +6%, as `write-char` was none any more. Now this is taken back.
 - **Leaving the compiler's own rare calls alone** (`%detached`, two operations): 1.3% more C, as a call ends a segment. So a very small body is less C than its call, however rarely it runs.
 - **Procedures that call themselves**: only the first of many calls is saved, and up to the limit the body is copied again and again. The compiler's C grew from 49 to 140 MB, without this rule and the next one.
-- **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. Measured before the back end shared what follows a join ([LOWER-IR.md](LOWER-IR.md)): to be tried again.
+- **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. Measured before the back end shared what follows a join ([LOWER-IR.md](LOWER-IR.md)).
+  Tried again with the cut: for bodies of up to 5 operations, no program of the 25 has other counts (lattice: one million of 3,307), and the compiler's C is 0.6% longer. So the rule stays.
 
 ## What the IR still repeats
 

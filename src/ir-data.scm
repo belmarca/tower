@@ -52,7 +52,6 @@
 
 ;; The back end wants to know one thing more if it writes for the generational collector: which variables hold no pointer (`no-pointer?'). So there a procedure
 ;; has at its end ((fix x.12 ...) (bool ...) ...).
-
 ;; Only at the stage `ir': passes over the IR find these types, and note them in the variables themselves.
 (define types-without-pointer '(fix bool char null))
 (define (binders t)                      ; the variables that are bound in t

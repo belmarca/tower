@@ -425,3 +425,4 @@ Newest entries at the bottom. Times are local (EST).
 - 16:43 The WebAssembly back end writes from the same segments as the C back end: frames stay in place, returns without a test; files 3 to 5% smaller, up to 15% less time in node, all its tests pass.
 - 16:50 A program that goes on more than once from the stage lowered: with the generational collector the compiler library said that its source had changed. Types that later passes find were part of the written form.
 - 16:50 Powers x^n of flonums for n from 41 to 255: by squaring in two flonums, if x is near enough to 1: 45 to 61 ns instead of 95, and still the nearest flonum.
+- 16:56 Inlining small bodies with calls and several results, tried again with the cut: no program changes, 0.6% more C. The rule stays. What operations do stays in one table for each back end.

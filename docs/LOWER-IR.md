@@ -3,7 +3,7 @@
 A design of 28 December 2026: what we have, what a second IR would be for, which choices there are, what others chose, and what we suggest. The IR of today is in [IR.md](IR.md).
 
 **Built** (29 December): the cut, which makes segments out of a procedure, as data, with a printed form and a checker; frames in which variables keep their place; code that is shared unless a copy has a reason.
-**Planned**: what operations do, as data; types of the machine.
+**Planned**: types of the machine.
 
 ## The cut: segments as data
 
@@ -286,7 +286,7 @@ come the types that the optimizer knows afterwards, the variant that it takes, t
 ## Steps
 
 0. **Read back** *(done)*: `data->ir`, the inverse of what `--ir` prints, tested with the compiler itself.
-1. **Operations as data**: their tests *(done, src/checks.scm)*; and what they do, for those that are the same in each back end but for the names of load and store.
+1. **Operations as data**: what they test *(done, src/checks.scm)*. What they *do* stays in a table of each back end (`op-templates`, `wasm-templates`): one line for each operation, in the words of the target. A common description would be a third language, which both would have to translate, for the same number of lines: decided against it.
 1. **Cut** *(done, src/cut.scm)*: first segments, then C. We had put this off, as we thought it needed all that the writer knows. It did not: what is decided late depends only on what comes earlier in the text (how much space has been used, what has been copied), and so on nothing that is C. One walk in the same order decides the same.
 2. **Frames** *(done)*: save once, load late.
 3. **Share and copy** *(done)*: with the rule of choice 3, before the cut; and after it, equal segments become one.
@@ -297,4 +297,4 @@ come the types that the optimizer knows afterwards, the variant that it takes, t
 
 `src/places.scm` now knows for variables, fields and globals which procedures they may hold (Shivers' 0-CFA, 1988, with sets of four at most). If there is one, the call is that of a known procedure.
 That halves the number of unknown calls in the source of `conform`, but saves only 3% of its instructions, 2% in `matrix`, 0 to 1% in others: a known call saves some twenty instructions,
-while *inlining* it can save everything around it, and inlining has already happened when we find out. So the next step there is about order, not about a better analysis: the facts have to come before the inliner.
+while *inlining* it can save everything around it. So the facts have to come before the inliner, and now they do: src/inline.scm inlines in the same walk over the IR that uses them ([PIPELINE](PIPELINE.md), and what it gave in [PERFORMANCE](PERFORMANCE.md#inlining-in-the-ir)).
