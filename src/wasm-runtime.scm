@@ -95,7 +95,7 @@
     (38 "Function not implemented") (39 "Directory not empty") (40 "Too many levels of symbolic links")))
 (define wasm-reserve (* 8 1056))         ; bytes: RESERVE in runtime/c/vm.h
 (define (space-for bytes) `(test-space ,bytes))              ; i32; sp, hp and the parameters must be what they were
-(define (quiet-space-for bytes) `(test-space-quiet ,bytes))  ; for primitives, and on the way back: no other thread gets in here
+(define (quiet-space-for bytes) `(test-space-quiet ,bytes))  ; for primitives: no other thread gets in here
 (define (test-fails? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (global.get limit)))
 (define alarm '(global.set limit (i #x7FF00000)))          ; the next test fails: no space is that large, and a few more bytes do not overflow
 (define (no-room? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (i ,wasm-reserve)))
@@ -574,7 +574,7 @@
          (br again)))
        (if (i32.lt_u to end) ((if (i64.eq (i64.load 0 to) (code $underflow)) ((set to end)))))
        (set bytes (i32.sub to from))
-       ,(quiet-space-for 'bytes)
+       ,(space-for 'bytes)
        (if (i32.lt_u to end) ((i64.store 16 sp (i64.extend_i32_u (i32.sub to image)))) (,(pop-frame 2)))
        (set sp (i32.sub sp bytes))
        (memory.copy sp from bytes)

@@ -170,10 +170,33 @@ SEGMENT(rt_retry)
         look_again(&vm);                                                                                                    \
     } while (0)
 
+/* A collection, or a new region, leaves the stack behind, and returning into it is a test like any other (rt_underflow): another thread
+** could get in between quiet code and its caller. So we fetch back its frames now: those on top, up to this many words and what
+** completes the last frame. A quiet recursion that is deeper is not covered. */
+#define QUIET_WORDS  4096
+
+static void fetch_stack(struct processor *P)
+{
+    size_t wanted = QUIET_WORDS;
+    while (wanted && P->sp[0] == CODE(rt_underflow)) {
+        word *sp = P->sp, k = SAVED(1), *image = STACK_IMAGE(k), *end = image + IMAGE_WORDS(k), *from = image + UNFIX(SAVED(2));
+        word *to = (size_t)(end - from) > wanted ? from + wanted : end;
+        while (to < end && TAG_OF(*to) != TAG_CODE) to++;
+        if (to < end && *to == CODE(rt_underflow)) to = end;            /* as in rt_underflow */
+        size_t n = to - from;
+        if ((size_t)(sp - P->hp) < n + RESERVE) return;
+        if (to < end) SAVED(2) = FIX(to - image);                       /* the frame stays, for what is left */
+        else sp += UNDERFLOW_WORDS;
+        P->sp = memcpy(sp - n, from, n * sizeof(word));
+        wanted -= n < wanted ? n : wanted;
+    }
+}
+
 SEGMENT(rt_retry_quiet)
 {
     PUSH_RETRY_FRAME();
     ENTER_RUNTIME(words, 0);
+    fetch_stack(&vm);
     LOAD_REGISTERS();
     KEEP_WAITING();
     RETURN(VOID);
@@ -187,6 +210,7 @@ SEGMENT(rt_retry_return_quiet)
     SAVED(1) = a1;
     SAVE_REGISTERS();
     ENTER_RUNTIME(words, 1);
+    fetch_stack(&vm);
     LOAD_REGISTERS();
     KEEP_WAITING();
     RETURN(VOID);
@@ -402,9 +426,8 @@ SEGMENT(rt_underflow)
     /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
     ** captures its stack each time would make a chain. */
     if (to < end && *to == CODE(rt_underflow)) to = end;
-    /* Those who are returned to next rely on this test: see UNTESTED_RETURN. It is quiet (vm.h), as we may be on the way back into
-    ** quiet code: a new region leaves its stack behind, so any test can lead here. */
-    QUIET_POLL_RETURN(to - from);
+    /* Those who are returned to next rely on this test: see UNTESTED_RETURN. */
+    POLL_RETURN(to - from);
     if (to < end) SAVED(2) = FIX(to - image);               /* our frame stays, for what is left */
     else POP_FRAME(2);
     /* Two words at a time, from the end. If their number is odd, one more goes below the stack, where nothing is:
