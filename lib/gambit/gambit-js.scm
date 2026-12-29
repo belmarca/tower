@@ -92,8 +92,8 @@
 (define js-codes (make-hash-table equal?))           ; code: its number, and #t for a statement
 
 ;; The bytes of the request are written here, into one bytevector that grows: a call of a port for each byte costs far more.
-(define (js-request values)                          ; the bytes, and a vector of the bytevectors, which are not copied
-  (let ((out (make-bytevector 128)) (at 0) (buffers '()) (count 0) (held '()))
+(define (js-request values)                          ; the bytes, a vector of the bytevectors, which are not copied, what is held, and
+  (let ((out (make-bytevector 128)) (at 0) (buffers '()) (count 0) (held '()) (vectors '()))  ; what JavaScript may write to, in order
     (define (room n)                                 ; the place of the next n bytes
       (let ((start at) (end (+ at n)))
         (if (> end (bytevector-length out))
@@ -114,12 +114,12 @@
               (bytevector-u8-set! out i (remainder n 256)) (bytevector-u8-set! out (+ i 1) (remainder (quotient n 256) 256))
               (bytevector-u8-set! out (+ i 2) (remainder (quotient n 65536) 256)) (bytevector-u8-set! out (+ i 3) (quotient n 16777216))))))
     (define (text kind s) (let ((b (string->utf8 s))) (letter kind) (number (bytevector-length b)) (write-bytes b)))
-    (define (numbers kind b) (letter #\T) (number kind) (number (bytevector-length b)) (write-bytes b))
+    (define (numbers x kind b) (set! vectors (cons x vectors)) (letter #\T) (number kind) (number (bytevector-length b)) (write-bytes b))
     (define (by-number kind x) (let ((n (hold x))) (set! held (cons n held)) (letter kind) (number n)))
     (define (put x)
       (cond ((fixnum? x) (if (<= -2147483648 x 2147483647) (begin (letter #\i) (number x)) (text #\n (number->string x))))
             ((string? x) (text #\s x))
-            ((bytevector? x) (letter #\b) (number count) (set! buffers (cons x buffers)) (set! count (+ count 1)))
+            ((bytevector? x) (letter #\b) (number count) (set! buffers (cons x buffers)) (set! count (+ count 1)) (set! vectors (cons x vectors)))
             ((boolean? x) (letter (if x #\t #\f)))
             ((null? x) (letter #\0))
             ((js-foreign? x) (letter #\g) (number (js-give x)))
@@ -127,8 +127,8 @@
             ((symbol? x) (text #\y (symbol->string x)))
             ((keyword? x) (text #\k (keyword->string x)))
             ((char? x) (letter #\h) (number (char->integer x)))       ; scm2host makes its code of it, as in Gambit
-            ((f64vector? x) (numbers 29 (f64-bytes x)))
-            ((and (number-vector? x) (< (number-vector-kind x) 27)) (numbers (number-vector-kind x) (number-vector-bytes x)))
+            ((f64vector? x) (numbers x 29 (f64-bytes x)))
+            ((and (number-vector? x) (< (number-vector-kind x) 27)) (numbers x (number-vector-kind x) (number-vector-bytes x)))
             ((eq? x (|##void|)) (letter #\v))
             ((eq? x absent) (letter #\a))
             ((vector? x) (letter #\#) (number (vector-length x)) (vector-for-each put x))
@@ -146,7 +146,7 @@
             ((scheme-box? x) (by-number #\S (scheme-value x)))
             (else (by-number #\S x))))
     (put values)
-    (vector (bytevector-copy out 0 at) (list->vector (reverse buffers)) held)))
+    (vector (bytevector-copy out 0 at) (list->vector (reverse buffers)) held (reverse vectors))))
 
 (define (js-chain-length x)                              ; the pairs of an improper list; #f if it goes round
   (let loop ((l x) (slow x) (n 0))
@@ -154,8 +154,8 @@
           ((and (> n 0) (even? n) (eq? l (cdr slow))) #f)
           (else (loop (cdr l) (if (and (> n 0) (even? n)) (cdr slow) slow) (+ n 1))))))
 
-(define (js-value b late)                            ; what the bytes b say; late: the bytevectors of the call, for a promise
-  (let ((at 0))
+(define (js-value b start vectors)                   ; what the bytes b say from start on; vectors: those of the call, for a promise
+  (let ((at start))
     (define (byte) (let ((x (bytevector-u8-ref b at))) (set! at (+ at 1)) x))
     (define (number)
       (let* ((a (byte)) (b (byte)) (c (byte)) (d (byte)) (n (+ a (* 256 b) (* 65536 c) (* 16777216 d)))) (if (>= n 2147483648) (- n 4294967296) n)))
@@ -173,13 +173,30 @@
         ((#\o) (js-take (number)))
         ((#\p) (js-procedure (js-take (number))))
         ((#\q) (hash-table-ref/default held-values (number) #f))
-        ((#\w) (js-wait (number) late))
+        ((#\w) (js-wait (number) vectors))
         (else (error (text)))))      ; an error of JavaScript: its name and message, as in Gambit
     (value)))
 
-(define (js-send values . late)                      ; late: the bytevectors of a text whose promise is asked for
-  (let* ((request (js-request values)) (n (javascript (vector-ref request 0) (vector-ref request 1)))
-         (late (if (null? late) (vector->list (vector-ref request 1)) (car late))))
+;; What JavaScript has written to vectors of the call comes first in an answer: the letter u, the place of the vector among them, where, how many
+;; bytes, and those. The result is where the rest begins.
+(define (js-written answer vectors)
+  (let loop ((at 0))
+    (if (not (= (bytevector-u8-ref answer at) 117))
+        at
+        (let ((x (list-ref vectors (js-number answer (+ at 1)))) (start (js-number answer (+ at 5))) (n (js-number answer (+ at 9))) (from (+ at 13)))
+          (cond ((bytevector? x) (bytevector-copy! x start answer from (+ from n)))
+                ((f64vector? x)
+                 (do ((i 0 (+ i 8))) ((= i n)) (f64vector-set! x (quotient (+ start i) 8) (%bytes-double answer (+ from i)))))
+                (else
+                 (let* ((kind (number-vector-kind x)) (w (number-width kind))
+                        (new (number-vector-elements (bytes->number-vector kind (bytevector-copy answer from (+ from n))))))
+                   (vector-copy! (number-vector-elements x) (quotient start w) new))))
+          (loop (+ from n))))))
+(define (js-send values . vectors)                   ; vectors: those of an earlier request, which the answer may write to
+  (let ((request (js-request values)))
+    (js-send-request request (if (null? vectors) (vector-ref request 3) (car vectors)))))
+(define (js-send-request request vectors)
+  (let ((n (javascript (vector-ref request 0) (vector-ref request 1))))
     (for-each unpin (vector-ref request 2))
     (define (byte k) (remainder (quotient n k) 256))
     (if (< n 0) (error "there is no JavaScript here"))
@@ -189,16 +206,20 @@
       ;; it has been dropped. A promise ('w') and an error ('!') have nothing of ours, and waiting needs other threads.
       (%hold!)
       (javascript answer #f)
-      (if (memv (bytevector-u8-ref answer 0) '(119 33))
-          (begin (%let-go!) (js-value answer late))
-          (let ((value (with-exception-catcher (lambda (e) (%let-go!) (raise e))     ; an answer that means nothing
-                                               (lambda () (js-value answer late)))))
-            (%let-go!)
-            value)))))
+      (let ((start (js-written answer vectors)))
+        (if (memv (bytevector-u8-ref answer start) '(119 33))
+            (begin (%let-go!) (js-value answer start vectors))
+            (let ((value (with-exception-catcher (lambda (e) (%let-go!) (raise e))     ; an answer that means nothing
+                                                 (lambda () (js-value answer start vectors)))))
+              (%let-go!)
+              value))))))
+(define (js-store x)                                 ; x as an argument that is given later: (its number . its vectors)
+  (let* ((request (js-request (vector #t 0 x))) (vectors (vector-ref request 3)))
+    (cons (js-send-request request vectors) vectors)))
 (define (js-number b at) (let loop ((i 3) (n 0)) (if (< i 0) n (loop (- i 1) (+ (* 256 n) (bytevector-u8-ref b (+ at i)))))))
-(define (js-wait promise late)             ; for the loader, waiting for it is waiting for this input. Other threads run meanwhile
+(define (js-wait promise vectors)          ; for the loader, waiting for it is waiting for this input. Other threads run meanwhile
   (waiting promise #f (wait-for-input (+ 16777216 promise)))
-  (js-send (list->vector (cons #f (cons promise late)))))
+  (js-send (vector #f promise) vectors))
 (define (js-procedure f)                            ; a new one each time, as in Gambit
   (let ((called (make-js-called f)))
     (lambda arguments (js-call-function (js-called-function called) arguments))))
@@ -211,8 +232,8 @@
 ;; While a function of (js-sync ...) exists, any call may come back to us during the call: then it is a body of define-host with calls-back.
 (define (js-call-function f arguments)
   (if (and js-sync-used (not (memp-bytevector? arguments)))
-      (let ((n (js-apply-now (js-send (vector #t 0 (list->vector (cons f arguments)))))))
-        (js-send (vector #t (if (< n 0) 2 1) (abs n))))
+      (let* ((stored (js-store (list->vector (cons f arguments)))) (n (js-apply-now (car stored))))
+        (js-send (vector #t (if (< n 0) 2 1) (abs n)) (cdr stored)))
       (js-send (list->vector (cons f arguments)))))
 (define (memp-bytevector? l) (and (pair? l) (or (bytevector? (car l)) (memp-bytevector? (cdr l)))))
 (define (js-code code statement?)

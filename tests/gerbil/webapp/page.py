@@ -15,8 +15,11 @@ if sys.argv[4:] == ["imports"]:
     last, policy = "done", "script-src 'self' 'wasm-unsafe-eval'"
     FILES = {"/tower.js": FILES["/tower.js"], "/": (here + "/imports.html", "text/html"), "/imports-page.js": (here + "/imports-page.js", "text/javascript"),
              "/imports.wasm": (work + "/imports.wasm", "application/wasm")}
-    for name in ["imports.js", "imports.imports.js", "imports/plain.js", "imports/side.js", "imports/word.js", "imports/pages/word.js"]:
-        FILES["/" + name] = (work + "/" + name, "text/javascript")
+    for folder, _, names in os.walk(work):             # the program, the JavaScript of the app, and what modules.py has written for it
+        for name in names:
+            place = os.path.relpath(os.path.join(folder, name), work).replace(os.sep, "/")
+            if place.endswith((".js", ".mjs")) and place.startswith(("imports", "tower-js/")):
+                FILES["/" + place] = (work + "/" + place, "text/javascript")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
