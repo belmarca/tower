@@ -167,7 +167,7 @@ CHECKS = check-library check-seed check-threads check-compiler check-r7rs check-
 MORE = check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler modules numbers generational
+WITH_PARTS = cli compiler debug modules numbers generational
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 unexport parts long-parts                # bin/tower has a variable `parts' in its environment when it calls us: make would run these for its value
@@ -220,8 +220,7 @@ check-seed: build/seed
 
 # check-compiler: old bugs; then random programs, compiled and run by the seed
 
-check-debug: all                # backtraces, descriptions of values, the REPL
-	@tests/part debug all
+# check-debug: backtraces, descriptions of values, the REPL
 
 check-cfg: all                  # control-flow graphs, as DOT and as a page
 	@tests/part cfg all

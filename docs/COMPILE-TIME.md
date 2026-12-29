@@ -37,7 +37,7 @@ What it does:
    libraries and the programs of the tests; the name of each is a hash of the C of a part, the options, the headers that this C can include, and the version of gcc. So it does not
    matter for which program, in which directory, or when it was compiled: a change that is taken back costs nothing, and a change in runtime/c/heap.c compiles only that file. bin/tower uses it for whole programs, `compile-object` in
    src/run.scm for modules. If it is larger than 1500 MB, `tools/prune` removes what was not used for the longest time. Several trees can share one: `export TOWER_STORE=/some/where`.
-   Not kept is what has lines in it (`-g`), and host code, as we do not know what it includes.
+   Not kept is what has lines in it (`-g`), and host code that includes other files, or can tell when or where it is compiled (`__TIME__`, `assert` ...).
 3. **The libraries**, if their C is another one.
 
 For 2 to work, the C of a procedure must depend on nothing but the procedure: [PERFORMANCE.md](PERFORMANCE.md#parts) lists what had to change. The data of the whole program are the exception, always
