@@ -161,11 +161,28 @@ done
         build/tower-r7rs tests/wasm/modules/$m.scm --library lib/ --wasm --base "$tmp/fetch.wasm" -o "$tmp/fetch/$m.wasm" 2>>"$tmp/modules.log" || exit 1
     done
     cp "$tmp/foreign.wasm" "$tmp/fetch/foreign.wasm"
+    # --keep: the program again, with what its modules say that they need of its libraries and nothing more
+    command -v node >/dev/null || exit 0
+    mkdir -p "$tmp/kept" && cp "$tmp/foreign.wasm" "$tmp/kept/" || exit 1
+    node -e 'for (const f of process.argv.slice(1)) for (const s of WebAssembly.Module.customSections(new WebAssembly.Module(require("fs").readFileSync(f)), "needs")) process.stdout.write(Buffer.from(s))' \
+        "$tmp/side.wasm" "$tmp/second.wasm" | sort -u >"$tmp/kept.list" &&
+        build/tower-r7rs tests/wasm/modules.scm --library lib/ --wasm --with-modules --keep "$tmp/kept.list" -o "$tmp/kept.wasm" 2>>"$tmp/modules.log" || exit 1
+    for m in side second; do
+        build/tower-r7rs tests/wasm/modules/$m.scm --library lib/ --wasm --base "$tmp/kept.wasm" -o "$tmp/kept/$m.wasm" 2>>"$tmp/modules.log" || exit 1
+    done
+    # a list that lacks what a module needs stops the build of the module
+    head -n 1 "$tmp/kept.list" >"$tmp/short.list" &&
+        build/tower-r7rs tests/wasm/modules.scm --library lib/ --wasm --with-modules --keep "$tmp/short.list" -o "$tmp/short.wasm" 2>>"$tmp/modules.log" || exit 1
+    if build/tower-r7rs tests/wasm/modules/side.scm --library lib/ --wasm --base "$tmp/short.wasm" -o "$tmp/lacks.wasm" 2>>"$tmp/modules.log"; then exit 1; fi
 ) || { echo "tests/wasm/modules.scm: does not compile"; tail -n 5 "$tmp/modules.log"; : >"$tmp/failed"; }
 for engine; do
     case $engine in *jsc|*browser.py*) continue ;; esac                  # those cannot read the files of the modules yet
     if timeout 60 $engine "$loader" "$tmp/modules.wasm" "$tmp" 2>&1 | cmp -s - tests/wasm/modules.out; then echo "tests/wasm/modules.scm, $engine: ok"
     else echo "tests/wasm/modules.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+    if [ -f "$tmp/kept.wasm" ]; then
+        if timeout 60 $engine "$loader" "$tmp/kept.wasm" "$tmp/kept" 2>&1 | cmp -s - tests/wasm/modules.out; then echo "tests/wasm/modules.scm with --keep, $engine: ok"
+        else echo "tests/wasm/modules.scm with --keep, $engine: FAILED"; : >"$tmp/failed"; fi
+    fi
     if timeout 60 $engine "$loader" "$tmp/fetch.wasm" "$tmp/fetch" 2>&1 | { cat; echo "status 0"; } | cmp -s - tests/wasm/fetch.out; then echo "tests/wasm/fetch.scm, $engine: ok"
     else echo "tests/wasm/fetch.scm, $engine: FAILED"; : >"$tmp/failed"; fi
     [ "$engine" = node ] || continue

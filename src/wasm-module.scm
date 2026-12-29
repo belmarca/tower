@@ -42,7 +42,8 @@
 (define (program-sections)
   (list (cons "tower" (with-output-to-string
                        (lambda () (write (list 'tower-base (interface-hash) program-assigned program-libraries program-own-names
-                                      (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (exported-entries)))))))))
+                                      (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (exported-entries))
+                                      (and (pair? names-to-keep) (map symbol->string names-to-keep)))))))))
 
 ;; The section "tower" of a program, as a datum. Names of entries are strings: one may start with ##.
 (define (read-interface path)
@@ -214,4 +215,5 @@
       (list 'global (global-index 'table-base)) (reverse wasm-slots)
       (list 'global (global-index 'data-base)) data
       (list (cons "tower" (with-output-to-string
-                           (lambda () (write (list 'tower-module (car module-interface) (bytes-fill data) slot-count)))))))))
+                           (lambda () (write (list 'tower-module (car module-interface) (bytes-fill data) slot-count)))))
+            (cons "needs" (string-append* (map (lambda (name) (string-append (symbol->string name) "\n")) module-needs)))))))

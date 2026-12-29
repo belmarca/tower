@@ -82,19 +82,27 @@
         (define (note-assignments! x)
           (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! names (cadr x) #t))
           (for-each-core note-assignments! x))
-        (set! optional-names '())
+        ;; With --keep, what is kept of the libraries is what the program uses and the list, which is what its modules need.
+        (set! optional-names (if (null? names-to-keep) '() (defined-names module-theirs)))
         (for-each (lambda (i) (note-assignments! (if (eq? (car i) 'define) (caddr i) i))) (append library items))
         (set! program-assigned (table-keys names))
         (set! program-own-names (filter global-name? (defined-names items)))
         (set! library-entries (remove (lambda (name) (table-ref names name #f)) (delete-duplicates (append (defined-names library) (defined-names module-theirs)))))
         (set! program-libraries (map (lambda (name) (cons name (library-hash name))) (table-keys library-forms)))
         (compile-items (append library literals) (then-exit items)
-                       (delete-duplicates (append (defined-names library) (defined-names items) exported)))))))
+                       (delete-duplicates
+                        (if (null? names-to-keep)
+                            (append (defined-names library) (defined-names items) exported)
+                            (let ((theirs (defined-names module-theirs)))
+                              (append names-to-keep (remove (lambda (name) (memq name theirs)) (defined-names items)) exported)))))))))
 
 ;; A module for such a program. The library, and the libraries that the program contains, are its: we only need to know them.
 (define (compile-r7rs-module path)
   (set! module-interface (read-interface side-module))
   (for-each (lambda (e) (table-set! base-entries (string->symbol (car e)) (cdr e))) (list-ref module-interface 4))
+  (if (list-ref module-interface 5)
+      (begin (set! module-kept (make-table))
+             (for-each (lambda (name) (table-set! module-kept (string->symbol name) #t)) (list-ref module-interface 5))))
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
   (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
   (set! literal-prefix (string-append "literal:" module-mark))

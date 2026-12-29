@@ -370,7 +370,9 @@
 (define (compile-module library program)
   (let ((items (optimize-module library program (optional-in program))))
     (set! executable? for-executable?)   ; the main program of one
-    (lower-module library items)))
+    (let ((lowered (lower-module library items)))
+      (if side-module (note-needs library lowered))
+      lowered)))
 
 (define (optimize-module library program optional)
   (reset-globals! library)
@@ -381,6 +383,23 @@
   (if side-module                       ; what the program has set up, it has: and of the literals only those that are still mentioned
       (without-unused-literals (cdr (optimize-parts (linkable library) program kept-names optional)))
       (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional))))
+
+;; What a module needs of the library, after all passes: they add calls of their own. Any mention of a name counts, which may be a few
+;; more than are used.
+(define (note-needs library lowered)
+  (define of-the-library (make-table))
+  (define seen (make-table))
+  (for-each (lambda (name) (table-set! of-the-library name #t)) (defined-names library))
+  (let visit ((x lowered))
+    (cond ((symbol? x)
+           (if (and (table-ref of-the-library x #f) (not (table-has? seen x)))
+               (begin (table-set! seen x #t)
+                      (if (and module-kept (not (table-ref module-kept x #f)))
+                          (begin (write-string (string-append "error: the program that this is a module for was made with --keep, and its list lacks "
+                                                              (symbol->string x) "\n") stderr)
+                                 (exit 65)))
+                      (set! module-needs (cons x module-needs)))))
+          ((and (pair? x) (not (eq? (car x) 'quote))) (visit (car x)) (visit (cdr x))))))
 
 ;; A module's compiler reads the library and may inline from it, and so has the literals of the whole library too. Those that no
 ;; code mentions any more, after inlining, are dropped.

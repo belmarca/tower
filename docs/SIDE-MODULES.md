@@ -78,6 +78,12 @@ In a synchronous call from JavaScript nothing can wait: importing there is an er
 - **The base and the modules belong together**: same version of the runtime, same options. The base has a hash of its interface; a module names the one it was compiled for, and is refused if they differ.
 - **The base keeps what modules may ask for.** Without a list that is everything the library exports. A build that knows all modules gives the union of what they name (`--keep`), and the rest goes. Something missing is an error of the
   build, not of the running program.
+
+How it is built: a module says in its section `needs` which names of the library its code mentions, after all passes (they add calls of their own); a
+few of them may not be used. The files are built twice: the modules against a whole base, then the base with `--keep` and the union of the sections,
+then the modules again. A base made with `--keep` writes the list into its interface, and a module that needs a name outside it does not compile.
+In the ECM benchmark (293 names, its 70 modules), with the switches that take out `eval`, names and backtraces, the base goes from 9.97 MB
+(1.19 MB with brotli) to 6.18 MB (0.77 MB); without the switches from 15.17 MB (1.96 MB) to 14.46 MB (1.86 MB), because `eval` keeps the library.
 - No memory for a module is given back. What is loaded stays.
 
 ## Order

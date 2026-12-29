@@ -31,6 +31,8 @@
 (define with-modules? #f)                ; --with-modules: modules can be loaded into the program
 (define side-module #f)                  ; --base file: this is a module for that program
 (define library-entries '())             ; a program for modules: names of the library that it never assigns, so that modules can call them directly
+(define module-needs '())                ; a module: the names of the library that its code mentions, for --keep of its program
+(define module-kept #f)                 ; a module for a program made with --keep: the names of that list, a table
 (define base-entries (make-table))       ; a module: those of its program that have code there, name -> number of parameters
 
 (define wasm-system-calls
