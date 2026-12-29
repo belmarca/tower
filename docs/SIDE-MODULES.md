@@ -163,6 +163,10 @@ What it needs, in this order:
 3. Where JavaScript or the profile may ask early, the main file holds a stub, which fetches the file and calls again (*Minimal transfer*).
 4. `(preload-module ...)`.
 
+What the main file can drop or load later, besides (measured on the branch gambit-size on the trimmed base of Gerbil's runtime, raw / brotli): Gambit's
+reader with the infix syntax, about 400 KB / 38 KB, reached only by the variable `datum-reader`; its table of macros and the texts of its errors, within 47 KB /
+8 KB; in Gerbil's runtime the read table (about 58 KB of procedures, made at start) and the loader (about 18 KB). Gerbil's expander is not in the base at all.
+
 To pass before this is used: with 40 ms there and back and 20 Mbit/s, the first load of the ECM's benchmark takes fewer bytes than the one trimmed file, starts
 no later, and open+render is within 5 % of it. A second benchmark is the application of the tutorial, small and public: with Gambit's JavaScript, untrimmed, one
 file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript functions, which are being built; until then only the sizes of its modules compare.
