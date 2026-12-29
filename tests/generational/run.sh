@@ -34,7 +34,7 @@ done; done
 { inside build/tower-compiler src/main.scm --library lib/ -o "$tmp/generational.c" &&
     TOWER_GC=generational build/tower-compiler src/main.scm --library lib/ -o "$tmp/copying.c" && cmp "$tmp/generational.c" "$tmp/copying.c" &&
     inside env CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=262144" OPT=-O1 bin/tower "$tmp/generational.c" -o "$tmp/checked" &&
-    "$tmp/checked" src/main.scm --library lib/ -o "$tmp/again.c" && cmp "$tmp/again.c" build/stage1.c && echo "the compiler itself: ok"; } || failed=1
+    "$tmp/checked" --small src/main.scm --library lib/ -o "$tmp/again.c" && cmp "$tmp/again.c" build/stage1.c && echo "the compiler itself: ok"; } || failed=1
 
 #@ fuzz long
 inside python3 tests/compiler/fuzz/fuzz.py --first 0 --count 90 --batch 30 --jobs 1 --modes gc,eval

@@ -83,6 +83,14 @@ DECLARE(rt_yield);
 void  push_underflow(struct processor *P, word continuation, size_t offset);
 word  capture(struct processor *P);                     /* turn the stack into a continuation */
 
+/* The size of the frame of rt_restart at p: with what the segment had on the stack before (PUSH in vm.h). */
+static inline size_t restart_words(const word *p, const word *end)
+{
+    size_t n = 4 + UNFIX(p[2]);
+    while (p + n < end && TAG_OF(p[n]) != TAG_CODE) n++;
+    return n;
+}
+
 #define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
 #ifdef CHECK_HEAP                                       /* a new region: the last test means nothing here */
 # define LOAD_REGISTERS()  (sp = vm.sp, hp = vm.hp, vm.untouched = 0)
@@ -103,7 +111,7 @@ void  sleep_until(word when, word thread, int fd);      /* fd: the file it waits
 int   cancel_sleep(word thread);                        /* was it asleep? */
 int   stop_waiting(int fd, word thread);                /* was it waiting for fd? */
 int   file_ready(int fd, word thread);                  /* is there what it waits for? */
-void  wake_somebody(void);
+int   wake_somebody(void);
 
 int   threads_poll(void);                               /* how many threads wait for files? */
 void  start_polling(void);
@@ -135,6 +143,7 @@ void remove_directories(void);                              /* those of %tempora
 /* ---- System ---- */
 
 word  clock_ns(void);
+word  about_now(void);
 void  print_statistics(void);                           /* about the collector; at exit if TOWER_STATS is set */
 
 word  intern_static(word symbol);       /* the symbol with the same name; this one from now on, if there was none */
@@ -163,7 +172,7 @@ enum {
 #endif
 
 /* A continuation: a header, the dynamic state, then stack words. */
-#define STACK_IMAGE(k)    (&OBJECT_FIELD(k, 2))
+#define STACK_IMAGE(k)    ((word *)&OBJECT_FIELD(k, 2))
 #define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
 
 DECLARE(rt_continue);

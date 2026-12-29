@@ -153,7 +153,7 @@
                   ((and (< -6 point) (<= point 0))
                    (string-append "0." (make-string (- point) 48) s))
                   (else
-                   (string-append (substring s 0 1) (if (= len 1) "" ".") (substring s 1 len)
+                   (string-append (substring s 0 1) (if (= len 1) ".0" ".") (substring s 1 len)
                                   "e" (%fixnum->string (- point 1) 10)))))))))
 
 ;; Free-format printing, after Burger and Dybvig, "Printing floating-point

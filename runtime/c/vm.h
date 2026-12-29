@@ -62,6 +62,7 @@ struct processor {
     word reserve;               /* see SPACE_FOR */
 #ifdef REPLAY
     long fuel;                  /* tests to pass before the next event: see replay.c */
+    int  enough;                /* what the last test found about space, whatever it found about fuel */
 #endif
     word *floor;                /* see TRY_DIRECT */
     word direct_bytes;          /* the same */
@@ -89,6 +90,10 @@ struct processor {
     struct host_call *parked;   /* those whose callback waits, each on a C stack of its own */
     struct host_call *ready;    /* among them, those that can go on; others add to this list */
     struct host_call *ready_first;      /* the same, oldest first; our own */
+    word random;                /* see rt_any_of */
+    int  wakes;                 /* how often it may still wake another one for its threads: see wake_for_ours */
+    struct processor *helped;   /* whose threads it has taken, and when; or NULL */
+    word helping_since;
     int  interrupted;           /* the last thread did not stop by itself: its time was over */
     unsigned turn;              /* counts threads run. For what follows see own_thread in scheduler.c */
     int  class;                 /* of the thread that runs */
@@ -254,6 +259,16 @@ DECLARE(rt_tail_call_many);
 # define RARE_FRAME(n, back)  FRAME(n, back)
 #endif
 #define POP_FRAME(n)     (sp += (n) + 1)
+/* What a segment that is jumped to finds on the stack, besides its arguments: n words, without an address. Nobody sees them there but
+** this segment: if its test fails, rt_retry pushes the arguments, and all of this is one frame. */
+#define PUSH(n)          (sp -= (n), CHECK_SPACE())
+#define PUSHED(i)        (sp[(i) - 1])                   /* i from 1 */
+#define POP(n)           (sp += (n))
+#ifdef CHECK_HEAP
+# define RARE_PUSH(n)    (PUSH(n), vm.must_test = __func__)
+#else
+# define RARE_PUSH(n)    PUSH(n)
+#endif
 /* The same frame again, in the segment `back' itself, which has popped it: the address was `returned_to'. gcc sees that it is there already. */
 #define FRAME_AGAIN(n, back)  (sp -= (n) + 1, CHECK_SPACE(), sp[0] = returned_to)
 /* If we know that nothing has been written there, only what has changed is stored. */
@@ -336,12 +351,11 @@ _Noreturn void space_error(const char *segment);
 # define COUNTED() \
     __extension__({ int out_; __asm__("subq $1, %0" : "+m"(vm.fuel), "=@ccs"(out_)); LIKELY(!out_); })
 # undef  SPACE_FOR
-# define SPACE_FOR(words)   (SPACE_LEFT_FOR(words) && COUNTED())
+# define SPACE_FOR(words)   ((vm.enough = SPACE_LEFT_FOR(words)) && COUNTED())
 # undef  NO_INTERRUPT
 # define NO_INTERRUPT \
-    (LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES) && COUNTED())
-# define LABEL_POLL_MORE(name, n, words)  POLL_IF(!(SPACE_LEFT_FOR(words) && LIKELY(vm.fuel >= 0)), name, n, words)
-# define LABEL_POLL(name, n)              LABEL_POLL_MORE(name, n, 0)
+    ((vm.enough = LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)) && COUNTED())
+# define LABEL_POLL(name, n, words, k)  POLL_IF(!((vm.enough = SPACE_LEFT_FOR(words)) && LIKELY(vm.fuel >= 0)), name, n, words, k)
 #endif
 
 DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
@@ -351,25 +365,64 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 ** again. It has n arguments, or n | WITH_SELF if it reads `self` as well. (If it does not, there may be anything in
 ** that register.) `words` is what it needs beyond the reserve: usually 0. */
 #define WITH_SELF  (1 << 15)                                /* more than MAX_PASSED */
-#define POLL_MORE(name, n, words)  POLL_IF(!SPACE_FOR(words), name, n, words)
-#define POLL_IF(failed, name, n, words)                                   \
+#define POLL_MORE(name, n, words, ...)  POLL_IF(!SPACE_FOR(words), name, n, words, 0, __VA_ARGS__)
+/* The same if it has already popped k words, which are put back if the test fails: so sp is the same for this test and
+** for that of a loop in the segment. Then gcc needs to keep only one value in a register. */
+#define POLL_POPPED(name, n, words, k, ...)  POLL_IF(!SPACE_FOR(words), name, n, words, k, __VA_ARGS__)
+#define POLL_IF(failed, name, n, words, k, ...)   /* after k: RESUMED_AT */ \
     do {                                                                  \
         if (failed) {                                                     \
+            FIRST(__VA_ARGS__)                                            \
+            sp -= (k);                                                    \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
             vm.retry_count = (n) | (word)(words) << 16;                   \
             FORWARD(rt_retry);                                            \
         }                                                                 \
     } while (0)
-#define POLL(name, n)  POLL_MORE(name, n, 0)
+#define POLL(name, n, ...)  POLL_MORE(name, n, 0, __VA_ARGS__)
 
 /* The same for a segment that is returned to. */
-#define POLL_RETURN(words)                                                \
+#define POLL_RETURN(words)  POLL_RETURN_POPPED(words, 0)
+#define POLL_RETURN_POPPED(words, k, ...)                                 \
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
+            FIRST(__VA_ARGS__)                                            \
+            sp -= (k);                                                    \
             vm.retry_count = (word)(words) << 16;                         \
             FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
+
+/* The same if a loop goes around by returning to it, and that takes no space. */
+#define POLL_INTERRUPT_RETURN(k)                                          \
+    do {                                                                  \
+        if (!NO_INTERRUPT) {                                              \
+            sp -= (k);                                                    \
+            vm.retry_count = 0;                                           \
+            FORWARD(rt_retry_return);                                     \
+        }                                                                 \
+    } while (0)
+
+/*
+** Go on in the middle of segment f, at label number k from 1 to 7, with what is in the registers: for a loop that was interrupted (`home-of!` in src/backend-c.scm).
+** f starts with loads and a test, like
+**
+**     POLL(f, 2, RESUMED_AT(1, loop_1_resumed));
+**
+** We see to it that the loads find something, and that the test fails: there seem to be -k bytes left. True numbers are multiples of 8. Only when
+** the test has failed f looks at this, so it costs nothing on the usual way.
+*/
+#define RESUME(f, k)                                                      \
+    do {                                                                  \
+        vm.sp = sp, vm.hp = hp;                                           \
+        sp = rt_no_frame + NO_FRAME, hp = (word *)((char *)sp + (k)), self = TAG_PTR(rt_no_frame, TAG_OBJECT); \
+        FORWARD(f);                                                       \
+    } while (0)
+#define RESUMED_AT(k, label)  if (UNLIKELY((SPACE_LEFT & 7) == 8 - (k))) { sp = vm.sp; hp = vm.hp; goto label; }
+#define NO_FRAME  8
+extern word rt_no_frame[NO_FRAME + RESERVE];
+#define FIRST(...)  FIRST_(__VA_ARGS__ __VA_OPT__(,) , , , , , , )
+#define FIRST_(a, b, c, d, e, f, g, ...)  a b c d e f g
 
 /* Or when it needs no test, as it takes at most `words`, and pops as many. */
 #define UNTESTED_RETURN(words)  CHECK_SPACE_FOR(words)
@@ -455,7 +508,7 @@ word *rt_drop_note(word *sp);
 
 #define OBJECT(x, kind, n)   /* the caller fills it with INIT */         \
     (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1, CHECK_SPACE())
-#define INIT(x, i, v)        (OBJECT_FIELD(x, (i) + 1) = (v))           /* field i, from 0 */
+#define INIT(x, i, v)        (UNTAG_PTR(x, TAG_OBJECT)[(i) + 1] = (v))  /* field i, from 0 */
 
 /* A double as a value. It is boxed only if its exponent is extreme. */
 #define FLO(d)                                                            \
@@ -647,26 +700,38 @@ extern unsigned char card_of_generational_collector[CARDS]; /* the name says why
 # define STORE_ROOT(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
 # define STORE(place, v)                                                  \
     do {                                                                  \
-        word *at_ = &(place), new_ = (v);                                 \
+        word *at_ = (word *)&(place), new_ = (v);                                 \
         STORE_ROOT(*at_, new_);                                           \
         if (!NEEDS_NO_MARK(new_)) WRITTEN(*at_);                          \
     } while (0)
 # define STORE_DOUBLE(place, d)                                           \
     do {                                                                  \
-        word *to_ = &(place), f_ = flonum_encode(d);                      \
+        word *to_ = (word *)&(place), f_ = flonum_encode(d);                      \
         if (LIKELY(IS_FLONUM_WORD(f_))) STORE_ROOT(*to_, f_);             \
         else STORE(*to_, FLO(d));                                         \
     } while (0)
 # ifndef CHECK_HEAP
 #  define STORE_UNMARKED(place, v)  STORE_ROOT(place, v)
 # else
-#  define STORE_UNMARKED(place, v)  do { word *at_ = &(place), new_ = (v); check_unmarked(at_, new_, __func__); STORE_ROOT(*at_, new_); } while (0)
+#  define STORE_UNMARKED(place, v)  do { word *at_ = (word *)&(place), new_ = (v); check_unmarked(at_, new_, __func__); STORE_ROOT(*at_, new_); } while (0)
 void check_unmarked(word *place, word v, const char *segment);
 # endif
 #endif
 
+/*
+** What a thread reads after a load, or after a compare-and-swap, a processor may read before it, also with the orders of C11 that these have; but
+** x86 never does, so there it is enough that GCC does not either. There are two uses. `If the thread is over, read its result': as the result is another field,
+** and its address does not come from the first load, nothing else keeps the order. And `I say that I wait, then look whether somebody
+** wants me; you say that you want me, then look whether I wait': one of us has to see the other.
+*/
+#ifdef __x86_64__
+# define IN_ORDER()  __atomic_signal_fence(__ATOMIC_SEQ_CST)
+#else
+# define IN_ORDER()  __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#endif
+
 /* Compare and swap: if the field is still `old`, make it `new`. True if done. */
-#define RECORD_CAS(r, i, old, new)  compare_and_swap(&RECORD_REF(r, i), old, new)
+#define RECORD_CAS(r, i, old, new)  compare_and_swap((word *)&RECORD_REF(r, i), old, new)
 static inline int compare_and_swap(word *place, word old, word new)
 {
     WRITTEN(*place);
@@ -823,7 +888,7 @@ word rt_divide(word a, word b);                             /* or STOPPED */
 #define FITS_FIXNUM(d)        ((d) >= -1152921504606846976.0 && (d) < 1152921504606846976.0)
 #define BYTE_OK(b)            ((b) <= FIX(255) && IS_FIXNUM(b))
 #define BYTE_AT(s, i)         (STRING_BYTES(s)[UNFIX(i)])
-#define ELEMENT_AT(v, i)      (*(word *)((char *)&OBJECT_FIELD(v, 1) + (i)))    /* a fixnum is a byte offset */
+#define ELEMENT_AT(v, i)      (*(__typeof__(OBJECT_FIELD(v, 1)) *)((char *)&OBJECT_FIELD(v, 1) + (i)))    /* a fixnum is a byte offset */
 #ifndef __SANITIZE_THREAD__
 typedef double __attribute__((may_alias)) double_in_word;   /* GCC vectorizes loops over these, not over converted words */
 # define DOUBLE_ELEMENT(v, i)        (*(double_in_word *)&ELEMENT_AT(v, i))
@@ -864,7 +929,7 @@ typedef double __attribute__((may_alias)) any_double;
 
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
-    segment code;
+    __attribute__((packed, aligned(8))) segment code;      /* or gcc aligns it as it aligns functions, to 16 */
     word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
 };
@@ -910,8 +975,24 @@ struct code_info {
     static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
 struct binding { word symbol, value; };
+_Static_assert(sizeof(struct code_info) == 3 * sizeof(word) && sizeof(struct binding) == 2 * sizeof(word), "as ROWS_ASM and BINDINGS_ASM have them");
 #define BINDINGS(n)      REFER_TO(".Lbindings" #n);                        \
     static __attribute__((used)) IN_TABLE("tower_bindings", n) struct binding bindings##n[] __asm__(".Lbindings" #n)
+
+/* All that in assembler, for whole programs: GCC takes the text as it is, instead of 250,000 C expressions of our compiler. The words come
+** as "... .quad 0x25,data1+17\n". A pointer has its tag in it, and s_x is the place of the symbol x: see PLACE_IS. */
+#define WORDS_ASM(section, label, ...)                                    \
+    __asm__(".pushsection " section ",\"aw\",%progbits\n.balign 8\n" label ":\n" __VA_ARGS__ ".popsection")
+#define ARRAY_ASM(section, name, ...)  WORDS_ASM(section, ".globl " #name "\n.hidden " #name "\n" #name, __VA_ARGS__)
+#define DATA_ASM(n, ...)      ARRAY_ASM("tower_data", data##n, __VA_ARGS__)
+#define SYMBOLS_ASM(n, ...)   ARRAY_ASM("tower_symbols", symbols##n, __VA_ARGS__)
+#define NAMES_ASM(n, ...)     ARRAY_ASM(".data", names##n, __VA_ARGS__)
+#define INFO_ASM(n, ...)      ARRAY_ASM(".data.rel.ro", info##n, __VA_ARGS__)
+#define ROWS_ASM(n, ...)      REFER_TO(".Lrows" #n); WORDS_ASM("tower_code", ".Lrows" #n, __VA_ARGS__)
+/* "PLACE_IS s_x,symbols1+96\n", as PLACE_IS below */
+#define PLACES_ASM(...)                                                   \
+    __asm__(".macro PLACE_IS name, place\n.globl \\name\n.hidden \\name\n.set \\name, \\place\n.endm\n" __VA_ARGS__)
+#define BINDINGS_ASM(n, ...)  REFER_TO(".Lbindings" #n); WORDS_ASM("tower_bindings", ".Lbindings" #n, __VA_ARGS__)
 
 /* Without this code, the linker may drop what has that name; with it, not. This makes a relocation, which has
 ** no other effect. If there is no such thing, nothing happens: `tower run' has the whole library, which a module

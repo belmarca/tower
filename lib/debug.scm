@@ -100,6 +100,7 @@
   (let loop ((names (vector-ref f 1)) (i 6))
     (cond ((null? names) '())
           ((symbol? (car names)) (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))
+          ((null? (car names)) (loop (cdr names) (+ i 1)))     ; what was there is not needed any more: src/blocks.scm
           (else                          ; the closure, and which of its variables were still needed: src/live.scm
            (let ((parts (%closure-parts (vector-ref f i))))
              (append (map (lambda (e) (cons (car e) (vector-ref parts (+ (cdr e) 1)))) (car names)) (loop (cdr names) (+ i 1))))))))
@@ -114,11 +115,19 @@
 (define (%show-frame i f port)
   (write-string (string-append "  " (number->string i) " in " (symbol->string (or (frame-name f) 'lambda))) port)
   (if (frame-position f) (write-string (string-append " (" (frame-position f) ")") port))
-  (let loop ((l (filter %worth-showing? (frame-variables f))) (separator ": "))
+  (let loop ((l (filter %worth-showing? (%parameters-first f))) (separator ": "))
     (if (pair? l)
         (begin (write-string (string-append separator (symbol->string (caar l)) " = " (%brief (cdar l) 60)) port)
                (loop (cdr l) ", "))))
   (newline port))
+
+;; For people: the parameters as in the source, then the others. A frame has them in the order that costs least (src/blocks.scm).
+(define (%parameters-first f)
+  (let loop ((names (vector-ref (frame-info f) 1)) (rest (frame-variables f)))      ; names: also (x . more), or those of several clauses
+    (cond ((null? names) rest)
+          ((pair? names) (loop (car names) (loop (cdr names) rest)))
+          (else (let ((of-this-name (filter (lambda (v) (eq? (car v) names)) rest)))
+                  (append of-this-name (filter (lambda (v) (not (eq? (car v) names))) rest)))))))
 
 ;; Not a local procedure under its own name, nor one without a name, nor what has no value yet, nor
 ;; what only the library calls like this.

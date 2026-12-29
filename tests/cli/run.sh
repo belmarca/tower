@@ -657,12 +657,15 @@ END
 fi
 
 # On a terminal, one sees what a program prints when it prints it.
+# This one ends only after that: when what it prints has been seen. (At the end, all is printed anyway.)
 program slowly.scm <<'END'
 (display "name? ")
-(sleep 1000)
+(let loop () (if (not (file-exists? "seen")) (begin (sleep .05) (loop))))
 END
 if script -qec true /dev/null >/dev/null 2>&1; then
-    try 124 'name? ' script -qec "timeout 30 tower run slowly.scm" /dev/null
+    rm -f seen; timeout 60 script -qec "tower run slowly.scm" /dev/null >slowly </dev/null & slow=$!
+    while kill -0 $slow 2>/dev/null; do if grep -q '^name? ' slowly; then : >seen; fi; sleep 0.05; done
+    wait $slow && number=$((number + 1)) || { failed=$((failed + 1)); echo "FAILED: a prompt is not seen"; }
 fi
 
 #@ mistakes
