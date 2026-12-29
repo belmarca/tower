@@ -102,6 +102,7 @@ struct processor {
     word untouched;             /* see CHECK_SPACE */
     const char *must_test;      /* see RARE_FRAME */
 #endif
+    word urgent;                /* as `reserve`, but only for what cannot wait: see QUIET_SPACE_FOR */
 };
 
 
@@ -311,8 +312,30 @@ _Noreturn void space_error(const char *segment);
 /* Another thread may change it. For gcc, any operation __atomic may change all of memory, and it would not see that a frame is already in place: FRAME_AGAIN. */
 #ifndef __SANITIZE_THREAD__
 # define RESERVE_NOW   (*(volatile word *)&vm.reserve)
+# define URGENT_NOW    (*(volatile word *)&vm.urgent)
 #else
 # define RESERVE_NOW   __atomic_load_n(&vm.reserve, __ATOMIC_RELAXED)
+# define URGENT_NOW    __atomic_load_n(&vm.urgent, __ATOMIC_RELAXED)
+#endif
+
+/*
+** The same tests in code under (declare (not interrupts-enabled)), which no other thread gets into (src/declare.scm). They look at
+** `urgent`, which is made huge only if the heap must be collected: not when the time slice is over, a signal has come or somebody has
+** asked the thread to do something. So they fail for space alone, and what waits is done at the next test of other code, as `reserve`
+** stays huge until then. Under -DREPLAY and -DEXPLORE they are the usual ones.
+*/
+#if !defined(REPLAY) && !defined(EXPLORE)
+# define QUIET_ENOUGH(words)  LIKELY((sword)SPACE_LEFT >= (sword)(URGENT_NOW + (words) * sizeof(word)))
+# ifdef CHECK_HEAP
+#  define QUIET_SPACE_FOR(words) \
+    (vm.must_test = NULL, QUIET_ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
+# else
+#  define QUIET_SPACE_FOR(words)  QUIET_ENOUGH(words)
+# endif
+# define NO_COLLECT    LIKELY(URGENT_NOW == RESERVE_BYTES)
+#else
+# define QUIET_SPACE_FOR(words)  SPACE_FOR(words)
+# define NO_COLLECT              NO_INTERRUPT
 #endif
 
 /* Rounds of a counted loop without tests, before others may run: src/counted.scm. `a`, which is below `limit`, grows by `step`. */
@@ -372,6 +395,31 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
             FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
+
+/* The three tests in quiet code: see QUIET_SPACE_FOR. */
+#if !defined(REPLAY) && !defined(EXPLORE)
+DECLARE(rt_retry_quiet);
+DECLARE(rt_retry_return_quiet);
+# define QUIET_POLL_MORE(name, n, words)                                  \
+    do {                                                                  \
+        if (!QUIET_SPACE_FOR(words)) {                                    \
+            vm.retry_segment = (word)(uintptr_t)(name);                   \
+            vm.retry_count = (n) | (word)(words) << 16;                   \
+            FORWARD(rt_retry_quiet);                                      \
+        }                                                                 \
+    } while (0)
+# define QUIET_POLL_RETURN(words)                                         \
+    do {                                                                  \
+        if (!QUIET_SPACE_FOR(words)) {                                    \
+            vm.retry_count = (word)(words) << 16;                         \
+            FORWARD(rt_retry_return_quiet);                               \
+        }                                                                 \
+    } while (0)
+#else
+# define QUIET_POLL_MORE    POLL_MORE
+# define QUIET_POLL_RETURN  POLL_RETURN
+#endif
+#define QUIET_POLL(name, n)  QUIET_POLL_MORE(name, n, 0)
 
 /* Or when it needs no test, as it takes at most `words`, and pops as many. */
 #define UNTESTED_RETURN(words)  CHECK_SPACE_FOR(words)

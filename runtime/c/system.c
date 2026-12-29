@@ -41,19 +41,20 @@ word rt_divide(word a, word b)
 
 /* ---- Vectors and strings ------------------------------------------------------------ */
 
-/* Space for an object of n words besides its header: at hp, or in blocks of its own. */
+/* Space for an object of n words besides its header: at hp, or in blocks of its own. The tests are quiet (vm.h): these are primitives,
+** which quiet code may use, and other code has tests of its own in every loop. */
 #define ALLOCATE(object, name, args, header, n)                             \
     do {                                                                    \
         if ((n) + 1 < LARGE_WORDS) {                                        \
-            POLL_MORE(name, args, (n) + 1);                                 \
+            QUIET_POLL_MORE(name, args, (n) + 1);                                  \
             object = TAG_PTR(hp, TAG_OBJECT);                               \
             hp += (n) + 1;                                                  \
         } else {                                                            \
-            POLL(name, args);                                               \
+            QUIET_POLL(name, args);                                         \
             if (UNLIKELY(!room_for(&vm, (n) + 1))) {                        \
                 if (vm.denied) { vm.denied = 0; FAIL("memory", FIX((n) >> 17), FALSE); } \
                 vm.denied = 1;                                              \
-                POLL(name, args);           /* fails, so we will be back */ \
+                QUIET_POLL(name, args);     /* fails, so we will be back */ \
             }                                                               \
             vm.denied = 0;                                                  \
             object = TAG_PTR(allocate_large(&vm, (n) + 1), TAG_OBJECT);       \

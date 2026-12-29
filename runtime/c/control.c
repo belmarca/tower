@@ -138,18 +138,21 @@ int signals_pending(void)
 **
 **     [CODE(rt_restart)] [segment] [n] [self or NOTHING] [argument 1] ... [argument n]
 */
+#define PUSH_RETRY_FRAME()                                                                  \
+    size_t n = vm.retry_count & (WITH_SELF - 1), words = vm.retry_count >> 16;              \
+    word arguments[REGISTER_ARGS] = { a1, a2, a3 };                                         \
+    TEST_FAILED(words);                                                                     \
+    FRAME(n + 3, rt_restart);                                                               \
+    SAVED(1) = vm.retry_segment;                                                            \
+    SAVED(2) = FIX(n);                                                                      \
+    SAVED(3) = vm.retry_count & WITH_SELF ? self : NOTHING;                                 \
+    for (size_t i = 0; i < n; i++)                                                          \
+        SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : vm.more[i - REGISTER_ARGS];       \
+    SAVE_REGISTERS()
+
 SEGMENT(rt_retry)
 {
-    size_t n = vm.retry_count & (WITH_SELF - 1), words = vm.retry_count >> 16;
-    word arguments[REGISTER_ARGS] = { a1, a2, a3 };
-    TEST_FAILED(words);
-    FRAME(n + 3, rt_restart);
-    SAVED(1) = vm.retry_segment;
-    SAVED(2) = FIX(n);
-    SAVED(3) = vm.retry_count & WITH_SELF ? self : NOTHING;
-    for (size_t i = 0; i < n; i++)
-        SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : vm.more[i - REGISTER_ARGS];
-    SAVE_REGISTERS();
+    PUSH_RETRY_FRAME();
     ENTER_RUNTIME(words, 0);
     LOAD_REGISTERS();
     HANDLE_EVENT(0);
@@ -157,6 +160,38 @@ SEGMENT(rt_retry)
     END_TURN();
     RETURN(VOID);
 }
+
+#if !defined(REPLAY) && !defined(EXPLORE)
+/* The test was one of quiet code (vm.h), so it is space that was lacking. What else waits for the thread goes on waiting: the next
+** test of other code finds `reserve` huge again. Only that there is no memory is said at once, as that is no matter of another thread. */
+#define KEEP_WAITING()                                                                                                      \
+    do {                                                                                                                    \
+        if (UNLIKELY(vm.exhausted) && !vm.leaving) { vm.exhausted = 0; TRAP(FALSE, intern("memory", 6, &vm), FALSE, FALSE); } \
+        look_again(&vm);                                                                                                    \
+    } while (0)
+
+SEGMENT(rt_retry_quiet)
+{
+    PUSH_RETRY_FRAME();
+    ENTER_RUNTIME(words, 0);
+    LOAD_REGISTERS();
+    KEEP_WAITING();
+    RETURN(VOID);
+}
+
+SEGMENT(rt_retry_return_quiet)
+{
+    size_t words = vm.retry_count >> 16;
+    TEST_FAILED(words);
+    FRAME(1, rt_return_again);
+    SAVED(1) = a1;
+    SAVE_REGISTERS();
+    ENTER_RUNTIME(words, 1);
+    LOAD_REGISTERS();
+    KEEP_WAITING();
+    RETURN(VOID);
+}
+#endif
 
 /* For a processor without a thread. */
 SEGMENT(rt_serve_signals)
@@ -367,8 +402,9 @@ SEGMENT(rt_underflow)
     /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
     ** captures its stack each time would make a chain. */
     if (to < end && *to == CODE(rt_underflow)) to = end;
-    /* Those who are returned to next rely on this test: see UNTESTED_RETURN. */
-    POLL_RETURN(to - from);
+    /* Those who are returned to next rely on this test: see UNTESTED_RETURN. It is quiet (vm.h), as we may be on the way back into
+    ** quiet code: a new region leaves its stack behind, so any test can lead here. */
+    QUIET_POLL_RETURN(to - from);
     if (to < end) SAVED(2) = FIX(to - image);               /* our frame stays, for what is left */
     else POP_FRAME(2);
     /* Two words at a time, from the end. If their number is odd, one more goes below the stack, where nothing is:

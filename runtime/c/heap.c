@@ -1065,7 +1065,11 @@ static void collect(struct processor *P, int nobody_helps)
 
 static int running, stop;
 
-static void set_reserve(struct processor *P, word n) { __atomic_store_n(&P->reserve, n, __ATOMIC_RELAXED); }
+static void set_reserve(struct processor *P, word n)         /* for space: quiet code notices, too */
+{
+    __atomic_store_n(&P->reserve, n, __ATOMIC_RELAXED);
+    __atomic_store_n(&P->urgent, n, __ATOMIC_RELAXED);
+}
 
 /* Call with heap_lock. Until the end of the collection, if there is one, help. */
 static void wait_while_stopped(void)
@@ -1296,4 +1300,4 @@ size_t heap_bytes(void) { return blocks_used * BLOCK_BYTES; }
 void keep_objects_in_place(void) { blocks_limit += ((size_t)1 << 30) / BLOCK_BYTES; }
 #endif
 
-void interrupt(struct processor *P) { set_reserve(P, HUGE_RESERVE); }
+void interrupt(struct processor *P) { __atomic_store_n(&P->reserve, HUGE_RESERVE, __ATOMIC_RELAXED); }

@@ -281,7 +281,13 @@
   (fold-left (lambda (body b) (list 'let (list b) body)) body kept))
 
 (define (only-called? v e)               ; is it a procedure, and all that we do with it is to call it?
-  (and (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0) (eqv-fixnum? (var-refs v) (var-info v))))
+  (and (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0) (eqv-fixnum? (var-refs v) (var-info v))
+       (not (uninterrupted? e))))        ; inside of another, it would lose its declaration, or give it away
+(define (uninterrupted? e)               ; a procedure under (declare (not interrupts-enabled)): see declare.scm
+  (let ((body (list-ref e 4)))
+    (and (inlining? body)
+         (let ((rest (caddr body)))
+           (and (pair? rest) (eq? (car rest) 'begin) (equal? (cadr rest) '(prim %uninterrupted)))))))
 (define (single-call? v e)
   (and (only-called? v e) (= (var-refs v) 1)))
 (define (eqv-fixnum? a b) (and (fixnum? a) (= a b)))
@@ -581,9 +587,12 @@
               (if (and (pair? x) (eq? (car x) 'call) (self? (cadr x) name))
                   (cons 'call (cons loop (select (cddr x) params)))
                   x)))
+          (define (marked-as-before x)   ; the procedure around the loop has the same declarations
+            (if (uninterrupted? e) (list 'begin (cadr body) (list 'begin '(prim %uninterrupted) x)) x))
           (list 'lambda (cadr e) outer #f
-                (list 'letrec (list (list loop (list 'lambda shown varying #f (redirect body) (list-ref e 5))))
-                      (cons 'call (cons loop (select outer params))))
+                (marked-as-before
+                 (list 'letrec (list (list loop (list 'lambda shown varying #f (redirect body) (list-ref e 5))))
+                       (cons 'call (cons loop (select outer params)))))
                 (list-ref e 5))))))
 
 ;; A copy with fresh variables, without counts.

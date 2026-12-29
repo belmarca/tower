@@ -52,7 +52,7 @@
 (define self-base-field 5) (define self-rank-field 6) (define self-lent-field 9) (define mutex-state-field 2)
 (define (runtime-globals data-end symbols symbol-count descriptions code-table code-count)
   `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (open-end L #x95)
-    (limit i ,wasm-reserve) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
+    (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
     (space i 0) (spare i 0) (size i ,first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
@@ -95,6 +95,7 @@
     (38 "Function not implemented") (39 "Directory not empty") (40 "Too many levels of symbolic links")))
 (define wasm-reserve (* 8 1056))         ; bytes: RESERVE in runtime/c/vm.h
 (define (space-for bytes) `(test-space ,bytes))              ; i32; sp, hp and the parameters must be what they were
+(define (quiet-space-for bytes) `(test-space-quiet ,bytes))  ; for primitives, and on the way back: no other thread gets in here
 (define (test-fails? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (global.get limit)))
 (define alarm '(global.set limit (i #x7FF00000)))          ; the next test fails: no space is that large, and a few more bytes do not overflow
 (define (no-room? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (i ,wasm-reserve)))
@@ -109,7 +110,7 @@
 (define (string-start w) `(i32.add ,(address w) (i 6)))
 ;; Make an object: x is its word, n is a tree for the bytes behind the header, i32, a multiple of 8.
 (define (allocate-object x n header)
-  `(seq ,(space-for `(i32.add ,n (i 8)))
+  `(seq ,(quiet-space-for `(i32.add ,n (i 8)))
         (i64.store 0 hp ,header)
         (set ,x ,(object-at 'hp))
         (set hp (i32.add (i32.add hp (i 8)) ,n))))
@@ -119,7 +120,7 @@
        (if (i32.ge_u ,from ,to) ((br ,done)))
        (i64.store 0 ,from ,w) (set ,from (i32.add ,from (i 8))) (br ,again)))))
 (define (padded n) `(i32.and (i32.add ,n (i 7)) (i -8)))
-(define (allocate-string x bytes) `(seq ,(space-for `(i32.add ,(padded bytes) (i 8))) ,(put-string-object x bytes)))
+(define (allocate-string x bytes) `(seq ,(quiet-space-for `(i32.add ,(padded bytes) (i 8))) ,(put-string-object x bytes)))
 (define (put-string-object x bytes)      ; the padding is zero
   `(seq (i64.store 0 (i32.add hp ,(padded bytes)) (l 0))
         (i64.store 0 hp ,(header 16 `(i64.extend_i32_u ,bytes)))
@@ -193,6 +194,8 @@
      ($pause ((sp i) (hp i) (bytes i)) "" ((f L) (now L))
        (if (i32.lt_s bytes (i 0)) ((return_call $wait-for-file sp hp (i32.sub (i -1) bytes))))
        (if ,(no-room? 'bytes) ((return_call $collect sp hp bytes)))
+       ;; The test was one of quiet code, so it was room that was lacking. What else waits goes on waiting, for a test of other code.
+       (if (global.get quiet) ((global.set quiet (i 0)) ,alarm ,(return-word '(l #x35))))
        (global.set limit (i ,wasm-reserve)) (global.set alarms (i 0))
        (if (global.get leaving) ((global.set leaving (i32.or (global.get leaving) (i 1))) ,(return-word '(l #x35))))
        (if (i64.eq (global.get thread) (l 5)) (,(return-word '(l #x35))))
@@ -272,6 +275,7 @@
             (if (i32.gt_u (global.get wanted) (i #x7FE00000)) ((global.set wanted (i #x7FE00000))))
             (if (i32.gt_u (global.get wanted) (global.get size)) ((return_call $collect sp hp (i32.add bytes (i ,held-back)))))))
        ;; There is no more memory. An error, if there is something left for its handler.
+       (global.set quiet (i 0))
        (if (i32.eqz ,(no-room? `(i ,wasm-reserve)))
            ((if (i32.ge_u bytes (i 1048576)) (,(trap 'memory (fix '(i64.extend_i32_u (i32.shr_u bytes (i 20)))) '(l 5))))
             ,(trap 'memory '(l 5) '(l 5))))
@@ -570,7 +574,7 @@
          (br again)))
        (if (i32.lt_u to end) ((if (i64.eq (i64.load 0 to) (code $underflow)) ((set to end)))))
        (set bytes (i32.sub to from))
-       ,(space-for 'bytes)
+       ,(quiet-space-for 'bytes)
        (if (i32.lt_u to end) ((i64.store 16 sp (i64.extend_i32_u (i32.sub to image)))) (,(pop-frame 2)))
        (set sp (i32.sub sp bytes))
        (memory.copy sp from bytes)

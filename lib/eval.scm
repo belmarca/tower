@@ -251,7 +251,7 @@
                     (%char->integer . char->integer) (%integer->char . integer->char)))
          => (lambda (checked) (%gen-primitive (cdr checked) args)))
         ((eq? op '%promised-flonum) (car args))              ; whoever uses it checks
-        ((memq op '(%unchecked %inlining)) (lambda (e) #f))
+        ((memq op '(%unchecked %inlining %uninterrupted)) (lambda (e) #f))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))

@@ -409,14 +409,15 @@
        (with-declarations declared (lambda ()
         (let ((items (scan-forms forms set (lambda () (and bound? (new-scope))) define!)))
           ;; What follows the last definition is the body proper.
-          (let loop ((l (reverse items)) (body '()))
-            (cond ((and (pair? l) (not (item-variable (car l)))) (loop (cdr l) (cons (expand-item (car l)) body)))
-                  ((null? body) (r7rs-error "a body must end with an expression:" x))
-                  ((null? l) (make-begin body))
-                  (else
-                   (let ((bindings (map (lambda (i) (list (or (item-variable i) (new-var 'ignored)) (expand-item i))) (reverse l))))
-                     (forget-variables variables)
-                     (list 'letrec bindings (make-begin body)))))))))))))
+          (note-quiet
+           (let loop ((l (reverse items)) (body '()))
+             (cond ((and (pair? l) (not (item-variable (car l)))) (loop (cdr l) (cons (expand-item (car l)) body)))
+                   ((null? body) (r7rs-error "a body must end with an expression:" x))
+                   ((null? l) (make-begin body))
+                   (else
+                    (let ((bindings (map (lambda (i) (list (or (item-variable i) (new-var 'ignored)) (expand-item i))) (reverse l))))
+                      (forget-variables variables)
+                      (list 'letrec bindings (make-begin body))))))))))))))
 
 (define (expand-item i) (with-declarations (item-declared i) (lambda () (expand-item-here i))))
 (define (expand-item-here i)

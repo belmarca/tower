@@ -53,10 +53,11 @@
 ;; How a function written by hand tests for space, a procedure: bytes -> tree. It must have the parameters of one of the three kinds.
 (define asm-test #f)
 (define (runtime-test f e)
-  (lambda (bytes)
+  (lambda (bytes quiet-test?)         ; quiet: see emit-space-test
     (define parameters (map car (cadr e)))
-    `(if ,(test-fails? bytes)
-         (,(cond ((equal? parameters '(sp hp x)) `(return_call $retry-return sp hp x ,bytes))
+    `(if ,(if quiet-test? (no-room? bytes) (test-fails? bytes))
+         (,@(if quiet-test? '((global.set quiet (i 1))) '())
+          ,(cond ((equal? parameters '(sp hp x)) `(return_call $retry-return sp hp x ,bytes))
                  ((equal? parameters '(sp hp self)) (if (assq (string->symbol (substring (function-name f) 1 (string-length (function-name f)))) runtime-procedures)
                                                         (retry-tree f 'sp 'hp parameters bytes)
                                                         `(return_call $retry-general sp hp self (l (fix ,(slot-of f))) ,bytes)))
@@ -138,8 +139,9 @@
 
 (define (add-wasm-operations!)           ; those of the runtime's trees that need this file
   (table-set! asm-special 'constant (lambda (x) (constant-tree (cadr x))))
-  (table-set! asm-special 'test-space (lambda (x) (asm-test (cadr x))))
-  (table-set! asm-special 'start-over (lambda (x) (car (caddr (asm-test (cadr x))))))        ; without a test: see $pause
+  (table-set! asm-special 'test-space (lambda (x) (asm-test (cadr x) #f)))
+  (table-set! asm-special 'test-space-quiet (lambda (x) (asm-test (cadr x) #t)))
+  (table-set! asm-special 'start-over (lambda (x) (car (caddr (asm-test (cadr x) #f)))))        ; without a test: see $pause
   (table-set! asm-special 'code (lambda (x) `(l ,(+ 4 (* 8 (slot-of (function-named (cadr x))))))))
   (table-set! asm-special 'entry (lambda (x) `(l (fix ,(slot-of (function-named (cadr x))))))))
 
@@ -417,7 +419,7 @@
      (void w #f (l #x35)) (eof-object w #f (l #x45))
      (%dynamic w #f (global.get dynamic)) (%set-dynamic! n #f (global.set dynamic $1))
      (%thread w #f (global.get thread)) (%set-thread! n #f (global.set thread $1))
-     (%hold! n #f (global.set leaving (i32.add (global.get leaving) (i 2)))) (%let-go! n #f (call $let-go (i 2))) (%unchecked n #f (seq)) (%inlining n #f (seq))
+     (%hold! n #f (global.set leaving (i32.add (global.get leaving) (i 2)))) (%let-go! n #f (call $let-go (i 2))) (%unchecked n #f (seq)) (%inlining n #f (seq)) (%uninterrupted n #f (seq))
      (cell-ref w #f (i64.load 6 (i32.wrap_i64 $1))) (cell-set! n #f (i64.store 6 (i32.wrap_i64 $1) $2))
      ;; Integers of any size
      (%numerator w #f (i64.load 6 (i32.wrap_i64 $1))) (%denominator w #f (i64.load 14 (i32.wrap_i64 $1)))
@@ -603,11 +605,15 @@
 
 (define threaded? #f)                    ; can the program start threads? Then each test brings the next alarm nearer, and loops that need no space test, too
 (define (emit-tick!) (if threaded? (out! '(global.set limit (i32.add (global.get limit) (i 16))))))
-(define (space-lacks? words) `(i32.lt_s (i32.sub ,sp ,hp) ,(if (= words 0) '(global.get limit) `(i32.add (global.get limit) (i ,(* 8 words))))))       ; words: beyond the reserve
+(define (space-lacks? words)
+  (define limit (if quiet? `(i ,wasm-reserve) '(global.get limit)))
+  `(i32.lt_s (i32.sub ,sp ,hp) ,(if (= words 0) limit `(i32.add ,limit (i ,(* 8 words))))))       ; words: beyond the reserve
 (define (emit-space-test words)          ; before anything has happened: the parameters are still what they were
-  (emit-tick!)
+  ;; In quiet code (see backend-c.scm) the test looks only for room, not at `limit', which an alarm makes huge; $pause is told.
+  (if (not quiet?) (emit-tick!))
   (out! `(if ,(space-lacks? words)
-             (,(if returned-to? `(return_call $retry-return ,sp ,hp (local.get 2) (i ,(* 8 words)))
+             (,@(if quiet? '((global.set quiet (i 1))) '())
+              ,(if returned-to? `(return_call $retry-return ,sp ,hp (local.get 2) (i ,(* 8 words)))
                    (retry-tree this-function sp hp
                                (map (lambda (i) `(local.get ,i)) (iota (- (string-length (function-signature this-function)) 1)))
                                `(i ,(* 8 words))))))))
@@ -626,11 +632,11 @@
                (x (cadr t)) (rest (list-ref t 4)) (live (list-ref t 5)))
            (set! wasm-return-points (cons (cons t f) wasm-return-points))
            (note-frame! f live next-call-line (list-tail t 6))
-           (request! (lambda ()
+           (request! (let ((in-quiet-code? quiet?)) (lambda ()
              (write-function! f '(#f #f value)
                (lambda ()
                  (define value '(local.get 2))
-                 (set! main-segment? #f)
+                 (set! main-segment? #f) (set! quiet? in-quiet-code?)
                  (bind-self! #f)
                  (emit-cost-test rest)
                  (if x (store-result! x 'w value))
@@ -640,7 +646,7 @@
                                    (else (store-result! v 'w word))))
                            live (iota (length live)))
                  (set-local! sp `(i32.add ,sp (i ,(* 8 (+ 1 (length live))))))
-                 (emit-tail-tree rest)))))
+                 (emit-tail-tree rest))))))
            f))))
 
 (define (label-function l)               ; for jumps from other segments
@@ -656,7 +662,7 @@
               (request! (lambda ()
                 (write-function! f (append '(#f #f #f) variables)
                   (lambda ()
-                    (set! main-segment? #f)
+                    (set! main-segment? #f) (set! quiet? (label-quiet? l))
                     (bind-self! '(local.get 2))
                     (if (and loop? threaded? (not (words-to-ask-for body))) (emit-space-test 0) (emit-cost-test body))
                     (if pack (fetch-pack! pack))
@@ -723,12 +729,15 @@
 (define (with-label-around l f)
   (let ((before labels-around)) (set! labels-around (cons l before)) (f) (set! labels-around before)))
 (define (emit-loop l params body)
+  (define outer quiet?)
+  (set! quiet? (label-quiet? l))
   (out! `(loop ,l ,@(collected (lambda ()
      (if (and (not low-level?) (or threaded? (iteration-allocates? body (list (cons l params)))))
          (let ((words (or (words-to-ask-for body) (and threaded? 0))))        ; the function for this loop makes the same test, and collects
-           (if words (emit-tick!))
+           (if (and words (not quiet?)) (emit-tick!))
            (if words (out! `(if ,(space-lacks? words) ,(collected (lambda () (jump-to-label l params))))))))
-     (with-label-around l (lambda () (emit-tail-tree body))))))))
+     (with-label-around l (lambda () (emit-tail-tree body)))))))
+  (set! quiet? outer))
 
 (define (assign-all! params args)        ; as if all at once
   (define moves (filter (lambda (m) (not (or (eq? (car m) (cadr m)) (and low-level? (= (var-refs (car m)) 0))))) (map list params args)))
@@ -777,10 +786,11 @@
            (define tested (if first? body (place-tests body)))
            (if (not first?) (check-tests label tested))
            (note-frame! f params #f '())
+           (set! quiet-joins (joins-of-quiet-code body))
            (request! (lambda ()
              (write-function! f (append '(#f #f #f) params)
                (lambda ()
-                 (set! main-segment? #t)
+                 (set! main-segment? #t) (set! quiet? (quiet-body? tested))
                  (bind-self! '(local.get 2))
                  (for-each (lambda (p i) (if (flonum-var? p) (set-local! (begin (table-delete! local-places (var-id p)) (local-of p)) (flonum-value `(local.get ,(+ i 3))))))
                            params (iota (length params)))

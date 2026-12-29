@@ -698,7 +698,7 @@
 ;; A body: definitions (possibly made by macros), then expressions. A name
 ;; defined so far hides the macro of that name: `scope` is env with such names,
 ;; whose variables do not exist yet.
-(define (expand-body body env x) (with-declarations declared (lambda () (expand-in-body body env x))))
+(define (expand-body body env x) (with-declarations declared (lambda () (note-quiet (expand-in-body body env x)))))
 (define (expand-in-body body env x)
   (let loop ((forms body) (bindings '()) (scope env))
     (check-syntax (and (pair? forms) (list? forms)) x)

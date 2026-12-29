@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """run.py: does Tower, with --gambit, read source text and treat its special objects and lambda lists as Gambit does?
 read.scm asks about how Gambit reads (##names, keywords, #! objects, characters, strings, comments, numbers,
-labels, vectors) and lambda.scm about #!optional, #!rest and #!key, values.scm about several values, c.scm about C (with cpart.scm; Gambit compiles these). Gambit's answers are in the .txt files,
+labels, vectors) and lambda.scm about #!optional, #!rest and #!key, values.scm about several values, c.scm about C (with cpart.scm; Gambit compiles these),
+interrupts.scm about (declare (not interrupts-enabled)), which Gambit compiles, too. Gambit's answers are in the .txt files,
 so Gambit is not needed; a question that Gambit refuses (a syntax error stops the whole file) is not in these files.
 vectors.scm asks the vectors of other numbers than bytes and flonums.
 Each question file is put in a temporary directory with the Gambit library (tests/gerbil/gambit*.s*) and program.scm,
@@ -24,7 +25,7 @@ import tempfile
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.abspath(here + "/../..")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-programs = ("read", "lambda", "values", "c", "vectors")
+programs = ("read", "lambda", "values", "c", "vectors", "interrupts")
 wasm = "--wasm" in sys.argv
 if wasm:
     programs = tuple(p for p in programs if p != "c")     # there is no C
@@ -46,9 +47,12 @@ def ask(gambit):
         with tempfile.TemporaryDirectory(prefix="gambit-mode.", dir=scratch) as tmp:
             open(tmp + "/" + name + ".scm", "w").write(open(here + "/" + name + ".scm").read())
             gsc = [gambit + "/bin/gsc", "-:i8,f8,-8,~~=" + gambit]
-            if name == "c":                  # C is not for the interpreter: an executable that does the same
-                shutil.copy(here + "/cpart.scm", tmp)
-                subprocess.run(gsc + ["-exe", "-o", "asked", "cpart.scm", name + ".scm"], cwd=tmp, stdin=subprocess.DEVNULL, check=True, timeout=300)
+            if name in ("c", "interrupts"):  # C and declarations are not for the interpreter: an executable that does the same
+                parts = [name + ".scm"]
+                if name == "c":
+                    shutil.copy(here + "/cpart.scm", tmp)
+                    parts.insert(0, "cpart.scm")
+                subprocess.run(gsc + ["-exe", "-o", "asked"] + parts, cwd=tmp, stdin=subprocess.DEVNULL, check=True, timeout=300)
                 gsc = [tmp + "/asked"]
             else:
                 gsc += ["-i", name + ".scm"]
@@ -86,7 +90,7 @@ def check(tower):
     known = {}                                      # (program, number): accepted answer of ours
     if os.path.exists(here + "/known.txt"):
         for line in open(here + "/known.txt"):
-            m = re.match(r"^(read|lambda|values|c|vectors) (\d+) (.*?)(?: ; .*)?$", line.rstrip("\n"))
+            m = re.match(r"^(read|lambda|values|c|vectors|interrupts) (\d+) (.*?)(?: ; .*)?$", line.rstrip("\n"))
             if m:
                 known[m[1], int(m[2])] = m[3]
     total, bad, accepted, lines = 0, 0, 0, []

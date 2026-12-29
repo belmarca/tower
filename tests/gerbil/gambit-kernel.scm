@@ -63,7 +63,9 @@
 (define (drop l k) (list-tail l k))
 (define (reverse! l) (reverse l))
 ;; What Gambit puts there if nobody says what
-(define (n:make-vector n . fill) (make-vector n (if (pair? fill) (car fill) 0)))
+(define (n:make-vector n . fill)
+  (declare (not interrupts-enabled))     ; a primitive in Gambit: no other thread gets in here
+  (make-vector n (if (pair? fill) (car fill) 0)))
 (define (a-count who n l)                 ; l: the arguments
   (exact-integer who n l 1)
   (if (not (and (fixnum? n) (>= n 0))) (apply out-of-range 1 who l)))

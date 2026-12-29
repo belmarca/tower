@@ -387,7 +387,7 @@
         (%record-ref-flonum d #f "RECORD_DOUBLE($1, UNFIX($2))")
         (%record-set-flonum! n #f "SET_RECORD_DOUBLE($1, UNFIX($2), #3)")
         (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)") (%record-word-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
-        (%hold! n #f "HOLD()") (%let-go! n #f "LET_GO(HELD)")
+        (%uninterrupted n #f "(void)0") (%hold! n #f "HOLD()") (%let-go! n #f "LET_GO(HELD)")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (%note-caller! n #f "NOTE_CALLER($1)")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
@@ -957,8 +957,8 @@
         (set! pending (cdr pending))
         (set! inline-labels '()) (set! copies '())
         (match s
-          ((name kind vars body is-rare?)
-           (set! rare? is-rare?)
+          ((name kind vars body is-rare? is-quiet?)
+           (set! rare? is-rare?) (set! quiet? is-quiet?)
            (set! copies? (and (not is-rare?) (not count-tests?)))
            (set! this-segment name) (set! frame-again? #f) (set! polled? #f)
            (set! known-procedures '())
@@ -993,7 +993,7 @@
                 (set! given-credit (and credit (car body)))
                 (cond ((= cost 0) #f)
                       (credit (emit "    UNTESTED_RETURN(" cost ");\n"))
-                      (else (set! polled? #t) (emit "    POLL_RETURN(" extra-space ");\n"))))
+                      (else (set! polled? #t) (emit "    " (if quiet? "QUIET_" "") "POLL_RETURN(" extra-space ");\n"))))
               (set! still-saved (unchanged-in (cddr body) (cdr vars)))
               (let loop ((l (cdr vars)) (i 1))
                 (cond ((null? l) #f)
@@ -1080,18 +1080,21 @@
   (define body (cddr code))
   (define cost (segment-cost body))
   (define free? (needs-no-space? body (car code)))
+  (define outer quiet?)
+  (set! quiet? (label-quiet? l))
   (emit "  " (label-c l) ":\n")
   (set-extra-space! cost)
   (if (not free?) (set! credit #f))
   (when (if free? (and (car code) (not (and polled? (once-in-segment? l)))) (> cost 0))
-    (emit "    if (!" (if free? "NO_INTERRUPT" (string-append "SPACE_FOR(" (number->string extra-space) ")")) ") {\n")
+    (emit "    if (!" (if free? (no-interrupt-c) (space-for-c)) ") {\n")
     (jump-to-label-segment l (cadr code))
     (emit "    }\n"))
   (let ((before repeated))
     (set! repeated #f)
     (if (car code) (emit-rounds l (cadr code) body (lambda () (emit-tail body)))
         (begin (emit "    {\n") (emit-tail body) (emit "    }\n")))
-    (set! repeated before)))
+    (set! repeated before))
+  (set! quiet? outer))
 ;; Can the copy of l be reached from itself without a call in between? If not, the test with which the segment has started is enough.
 (define polled? #f)                      ; did it, with one that looks for interrupts?
 (define (once-in-segment? l)
@@ -1181,14 +1184,45 @@
   (define pack (pack-of vars))           ; in `self', not among the arguments
   (define arguments (if pack (remove pack? vars) vars))
   (if (not (eq? name known-entry)) (add-debug-entry! name (if pack (cons pack arguments) arguments) line '()))
-  (emit "    " (if (and label? count-tests?) "LABEL_" ""))
+  (emit "    " (if quiet? "QUIET_" "") (if (and label? count-tests?) "LABEL_" ""))
   (let ((count (string-append (number->string (length arguments)) (if (or pack (and closure? (not label?))) " | WITH_SELF" ""))))
     (if (= extra-space 0)
         (emit "POLL(" name ", " count ");\n")
         (emit "POLL_MORE(" name ", " count ", " extra-space ");\n"))))
 
-(define (request-segment! name kind vars body rare?)
-  (set! requested (cons (list name kind vars body rare?) requested)))
+;; Code under (declare (not interrupts-enabled)), which src/declare.scm marks: the body of a procedure or of a loop that starts with
+;; %uninterrupted, and what belongs to it, as its joins and what its calls return to. Its tests look for space only (vm.h), so that
+;; nothing gets in until other code tests. When tests are counted (REPLAY in vm.h), they are the usual ones.
+(define quiet? #f)                       ; is what we are writing such code?
+(define quiet-joins '())                 ; the joins of this procedure that are in such code
+(define (quiet-body? t)
+  (and (not count-tests?)
+       (case (car t)
+         ((let) (quiet-body? (cadddr t)))
+         ((do) (or (eq? (car (cadr t)) '%uninterrupted) (quiet-body? (caddr t))))
+         (else #f))))
+(define (joins-of-quiet-code body)
+  (define joins '())
+  (let walk ((t body) (quiet (quiet-body? body)))
+    (case (car t)
+      ((let) (walk (cadddr t) quiet))
+      ((do) (walk (caddr t) quiet))
+      ((if) (walk (caddr t) quiet) (walk (cadddr t) quiet))
+      ((call) (walk (list-ref t 4) quiet))
+      ((join)
+       (if quiet (set! joins (cons (cadr t) joins)))
+       (walk (cadddr t) quiet) (walk (list-ref t 4) quiet))
+      ((loop) (walk (list-ref t 4) (quiet-body? (list-ref t 4))))
+      (else #f)))
+  joins)
+(define (label-quiet? l)
+  (let ((code (cdr (assq l label-code))))
+    (if (car code) (quiet-body? (cddr code)) (and (memq l quiet-joins) #t))))
+(define (space-for-c) (string-append (if quiet? "QUIET_" "") "SPACE_FOR(" (number->string extra-space) ")"))
+(define (no-interrupt-c) (if quiet? "NO_COLLECT" "NO_INTERRUPT"))
+
+(define (request-segment! name kind vars body rare? quiet?)
+  (set! requested (cons (list name kind vars body rare? quiet?) requested)))
 
 ;; The segment for a join or loop, for jumps from other segments. Its
 ;; variables: parameters, then whatever is live there.
@@ -1200,7 +1234,8 @@
           (request-segment! name (if (car code) 'loop 'join)
                             (append (cadr code) (label-info l))
                             (if (car code) (cons l (cdr code)) (cddr code))
-                            (and rare? (not (car code))))
+                            (and rare? (not (car code)))
+                            (label-quiet? l))
           name))))
 
 (define (jump-to-label-segment l args)
@@ -1282,7 +1317,8 @@
 ;; tested, or the loop around this one in this turn; and what comes before it is done only once. (When
 ;; the tests are counted, that would depend on whether we come from above or start again: see REPLAY in vm.h.)
 (define (emit-loop-body l params body)
-  (let ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")))
+  (let ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")) (outer quiet?))
+    (set! quiet? (label-quiet? l))
     (set! inline-labels (cons entry inline-labels))
     (if (not (or low-level? count-tests?))
         (let ((plan (counted-loop l params body)))
@@ -1292,13 +1328,14 @@
     ;; To let others run, leave this function and start again in the loop's own.
     (if (not low-level?)
         (begin
-          (emit "    if (!" (if (iteration-allocates? body (list (cons l params))) (string-append "SPACE_FOR(" (number->string extra-space) ")") "NO_INTERRUPT")
+          (emit "    if (!" (if (iteration-allocates? body (list (cons l params))) (space-for-c) (no-interrupt-c))
                 ") {\n")
           (jump-to-label-segment l params)
           (emit "    }\n")))
     (if (not (or low-level? count-tests?)) (emit "  " entered ":\n"))
     (emit-rounds l params body (lambda () (emit-tail body)))
-    (set! inline-labels (delete-entry entry inline-labels))))
+    (set! inline-labels (delete-entry entry inline-labels))
+    (set! quiet? outer)))
 
 ;; In a tiny loop, as in `assq', the test for interruptions is a sixth of the work. So its body is there several times, one after the
 ;; other, and only the last one goes back to the test. The other bodies end with a jump to the next: `next-round'.
@@ -1401,8 +1438,8 @@
         (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
         (let* ((rest (list-ref t 4)) (rare? (or (rarely-called? (caddr t)) (rare-fallback? (caddr t)))) (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
           (if code                       ; the segment has what follows the join itself
-              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rare?)
-              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rare?)))
+              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rare? quiet?)
+              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rare? quiet?)))
         back)))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
@@ -1558,13 +1595,15 @@
 (define (emit-procedure-body name label params rest? closure? body)
   (let* ((plain body) (body (annotate-live (try-leaves body #f))) (direct (direct-version label))
          (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
+    (set! quiet-joins (joins-of-quiet-code body))
     (if (tests-first? label rest?)
         (begin (set! called-before '()) (note-called! body '())
-               (request-segment! (need! entry) 'tested-entry params body #f))
+               (request-segment! (need! entry) 'tested-entry params body #f (quiet-body? body)))
         (let ((tested (place-tests body)))
           (check-tests label tested)
           (set! called-before '()) (note-called! tested '())
-          (request-segment! (need! entry) 'entry params tested #f)))
+          (request-segment! (need! entry) 'entry params tested #f (quiet-body? tested))))
+    (set! quiet? (quiet-body? body))
     (if direct                           ; it calls other direct functions, not leaves
         (emit-direct-procedure name label entry params closure? (annotate-live plain)))
     (if (and (not direct) (not rest?) (not closure?)) (know-self! label (need! entry) params body))

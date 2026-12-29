@@ -10,13 +10,16 @@
 ;;     When all is done, and src/ir-check.scm has seen how each raw double is justified, `believe' drops it.
 ;;   - (begin (prim %unchecked) e): e is a call of a procedure, or a global variable that has a value
 ;;   - (begin (prim %inlining 'n) body): in place of the body of a lambda. See `inlining-of'.
+;;   - (begin (prim %uninterrupted) body): in place of the body of a lambda under (declare (not interrupts-enabled)). The back ends
+;;     make its tests, and those of what they write for it, so that no other thread gets in: see QUIET_SPACE_FOR in runtime/c/vm.h.
 
 (define-record declarations
   safe?
   kinds                                  ; ((fixnum or flonum or generic . operations or #t for all) ...), latest first
   inline?
-  limit)                                 ; of (inlining-limit n), or #f
-(define nothing-declared (make-declarations #t '() #t #f))
+  limit                                  ; of (inlining-limit n), or #f
+  quiet?)                                ; (not interrupts-enabled)
+(define nothing-declared (make-declarations #t '() #t #f #f))
 (define declared nothing-declared)       ; here
 
 ;; Is each test to be made in spite of all declarations? So it is in the REPL, in the debugger, in what `eval' gets, in what macros
@@ -35,7 +38,7 @@
 ;; Those of Gambit that we accept, with (not ...) or operands or without. They hold here anyway, or ask for something that we decide.
 (define declarations-without-effect
   '(ieee-scheme r4rs-scheme r5rs-scheme gambit-scheme block separate core inline-primitives allocation-limit
-    lambda-lift constant-fold standard-bindings extended-bindings run-time-bindings interrupts-enabled poll-on-return
+    lambda-lift constant-fold standard-bindings extended-bindings run-time-bindings poll-on-return
     debug debug-location debug-source debug-environments proper-tail-calls generative-lambda
     optimize-dead-local-variables optimize-dead-definitions))
 (define generic-declarations             ; they only say which numbers are usual
@@ -49,12 +52,15 @@
     (define kinds (declarations-kinds declared))
     (define inline? (declarations-inline? declared))
     (define limit (declarations-limit declared))
+    (define quiet? (declarations-quiet? declared))
     (define (numbers! kind operations) (set! kinds (cons (cons kind (if (null? operations) #t operations)) kinds)))
     (match d
       (('safe) (set! safe? #t))
       (('not 'safe) (set! safe? #f))
       (('inline) (set! inline? #t))
       (('not 'inline) (set! inline? #f))
+      (('interrupts-enabled) (set! quiet? #f))
+      (('not 'interrupts-enabled) (set! quiet? #t))
       (('inlining-limit (? fixnum? n)) (if (< n 0) (unknown d) (set! limit n)))
       (((? symbol? name) . (? list? rest))
        (cond ((and (memq name '(fixnum flonum)) (every symbol? rest)) (numbers! name rest))
@@ -63,7 +69,7 @@
              ((and (eq? name 'not) (= (length rest) 1) (memq (car rest) declarations-without-effect)))
              (else (unknown d))))
       (_ (unknown d)))
-    (set! declared (make-declarations safe? kinds inline? limit)))
+    (set! declared (make-declarations safe? kinds inline? limit quiet?)))
   (for-each change! l))
 (define (warn-of-declaration d) (void))  ; see src/compile.scm
 
@@ -279,10 +285,17 @@
 
 ;; How much of a procedure that is written here may take the place of a call, in percent of the usual; or #f, as usual.
 ;; Gambit's usual limit is 370.
-(define (inlining-here)
-  (cond ((not (declarations-inline? declared)) 0)
+;; Is the body just expanded under (not interrupts-enabled)? A declaration in the body counts, so it is asked there, at its end.
+(define quiet-body-expanded? #f)
+(define (note-quiet body)
+  (set! quiet-body-expanded? (declarations-quiet? declared))
+  body)
+(define (inlining-here)                  ; what is quiet stays a procedure of its own: in another one it would not be
+  (cond ((or (not (declarations-inline? declared)) quiet-body-expanded?) 0)
         ((declarations-limit declared) => (lambda (n) (quotient (* 100 n) 370)))
         (else #f)))
 (define (with-inlining body)
-  (let ((n (inlining-here))) (if n (list 'begin (list 'prim '%inlining (list 'quote n)) body) body)))
+  (let ((body (if quiet-body-expanded? (list 'begin '(prim %uninterrupted) body) body))
+        (n (inlining-here)))
+    (if n (list 'begin (list 'prim '%inlining (list 'quote n)) body) body)))
 (define (inlining? x) (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%inlining)))

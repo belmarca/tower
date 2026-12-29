@@ -4,7 +4,7 @@
 (define-library (gambit-syntax)
   (export lambda define declare include define-macro |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define)
   (import (except (scheme base) define lambda include) (rename (only (scheme base) define lambda include) (define r7:define) (lambda r7:lambda) (include r7:include))
-          (scheme case-lambda) (scheme char) (scheme cxr) (tower host) (tower syntax) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
+          (scheme case-lambda) (scheme char) (scheme cxr) (tower host) (tower syntax) (rename (only (tower declare) declare) (declare tower:declare)) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
   (begin
 ;; What a list of parameters says: #(required optional keys rest early?). optional and keys: (name default) ...; rest: a name or #f;
     ;; early?: it stands before #!key, and gets the keywords, too.
@@ -97,7 +97,13 @@
           ((_ name (c-lambda parameters result code)) #'(c-define name parameters result code))
           ((_ name) #'(r7:define name #f))
           ((_ name value) #'(r7:define name value)))))
-    (define-syntax declare (syntax-rules () ((_ . any) (begin))))
+    ;; Only one of Gambit's declarations changes what a program does here: the others ask for what we decide ourselves.
+    (define-syntax declare
+      (syntax-rules (not interrupts-enabled)
+        ((_) (begin))
+        ((_ (interrupts-enabled) d ...) (begin (tower:declare (interrupts-enabled)) (declare d ...)))
+        ((_ (not interrupts-enabled) d ...) (begin (tower:declare (not interrupts-enabled)) (declare d ...)))
+        ((_ other d ...) (declare d ...))))
     ;; Gambit's own macros are procedures here.
     (define-syntax include
       (r7:lambda (x)

@@ -38,8 +38,16 @@ A procedure that a library exports and that was compiled with `(not safe)` is as
 | `(fixnum)`, `(flonum)`, `(generic)`, `(fixnum + -)` ... | which arithmetic: for all operations or only these |
 | `(inline)`, `(not inline)` | may the procedures *defined* in this scope be inlined? A local procedure that is only called in one place becomes a part of it all the same |
 | `(inlining-limit n)` | in percent, as in Gambit; 370 is our usual measure, 0 inlines nothing but what is free |
-| `standard-bindings`, `extended-bindings`, `block`, `separate`, `run-time-bindings`, `constant-fold`, `lambda-lift`, `debug`, `proper-tail-calls`, `interrupts-enabled`, `poll-on-return`, `mostly-fixnum` and the other declarations of Gambit, and `(not ...)` of them | accepted and without effect: we see by ourselves what is redefined, calls in tail position are always proper, and threads can always be interrupted |
+| `(interrupts-enabled)`, `(not interrupts-enabled)` | may other threads get in? See below; they may at the start |
+| `standard-bindings`, `extended-bindings`, `block`, `separate`, `run-time-bindings`, `constant-fold`, `lambda-lift`, `debug`, `proper-tail-calls`, `poll-on-return`, `mostly-fixnum` and the other declarations of Gambit, and `(not ...)` of them | accepted and without effect: we see by ourselves what is redefined, calls in tail position are always proper |
 | anything else | a warning |
+
+### `(not interrupts-enabled)`
+
+As in Gambit, for the procedures and loops *written* in the scope: they never give up the processor to another thread, and what waits for the thread (the end of its time
+slice, a signal, `thread-interrupt!`) waits until it is in other code. Garbage is still collected, on all processors. Not covered: a procedure that is called and written elsewhere
+(also one of the library, as arithmetic on large numbers), and the forms of a `let` body that is not itself in a procedure under the declaration, though the loops in it are.
+Such a procedure is not inlined. A loop that waits there for another thread of its processor never ends.
 
 ### What `(not safe)` leaves out
 
