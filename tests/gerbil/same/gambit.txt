@@ -2577,7 +2577,7 @@
 (##structure-ref s1 2 t1 #f) => 7
 (let ((c (##structure-copy s1))) (list (eq? c s1) (##structure-ref c 1 t1 #f) (##structure-type c))) => (#f 5 #<type #N t1>)
 (##vector-ref s1 1) => 1970324836974592
-(##vector-length s1) => 8674459548385280
+(##vector-length s1) => 230210247065600
 (##make-structure t1 3) => #<t1 #N a: #<type #N t1> b: #<type #N t1>>
 (##structure-ref (##make-structure t1 3) 1 t1 #f) => #<type #N t1>
 (equal? (##structure t1 1 2) (##structure t1 1 2)) => #t
@@ -3104,3 +3104,5 @@ no-such-variable => exception: Unbound variable: no-such-variable
 (file-last-modification-time "/no/such") => exception: No such file or directory | (file-last-modification-time "/no/such")
 (tty? (open-input-string "")) => #f
 (tty? (open-output-string)) => #f
+##greatest-fixnum => #<procedure #N ##greatest-fixnum>
+##least-fixnum => #<procedure #N ##least-fixnum>

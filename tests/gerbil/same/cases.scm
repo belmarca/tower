@@ -320,3 +320,7 @@
 ;; Directories for scratch, ages of files, terminals
 (let ((d (create-temporary-directory "cases-temp"))) (let ((e (create-temporary-directory "cases-temp"))) (let ((r (list (path-strip-directory d) (path-strip-directory e) (file-type d)))) (delete-file-or-directory d) (delete-file-or-directory e) r)))
 (time? (file-last-modification-time "/etc/passwd")) (file-last-modification-time "/no/such") (tty? (open-input-string "")) (tty? (open-output-string))
+
+;; Procedures are written by their own names
+##greatest-fixnum
+##least-fixnum

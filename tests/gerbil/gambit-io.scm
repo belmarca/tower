@@ -131,7 +131,7 @@
         ((thread-group? x) (serial "thread-group" (thread-group-name x)))
         ((promise? x) (serial "promise"))
         ((|##structure?| x) (if wr-hook (wr-hook x port write?) (put-structure x port write?)))
-        ((procedure? x) (let ((name (procedure-name x))) (if name (serial "procedure" name) (serial "procedure"))))
+        ((procedure? x) (serial "procedure" (plain-name (procedure-name x))))
         ((port? x) (serial (cond ((not (input-port? x)) "output-port") ((output-port? x) "input-output-port") (else "input-port")) (port-kind x)))
         ((hash-table? x) (serial "table"))
         ((thread-state? x) (serial (thread-state-name x)))
