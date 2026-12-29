@@ -49,11 +49,14 @@
   (14 thread-link set-thread-link!))
 (define (make-thread-of thunk name group actor end) (new-thread thunk name group #f actor #f (|##void|) end #f #f #f #f #f #f))
 (define |##primordial-thread| (make-thread-of #f 'primordial primordial-group #f 'running))
-(set-thread-running! |##primordial-thread| (s:current-thread))
-(s:thread-specific-set! (s:current-thread) |##primordial-thread|)
 (set-thread-link! |##primordial-thread| (ring-add! (group-threads primordial-group) |##primordial-thread|))
 
-(define (current-thread) (or (s:thread-specific (s:current-thread)) |##primordial-thread|))
+;; Tower makes threads when somebody first asks for the current one, and from then on locks its ports: so we ask only when a second one is wanted
+(define several? #f)
+(define (primordial!)
+  (if (not several?)
+      (begin (s:thread-specific-set! (s:current-thread) |##primordial-thread|) (set-thread-running! |##primordial-thread| (s:current-thread)) (set! several? #t))))
+(define (current-thread) (or (and several? (s:thread-specific (s:current-thread))) |##primordial-thread|))
 (define (make-thread thunk . l) (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE 'make-thread (cons thunk l) 1)) (make-thread-of thunk (given l #f) (given (but-first l) (thread-thread-group (current-thread))) #f 'ready))
 (define (make-root-thread thunk . l) (apply make-thread thunk l))
 (define (construct-actor-thread state locals) (make-thread-of #f #f primordial-group (vector state locals) 'new))
@@ -72,6 +75,7 @@
 (define (thread-start! t)
   (if (not (eq? (thread-end t) 'ready))
       (raise (make-gambit-exception (if (eq? (thread-end t) 'new) 'uninitialized-thread-exception 'started-thread-exception) 'procedure thread-start! 'arguments (list t))))
+  (primordial!)
   (let ((g (thread-thread-group t)) (s (s:make-thread (lambda () (run-thread t)))))   ; no name: Tower keeps a list of those that have one, and each new one looks through it
     (s:thread-specific-set! s t) (set-thread-running! t s) (set-thread-end! t 'running)
     (with-groups (lambda () (set-thread-link! t (ring-add! (group-threads g) t))))
@@ -168,7 +172,7 @@
 (define mutex-lock!                       ; m [timeout [owner]]
   (case-lambda
     ((m) (let ((s (mutex-of m))) (if (eq? (s:mutex-state s) 'not-abandoned) (s:mutex-lock! s) (waiting m #f (s:mutex-lock! s)))))
-    ((m . l) (let ((limit (limit-of (car l))) (owner (given (cdr l) (current-thread))))
+    ((m . l) (primordial!) (let ((limit (limit-of (car l))) (owner (given (cdr l) (current-thread))))
                (waiting m limit (s:mutex-lock! (mutex-of m) limit (and owner (thread-running owner))))))))
 (define mutex-unlock!                     ; m [condition variable [timeout]]
   (case-lambda
@@ -178,7 +182,7 @@
                        (set-waiters! c (append (waiters c) (list t)))
                        (let ((r (waiting c limit (s:mutex-unlock! (mutex-of m) (condvar-of c) limit)))) (set-waiters! c (remq t (waiters c))) r))
                    (begin (s:mutex-unlock! (mutex-of m)) (|##void|)))))))
-(define (mutex-state m) (let ((s (s:mutex-state (mutex-of m)))) (if (symbol? s) s (or (s:thread-specific s) s))))
+(define (mutex-state m) (let ((s (s:mutex-state (mutex-of m)))) (if (symbol? s) s (or (s:thread-specific s) |##primordial-thread|))))     ; who has not been told is the first
 (define (make-condition-variable . name) (new-condition-variable (s:make-condition-variable) (given name #f) #f '()))
 ;; Who is woken does not wait any more, also before it runs: `thread-state' tells that. All have the same priority here, so it is the first.
 (define (condition-variable-signal! c)
