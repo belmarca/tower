@@ -262,7 +262,8 @@
     |##udp-read-subu8vector| |##udp-read-u8vector| |##udp-write-subu8vector| |##udp-write-u8vector| |##uninterned-symbol?| |##values| |##vector-append| |##vector-concatenate| |##vector-copy!|
     |##vector-inc!| |##vector-set| |##vector-swap!| |##with-input-from-file| |##with-input-from-port| |##with-input-from-process| |##with-input-from-string| |##with-input-from-u8vector|
     |##with-input-from-vector| |##with-output-to-file| |##with-output-to-port| |##with-output-to-process| |##with-output-to-string| |##with-output-to-u8vector| |##with-output-to-vector|
-    |##write-bytevector| |##write-file-string-list| |##write-file-string| |##write-file-u8vector| |##write-shared| |##write-simple| |##write-substring| |##write-u8| |##xcons| |##zero?|)
+    |##write-bytevector| |##write-file-string-list| |##write-file-string| |##write-file-u8vector| |##write-shared| |##write-simple| |##write-substring| |##write-u8| |##xcons| |##zero?|
+    open-tcp-client open-tcp-server tcp-server-socket-info tcp-client-self-socket-info tcp-client-peer-socket-info tcp-client-local-socket-info socket-info? socket-info-family socket-info-port-number socket-info-address open-string-pipe current-thread-group |##make-repl-channel-ports| macro-repl-channel-last-owner-set! macro-repl-channel-input-port macro-repl-channel-output-port macro-repl-channel-error-port |##default-thread-make-repl-channel| |##thread-make-repl-channel-set!| |##thread-repl-channel-get!| |##repl-input-port| |##repl-output-port| |##repl-error-port| |##repl-channel-acquire-ownership!| |##repl-channel-release-ownership!| |##repl-channel-newline| |##repl-channel-really-exit?| |##repl-channel-display-monoline-message| |##repl-channel-display-multiline-message| |##repl-channel-read-command| |##repl-channel-write-results| macro-repl-context-level macro-repl-context-depth macro-repl-context-cont macro-repl-context-initial-cont macro-repl-context-reason macro-repl-context-prev-level macro-repl-context-prev-depth |##repl-debug| |##default-repl-context-prompt| |##repl-context-prompt| |##repl-context-prompt-set!| |##repl-context-command-set!| |##repl-context-return| |##default-repl-context-command| |##repl-cmd-d| |##user-interrupt!| |##user-interrupt-current-thread!| |##read-six| |##cte-top-cte| |##macro-lookup| |##macro-expand| |##continuation-first-frame| |##continuation-next-frame| |##continuation-creator| |##thread-continuation-capture| |##cmd-b| |##cmd-y| |##cmd-i| |##cmd-e| |##cmd-st|)
   (import (prefix (only (scheme base) define-values let-values let*-values) r7:)
           (rename (except (scheme base) define-values let-values let*-values call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (member r7:member) (utf8->string r7:utf8->string) (write-char r7:write-char) (write-string r7:write-string) (newline r7:newline) (write-u8 r7:write-u8) (write-bytevector r7:write-bytevector) (char-ready? r7:char-ready?) (read-string r7:read-string) (peek-u8 r7:peek-u8) (read-u8 r7:read-u8) (u8-ready? r7:u8-ready?) (read-bytevector! r7:read-bytevector!) (read-bytevector r7:read-bytevector) (assoc r7:assoc) (number->string r7:number->string) (get-output-string r7:get-output-string) (floor/ r7:floor/) (truncate/ r7:truncate/) (exact-integer-sqrt r7:exact-integer-sqrt) (get-output-bytevector r7:get-output-bytevector)
@@ -278,7 +279,8 @@
           (rename (only (tower core) make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
-                        run-program list-directory wait-for-input wait-for-output %gc-count)
+                        run-program list-directory wait-for-input wait-for-output %gc-count call/cc continuation-frames frame-name frame-position frame-variables)
+                  (call/cc core:call/cc)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)
                   (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
                   (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|)                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (%keyword? keyword?) (table-ref tower:table-ref) (make-symbol tower:make-symbol)
@@ -298,7 +300,9 @@
   (include "gambit-threads.scm")
   (include "gambit-io.scm")
   (include "gambit-read.scm")
+  (include "gambit-infix.scm")
   (include "gambit-eval.scm")
   (include "gambit-vectors.scm")
   (include "gambit-more.scm")
+  (include "gambit-repl.scm")
   (include "gambit-js.scm"))
