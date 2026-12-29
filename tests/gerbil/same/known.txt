@@ -116,7 +116,8 @@
 (eqv?-hash 5) => 96797810
 (eqv?-hash 1.5) => 422990361
 
-; Tower has other tags, and flonums that are the same bits are eq?. A port is no structure, and a procedure of Tower always a closure
+; Tower has other tags, and flonums that are the same bits are eq?. A port is no structure, and a procedure of Tower always a closure.
+; Gerbil does not ask for the tag of an object; instance tests answer for ports as for structures (port-instance-of?)
 (##type 1.5) => 1
 (##type (make-table)) => 1
 (##subtyped? 1.5) => #t
@@ -137,8 +138,6 @@
 (##unchecked-structure-set! s1 7 2 t1 #f) => #!void
 (##vector-ref s1 1) => 5
 (##vector-length s1) => 3
-(##make-structure t1 3) => #<t1 #N a: #f b: #f>
-(##structure-ref (##make-structure t1 3) 1 t1 #f) => #f
 
 ; Inlined by Tower's compiler, where a check would cost every program: the end of a list in memq and assq, and a flonum divided by an exact 0
 (memq 'a 5) => #f
@@ -148,17 +147,10 @@
 ; Surrogates are characters here: Gerbil's reader needs them
 (integer->char 55296) => #\í 
 
-; Not there, since Gerbil does not use them: define-structure, object->u8vector, receive with a rest
+; Not there, since Gerbil does not use them: object->u8vector, receive with a rest
 (object->u8vector 5) => exception: Gambit's procedure is not there: object->u8vector
 (u8vector->object (object->u8vector '(1 "a" 2.5))) => exception: Unbound variable: u8vector->object
 (receive (a . b) (values 1 2 3) (list a b)) => exception: syntax: ntax (a . b)
-(define-structure point x y) => exception: Unbound variable: define-structure
-(make-point 1 2) => exception: Unbound variable: make-point
-(point? (make-point 1 2)) => exception: Unbound variable: point?
-(point-x (make-point 1 2)) => exception: Unbound variable: point-x
-(point-x 5) => exception: Unbound variable: point-x
-(equal? (make-point 1 2) (make-point 1 2)) => exception: Unbound variable: make-point
-(table-ref (let ((t (make-table))) (table-set! t (make-point 1 2) 'yes) t) (make-point 1 2) 'no) => exception: Unbound variable: make-point
 
 ; Defined by Gerbil's runtime, which is not in this program
 (raise-continuable 5) => exception: This object was raised: 5
@@ -169,9 +161,6 @@
 ; Tower cannot look for a symbol without making it
 (##find-interned-symbol "no-such-symbol-was-ever-made") => no-such-symbol-was-ever-made
 
-; make-table does not check its keywords
-(make-table size: 'a) => #<table #N>
-(make-table foo: 1) => #<table #N>
 
 ; Codes of errors are the negative numbers of errno, not Gambit's
 (err-code->string -536870911) => "error of the system"

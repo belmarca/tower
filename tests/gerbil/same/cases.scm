@@ -326,3 +326,5 @@
 (let ((p (open-output-u8vector))) (write-u8 1 p) (get-output-u8vector p))
 ;; ---- Fixnums that wrap, even and odd
 (fxeven? 4) (fxeven? -3) (fxodd? -3) (fxeven? 1.5) (fxodd? 'a) (fxwraparithmetic-shift-left 5 3) (fxwraparithmetic-shift-left -1 5) (fxwraparithmetic-shift-left 1 61) (fxwraparithmetic-shift-left 1 -1) (fxwraparithmetic-shift-left 1.5 1) (log 0 2)
+;; ---- define-structure, ##make-structure and the options of tables
+(define-structure cell a b) (define c1 (make-cell 1 2)) (cell-a-set! c1 7) c1 (cell-a c1) (cell-b c1) (cell? 5) (cell-b 5) (cell-a-set! 5 1) (##type-name (##structure-type c1)) (##structure-length c1) (##structure-ref (##make-structure (##structure-type c1) 3) 2 (##structure-type c1) #f) (table-length (make-table weak-keys: #t size: 3 min-load: .1 max-load: .9))
