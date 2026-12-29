@@ -392,6 +392,8 @@ the address and thread sanitizers.
 
 ## Another target
 
+*For JavaScript there is a design of its own: [HOST-JS.md](HOST-JS.md).*
+
 A back end for JavaScript would provide, in `src/host-js.scm`:
 
 - `host-target`, the tag: `js`. Then `(js "Math.hypot")` is chosen instead of `(c "hypot")`;

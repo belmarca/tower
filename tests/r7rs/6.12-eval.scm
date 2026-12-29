@@ -78,9 +78,9 @@
 (check (begin (eval '(define assigned 9) top) assigned) => 9)
 (check (guard (e (#t 'unknown)) (eval '(mine 1) env)) => 'unknown)
 (check (let ((e (scheme-report-environment 5))) (eval '(define own 3) e) (eval '(+ own 1) e)) => 4)
-;; The compiler relies on what the program never assigns.
+;; The compiler relies on what the program never assigns: such a variable stays, and a definition makes another one for `eval'.
 (check-error (eval '(assign-constant! 5) top))
-(check-error (eval '(define (mine x) 5) top))
+(check (begin (eval '(define (mine x) 5) top) (eval '(mine 1) top)) => 5)
 (check (list constant (mine 1)) => '(0 100))
 
 ;; load

@@ -38,7 +38,20 @@
   (set! constant-of-program?
     (lambda (g)
       (if (not (table? %constants)) (let ((all (make-table))) (for-each (lambda (g) (table-set! all g #t)) %constants) (set! %constants all)))
-      (table-ref %constants g #f))))
+      (table-ref %constants g #f)))
+  (set! variable-to-define %own-variable))
+
+;; (eval '(define x 3) (interaction-environment)), where the compiled program defines x and never assigns it. The compiler has relied on that: the value may be
+;; written into the code, procedures inlined, types known from it. So the program's x cannot change any more. But R7RS (6.12) calls this environment mutable,
+;; and a definition has to work. What we do is what a definition of an imported name does, `car' for example: from then on the name means a new variable, here.
+;; It starts with the value of the old one, so that (define x (+ x 1)) is what one expects. All that `eval' and `load' see later uses the new one; what is compiled, and what
+;; `eval' has made before, goes on with the old one. A variable that the program does assign is shared, and a definition is an assignment that both see.
+;; An assignment without a definition remains an error, as for imported names: the program would not see it, and nobody would be told.
+(define (%own-variable g)
+  (if (not (constant-of-program? g)) g
+      (let ((new (symbol-append g "~eval")))
+        (run-item (list 'define new (list 'global g)))
+        new)))
 
 ;; The top level of the program: the standard libraries, what it imports, and what it defines.
 (define %interaction-environment #f)
@@ -61,13 +74,7 @@
 ;; Importing a library may have loaded it: run its body first.
 (define (r7:eval x environment)
   (if (not (module? environment)) (%wrong 'eval "not an environment" environment))
-  (let ((items (%expanding (lambda ()
-                             (let ((items (expand-with-libraries (list x) environment)))
-                               (for-each (lambda (item)
-                                           (if (and (eq? (car item) 'define) (constant-of-program? (cadr item)))
-                                               (r7rs-error "cannot define again a variable that the compiled program never assigns:" x)))
-                                         items)
-                               items)))))
+  (let ((items (%expanding (lambda () (expand-with-libraries (list x) environment)))))
     (fold-left (lambda (result item) (run-item item)) (void) items)))
 
 (define (r7:load path . environment)

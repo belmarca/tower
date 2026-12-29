@@ -492,10 +492,11 @@
                   ((not (eq? (car target) 'global)) (check-form #f x))
                   ((global-of-core? (cadr target)) (r7rs-error "cannot assign to a standard procedure:" x))
                   ((and (symbol? (cadr x)) (module-fixed? current-module)) (check-mutable current-module x))      ; a macro of a library may assign its variables
-                  ((constant-of-program? (cadr target)) (r7rs-error "cannot assign to a variable that the compiled program never assigns:" x))
+                  ((constant-of-program? (cadr target)) (r7rs-error "cannot assign to a variable that the compiled program never assigns; `define' makes one for eval:" x))
                   (else (list 'set-global! (cadr target) value))))))))
 ;; For `eval' in a program: is g one of its variables that it does not assign itself? The compiler relies on their values.
 (define (constant-of-program? g) #f)     ; see lib/r7rs/environments.scm
+(define (variable-to-define g) g)        ; a definition of g by `eval': which variable does it set? The same file says
 
 ;; Those of modules have a prefix with a parenthesis or colon at the end (see
 ;; `library-prefix`).
@@ -1131,7 +1132,9 @@
   (let* ((module current-module) (symbol (bare id)) (all (defining-scopes id set)) (known (own-binding symbol all current-phase))
          (meaning (if known (binding-meaning known) #f)))
     (if (and (pair? meaning) (string-prefix? (module-prefix module) (symbol-name (cdr meaning))))
-        (cdr meaning)
+        (let ((g (variable-to-define (cdr meaning))))
+          (if (not (eq? g (cdr meaning))) (bind! symbol all current-phase (cons 'global g) enclosing-forms))
+          g)
         (let ((g (module-global (if (eq? all (module-scopes module)) symbol (numbered symbol module)) module)))
           (bind! symbol all current-phase (cons 'global g) enclosing-forms)
           g))))
