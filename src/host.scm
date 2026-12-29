@@ -104,12 +104,13 @@
       type))
 
 (define (find-host-type name) (find (lambda (t) (eq? (host-type-name t) name)) host-types))
-(define (pointer-type? base) (or (eq? base 'pointer) (and (symbol? base) (find-host-type base) #t)))
+(define (pointer-type? base) (or (eq? base 'pointer) (and wasm? (eq? base 'js)) (and (symbol? base) (find-host-type base) #t)))
 (define (scalar-type? base) (and (memq (type-value base) '(fix flo bool char)) #t))
 (define (type-value base)                ; #f if there is no such type
   (cond ((not (symbol? base)) 'any)
         ((assq base basic-types) => cdr)
         ((find-host-type base) 'any)
+        ((and wasm? (eq? base 'js)) 'any)        ; anything of JavaScript: src/host-js.scm
         (else #f)))
 
 ;; Check that the type makes sense in this position: parameter result
@@ -288,6 +289,10 @@
 (define (set-type-form number descriptor) `(define ,(gensym "%host-type") (%host-set-type ,number ,descriptor)))
 
 (define (expand-define-type form)
+  (if (and (list? form) (>= (length form) 2) (symbol? (car form)) wasm? (assq 'js (filter pair? (cdr form))))
+      (expand-js-type form)
+      (expand-c-type form)))
+(define (expand-c-type form)
   (not-for-wasm form)
   (host-syntax (and (list? form) (>= (length form) 2) (symbol? (car form))) "bad define-host-type:" form)
   (let* ((name (car form))

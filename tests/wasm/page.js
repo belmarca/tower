@@ -4,6 +4,7 @@ const fs = require("node:fs"), vm = require("node:vm"), { pathToFileURL } = requ
 const [loader, program, ...args] = process.argv.slice(2);
 const page = vm.createContext({ document: {}, console, setTimeout, clearTimeout, performance, TextEncoder, TextDecoder, WebAssembly });
 vm.runInContext(fs.readFileSync(loader, "utf8"), page);
+globalThis.towerObjects = () => page.towerObjects();       // bodies imported here see our globals, not those of the page
 const bodies = program.replace(/\.wasm$/, "") + ".js";
 (fs.existsSync(bodies) ? import(pathToFileURL(bodies).href) : Promise.resolve())
     .then(js => page.tower(new WebAssembly.Module(fs.readFileSync(program)), { args, js, write: (fd, bytes) => fs.writeSync(fd, bytes) }))

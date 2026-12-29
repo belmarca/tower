@@ -12,8 +12,20 @@
         (%js-take! number s)
         s)))
 
-;; where: #(procedure). number: of the message of what has just been thrown. It was taken at once: another thread's call may throw too.
-(define (%js-raise where number)
-  (let* ((message (%js-answer number))
-         (name (vector-ref where 0)))
-    (raise (make-condition name (string-append (symbol-name name) ": " message) '()))))
+;; Objects of JavaScript are host values: their address is the number of their slot there, 0 once released. This is the type that is anything; see
+;; define-host-type for others.
+(define %type:js (%record #t 'js '(address) (lambda (it) (%js-release it))))
+(define (%js-any? x) (if (host-value? x) (not (host-released? x)) #f))
+(define (%js-object? x type) (if (%record? x type) (not (eq? (%record-word x 1) 0)) #f))
+
+;; What was thrown, where an error of a js body is: an object, or #f. Such a condition has one field more, which nothing else looks at and nothing prints.
+(define (js-error-object c)
+  (if (and (condition? c) (%js-carries? c)) (%record-word c 4) #f))
+
+;; where: #(procedure). slot: of what has just been thrown. It was taken at once: another thread's call may throw too.
+(define (%js-raise where slot)
+  (let* ((object (%js-adopt slot (%record %type:js 0)))          ; #f for slot 0: a result of the wrong type, nothing was thrown
+         (message (%js-answer (%js-message slot)))
+         (name (vector-ref where 0))
+         (text (string-append (symbol-name name) ": " message)))
+    (raise (if object (%record %type:condition name text '() object) (make-condition name text '())))))
