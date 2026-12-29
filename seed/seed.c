@@ -2097,8 +2097,13 @@ static word run(word f, word args)
         acc = VOID;
         NEXT;
     case OP_SUBSTRING:                        /* string, start, end */
-        CHECK(IS_STRING(sp[-2]) && IS_FIXNUM(sp[-1]) && IS_FIXNUM(acc) && 0 <= UNFIX(sp[-1]) && UNFIX(sp[-1]) <= UNFIX(acc)
-              && UNFIX(acc) <= (sword)STRING_LENGTH(sp[-2]), sp[-2], sp[-1]);
+        CHECK(IS_STRING(sp[-2]), sp[-2], FALSE);
+        if (!(IS_FIXNUM(sp[-1]) && IS_FIXNUM(acc) && 0 <= UNFIX(sp[-1]) && UNFIX(sp[-1]) <= UNFIX(acc)
+              && UNFIX(acc) <= (sword)STRING_LENGTH(sp[-2]))) {
+            RESERVE(4);
+            b = cons(sp[-1], cons(acc, NIL));             /* as rt_substring in runtime/c/system.c */
+            CHECK(0, sp[-2], b);
+        }
         RESERVE(STRING_WORDS(UNFIX(acc) - UNFIX(sp[-1])));
         b = new_string(UNFIX(acc) - UNFIX(sp[-1]));
         memcpy(STRING_BYTES(b), STRING_BYTES(sp[-2]) + UNFIX(sp[-1]), UNFIX(acc) - UNFIX(sp[-1]));

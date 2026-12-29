@@ -270,8 +270,8 @@ thread ready, run another one, sleep. All the rest (join, mutexes, condition
 variables, channels, futures) is written in the language, in `lib/threads.scm`,
 with one more primitive: compare-and-swap on a record field.
 
-- There is an OS thread, or *processor*, for each core, started when the program
-  first spawns a thread. Sequential programs pay nothing. `TOWER_CORES=n` limits it.
+- There is an OS thread, or *processor*, for each core, started one after the other when there are
+  threads for them. Sequential programs pay nothing. `TOWER_CORES=n` limits it.
 - **Who runs next.** First the threads that have just been woken: most of them soon wait again, and others wait for them. Then those
   that are new or have yielded. Then those that compute: which have used up a whole time slice since they last waited. In each class the
   oldest goes first. No class starves: whoever is passed over has a right to as much time as the others had meanwhile.
@@ -286,7 +286,8 @@ with one more primitive: compare-and-swap on a record field.
   wait. A thread that computes is interrupted at the next tick already if one that was woken waits; and at once, if a sleeping thread shall
   wake up or a file is ready, for which the ticker watches while no idle processor does.
 - Before giving up, a processor searches for some 10 microseconds, and only then
-  asks the operating system to put it to sleep.
+  asks the operating system to put it to sleep. Whether it is woken again depends on whether that paid before:
+  `wake_for_ours` in `scheduler.c`, and *Whom to wake* in THREADS.md.
 - What this means for a program, time limits and priorities are in [THREADS.md](THREADS.md).
 - A thread that waits for input or output does not occupy a processor. A processor that has
   nothing else to do asks the system which files are ready (`runtime/c/poll.c`). If all are
@@ -329,6 +330,27 @@ fails there still lets a collection happen; otherwise it leaves a mark, and `%le
 also if no thread waits for it. GCC may read a variable once, before a loop, and keep it in a register; only the call of
 the runtime after a failed test makes it read again. So such loops cost nothing more, and `(let loop () (if go-on? (loop)))` ends when
 another thread changes `go-on?`. To wait for somebody, a channel or `wait-in!` is better: it takes no processor.
+
+**Orders of memory.** The runtime is written for the memory model of C11, not for that of x86, which hides mistakes. There are three patterns. *Publication*: a field that others may
+see is stored with `STORE` (release), and read with an acquire, or through the pointer itself. *You or I*: one side writes A and reads B, the other writes B and reads A, and
+one of them must see the other: a processor that goes to sleep and one that adds a thread (`idle`, the queues); a thread that is going to wait and one that interrupts it (`waits-for`,
+`pending`). That takes a sequentially consistent fence on both sides; in the library, where one side is a compare-and-swap, it is `(%in-order!)`, which on x86
+is nothing but an order to GCC. *If it is over, read the result*: two loads, which ARM may exchange: `(%in-order!)` as well. We have no ARM machine: that these are right there is by reading, not by test.
+
+**Tests of all this**: `tests/threads` (each operation, fairness, priorities) and `tests/smp`, whose programs check what cannot be right by accident: histories of channels, mutexes and
+compare-and-swap for which an order must exist (linearizability); that each object and each number arrives once and whole; that nobody is forgotten. `tests/part smp variants` runs
+them on 1, 2, 3 and 16 processors with blocks of 32 KB, so that there are collections all the time, with `-DCHECK_HEAP`, with the address and thread sanitizers, and 40 processes at once.
+Some things make mistakes visible that the normal runtime hides. With `-DNO_SECOND_LOOK`, the ticker does not wake anybody for threads that were overlooked, and a processor always wakes
+another one for its threads; `waking.scm` holds the processor until the thread it made ready has run elsewhere. So a wake-up that
+is lost stops the program instead of costing a millisecond, and threads are stolen much more often than usual. `-DTICK=20000` interrupts them 50 times as often, `-DFIRST_SIZE=4` makes
+queues grow. And with `-fsanitize=thread` each access to a field is atomic, but the first writing of a new object
+is not: so an object that others see before it is complete is a data race, and reported. `tests/part smp mistakes` tests the tests: it plants mistakes in copies of the runtime
+and and the library, one after the other, and each must be found, while the same program without it is right 20 times. A change of the scheduler should bring its own.
+(What `waking.scm` found: a processor that was searching while two threads came, saw them only in its last look, and got the first one from `balance` as a tick came just then, woke nobody for the
+second. The ticker did, up to a millisecond later, so nobody had noticed. Now `next_thread` wakes somebody in that case, too.)
+A program hangs if it has printed nothing new for 90 s, however long it takes: its threads keep their processors while they wait for each other, so where 2 or 3 programs share each processor of the
+machine, `waking.scm` takes 60 to 80 s instead of half a second. A wake-up that is lost stops it for good.
+Two mistakes cannot be found here, as x86 does not do what they would allow: to leave out the fence in `wake_somebody`, and to publish the tail of a queue with a relaxed store.
 
 **Interrupting a thread** (`thread-interrupt!`, `lib/interrupt.scm`) makes it call a
 procedure on top of its stack. Control-C in the REPL, the report of a deadlock, and

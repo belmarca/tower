@@ -723,7 +723,7 @@
   (let loop ((lines (string-split text #\newline)) (ours? #f))
     (if (pair? lines)
         (let* ((made (and (comment? (car lines)) (comment-name (car lines))))
-               (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines)))))))
+               (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines))) (not (string-prefix? "KEEP(" (car lines)))))))      ; for the linker
           (f (car lines) ours?)
           (loop (cdr lines) ours?)))))
 
@@ -802,7 +802,7 @@
                        (define (shell . l) (if (not (= 0 (%run-command (string-append* l)))) (error "cannot show machine code: gcc or objdump failed")))
                        (write-c program (string-append file ".c") (map unit-name (used-units)))
                        (set! names (segment-names (read-file (string-append file ".c")) name))
-                       (compile-object directory "module" shell #f)
+                       (compile-object directory "module" shell (shared-parts-directory))
                        (shell "objdump -dr --no-show-raw-insn " (quoted (string-append file ".o")) " > " (quoted (string-append file ".s")))
                        (read-file (string-append file ".s"))))))
         (let loop ((lines (string-split text #\newline)) (ours? #f))

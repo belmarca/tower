@@ -9,9 +9,16 @@ rounds=2; [ "$1" = -f ] && rounds=30
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
+for program in past past-18; do         # limits that are over: a mistake waits for ever
+    language=core; [ $program = past ] || language=
+    TOWER_LANGUAGE=$language OPT=-O0 "$root/bin/tower" "$here/$program.scm" -o "$tmp/$program" || exit 1
+    for cores in 1 3; do
+        TOWER_CORES=$cores "$here/../limited-run" 20 "$tmp/$program" >"$tmp/out" 2>&1 || { echo "FAILED: $program, cores: $cores"; tail -n 20 "$tmp/out"; exit 1; }
+    done
+done
 "$root/bin/tower" -c "$here/stress.scm" -o "$tmp/stress.c" || exit 1
-if [ "$QUICK" ]; then                   # in `make check': only this
-    ${CC:-gcc} -std=gnu23 -w -O1 -I"$root/runtime/c" "$tmp/stress.c" "$root"/build/runtime.a -o "$tmp/stress" -lpthread -lm || exit 1
+if [ "$QUICK" ]; then                   # in `make check': only this, and what is above
+    OPT=-O1 "$root/bin/tower" "$tmp/stress.c" -o "$tmp/stress" || exit 1
     for cores in 1 3 ""; do
         TOWER_CORES=$cores "$here/../limited-run" 100 "$tmp/stress" >"$tmp/out" 2>&1 || { echo "FAILED: stress, cores: ${cores:-all}"; tail -n 20 "$tmp/out"; exit 1; }
     done

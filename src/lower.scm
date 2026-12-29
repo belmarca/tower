@@ -37,13 +37,15 @@
 (define (assigned? v) (> (var-sets v) 0))
 
 (define all-fns '())
-(define label-counter 0)
+;; Name -> how many procedures of that name are in this global procedure. So that another one leaves the names of the others as they are: C that
+;; has not changed is not compiled again (docs/COMPILE-TIME.md).
+(define label-counts (make-table))
 
 (define (make-local-fn x var home prefix)
   (match x
     (('lambda name params rest? body source)
-     (set! label-counter (+ label-counter 1))
-     (let ((f (make-fn (symbol-append prefix '/ (or name 'lambda) '- (string->symbol (number->string label-counter)))
+     (table-set! label-counts name (+ 1 (table-ref label-counts name 0)))
+     (let ((f (make-fn (symbol-append prefix '/ (or name 'lambda) '- (string->symbol (number->string (table-ref label-counts name 0))))
                        name params rest? body source var #f home '() 'goto '() '() #f '() #f)))
        (set! all-fns (cons f all-fns))
        (if rest? (add-clauses! f (clauses-once params body)))
@@ -442,12 +444,15 @@
 (define (node4 a b c d origin) (cons a (cons b (cons c (cons d origin)))))
 (define (node5 a b c d e origin) (cons a (cons b (cons c (cons d (cons e origin))))))
 
+;; The origin of what comes from inlinee, called at this line in code whose origin is outer
+(define (origin-inside inlinee line outer)
+  (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer) (equal? (spot-line (car o)) line))) origins)
+      (let ((new (cons (make-spot inlinee line #f) outer))) (set! origins (cons new origins)) new)))
+
 ;; As (lower e k), when e was the body of a procedure; k is outside.
 (define (lower-inside inlinee line e k)
   (define outer origin)
-  (define here
-    (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer) (equal? (spot-line (car o)) line))) origins)
-        (let ((new (cons (make-spot inlinee line #f) outer))) (set! origins (cons new origins)) new)))
+  (define here (origin-inside inlinee line outer))
   (define (outside f)
     (lambda l
       (set! origin outer)
@@ -729,7 +734,7 @@
   (set! warnings? #t)
   (if where (write-string (string-append where ": ") stderr))
   (write-string "warning: " stderr) (write-string message stderr)
-  (write-string " " stderr) (write what stderr) (newline stderr))
+  (write-string " " stderr) ((if (symbol? what) display write) what stderr) (newline stderr)) ; a name as it is, without bars
 
 ;; ---- A whole procedure --------------------------------------------------------------------------
 
@@ -743,7 +748,7 @@
   (define before (length kept))
   (set! exits '())
   (set! all-fns '())
-  (set! label-counter 0)
+  (table-clear! label-counts)
   (match x
     (('lambda name params rest? body source)
      (let ((top (make-fn label name params rest? body source #f #f #f '() 'closure '() '() #f '() #f)))
@@ -790,6 +795,7 @@
                 (and l (cons (list (required (car params)) (rest? (car params)) g) l))))
              (_ (if (null? params) '() #f)))))))
 
+(define inlining-percents (make-table))  ; label -> what `inlining-of' says, if it is not 100: for inline.scm
 (define (generate f)
   (let ((clauses (and (fn-rest f)
                       (if (pair? (fn-clauses f)) (map (lambda (g) (list (- (length (fn-params g)) (if (fn-rest g) 1 0)) (fn-rest g) (fn-label g))) (fn-clauses f))
@@ -800,6 +806,7 @@
       (set-fn-body! f (dispatch f)))
     (table-set! clause-entries (fn-label f) clauses)
     (if clauses (for-each (lambda (c) (if (cadr c) (table-set! clauses-with-rest (caddr c) #t))) clauses)))
+  (let ((percent (inlining-of (fn-body f)))) (if (not (= percent 100)) (table-set! inlining-percents (fn-label f) percent)))
   (set! current-fn f)
   (set! origin '()) (set! origins '())
   (set! current-self (new-var 'self))

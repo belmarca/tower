@@ -66,8 +66,13 @@
   %interaction-environment)
 
 ;; R7RS leaves open what a definition does in these two. Old programs make some, so they can.
-(define (r7:scheme-report-environment version) (%environment '((scheme r5rs))))
+;; There is only that of R5RS. For another version "an error is signaled" (6.12).
+(define (%check-version version who) (if (not (eqv? version 5)) (%wrong who "not a version of the report that is supported" version)))
+(define (r7:scheme-report-environment version)
+  (%check-version version 'scheme-report-environment)
+  (%environment '((scheme r5rs))))
 (define (r7:null-environment version)
+  (%check-version version 'null-environment)
   (%environment '((only (scheme r5rs) ... => _ and begin case cond define define-syntax delay do else if lambda let let*
                     let-syntax letrec letrec-syntax or quasiquote quote set! syntax-rules unquote unquote-splicing))))
 
