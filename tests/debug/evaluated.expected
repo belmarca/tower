@@ -15,7 +15,7 @@
   1 in call-two (typed:16): x = 4
 1> > > error: string-length: not a string: b
   0 in lambda (typed:19): x = b, l = ("a" b)
-  1 in for-each (lib/base.scm:N): f = #<procedure typed:19>, l = (b)
+  1 in for-each (lib/base.scm:N): l = (b), f = #<procedure typed:19>
   2 in each (typed:19): l = ("a" b)
 1> > > error: vector-ref: not a vector: (1) 0
   0 in shadow (typed:22): y = (1), x = inner

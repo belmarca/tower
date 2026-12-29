@@ -167,7 +167,7 @@ CHECKS = check-library check-seed check-threads check-smp check-compiler check-r
 MORE = check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler modules numbers generational smp
+WITH_PARTS = cli compiler debug modules numbers generational smp
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 unexport parts long-parts                # bin/tower has a variable `parts' in its environment when it calls us: make would run these for its value
@@ -201,11 +201,12 @@ MAKEFLAGS += -Otarget --no-print-directory
 # First the libraries, with all processors: else the first tests all wait for them.
 $(CHECKS) $(LONG) $(foreach s,$(WITH_PARTS),$(call parts,$(s))): library
 
+longest = tac build/times | awk '!seen[$$3 $$4]++' | sort -rn | head -n 12        # of each part the last run
 check: $(CHECKS) build/proved           # the seed works while the tests run
-	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
+	@echo "All tests passed. What took longest, in seconds:"; $(longest); rm -f build/times
 
 check-long: $(LONG) build/proved
-	@echo "All long tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
+	@echo "All long tests passed. What took longest, in seconds:"; $(longest); rm -f build/times
 
 check-library: all             # the library's own tests, compiled
 	@tests/part lib all
@@ -220,8 +221,7 @@ check-seed: build/seed
 
 # check-compiler: old bugs; then random programs, compiled and run by the seed
 
-check-debug: all                # backtraces, descriptions of values, the REPL
-	@tests/part debug all
+# check-debug: backtraces, descriptions of values, the REPL
 
 check-cfg: all                  # control-flow graphs, as DOT and as a page
 	@tests/part cfg all

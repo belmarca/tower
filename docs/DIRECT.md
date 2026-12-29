@@ -33,17 +33,14 @@ comes with it. (The machine was busy: compare within a column.)
 
     inline word d_fib(word *sp, word n) {
         int c; DIRECT_COMPARE(c, n, <, FIX(2), goto stop1);
-        if (c) {
-            return n;
-        } else {
-            word t; DIRECT_SUB(t, n, FIX(1), goto stop1);
-            if (!STACK_LEFT) goto stop1;
-            word v = d_fib(sp - 2, t);
-            if (UNLIKELY(v == STOPPED)) { LATE_FRAME(1, f_fib_r1); SAVED(1) = n; return STOPPED; }
-            ...
-          stop3:
-            STOP_RETURNING(v, f_fib_r1, 1, n);
-        }
+        if (c) { return n; }
+        word t; DIRECT_SUB(t, n, FIX(1), goto stop1);
+        if (!STACK_LEFT) goto stop1;
+        word v = d_fib(sp - 2, t);
+        if (UNLIKELY(v == STOPPED)) { LATE_FRAME(1, f_fib_r1); SAVED(1) = n; return STOPPED; }
+        ...
+      stop3:
+        STOP_RETURNING(v, f_fib_r1, 1, n);
       stop1:
         STOP_AT(f_fib_slow, NOTHING, 1, n);
     }
@@ -147,7 +144,8 @@ The ways through a procedure that call nothing and allocate nothing are therefor
 and the caller tries it before it makes the usual call:
 
     word r = l_index(x, l);
-    if (r == STOPPED) { POLL(...); FRAME(...); ... JUMP2(f_index, UNUSED, x, l); } else { v = r; goto after_1; }
+    if (r == STOPPED) { POLL(...); FRAME(...); ... JUMP2(f_index, UNUSED, x, l); }
+    word v = r;
 
 No frame, no test for space, no arguments in fixed registers, a return that the processor predicts, and GCC can inline it. A loop around the call
 stays a loop of C with its variables in registers; before, each turn went through two segments.
@@ -162,7 +160,7 @@ operations, which would be done in vain (`leaf-waste`). An arm of an `if` from w
 **Which calls try it?** What follows such a call exists twice, behind the leaf and in the segment that the procedure returns to. The limits are for the sum
 over a procedure, starting with the calls that have least behind them: 1000 operations for calls in loops, 100 for others, and in the library, which is in every executable,
 18 for others and none in loops (they gained nothing there, and made executables 3 to 10% larger).
-If a leaf stops only for errors, interrupts and slow arithmetic, the segment behind the usual call is rare: loops and joins in it are not copied, it jumps to
+If a leaf stops only for errors, interrupts and slow arithmetic, the segment behind the usual call is rare: loops in it are not copied, it jumps to
 those of the hot code. That is 7% less C for the compiler, and the instructions of bench/ and bench/real are the same to 0.1% (docs/COMPILE-TIME.md).
 
 **Tests for space** are on the way of the usual call only, if the leaf has no effect and no loop; else before the leaf, since the segment starts again if the test fails.
@@ -244,7 +242,8 @@ in one segment, and `f` (instructions counted in the running program, tools/coun
   stored, and the procedure does not test again. `CALL_1` (runtime/c/control.c) is for all the rest: rest parameters, other clauses, continuations, errors.
 - **The body of the loop is copied into the segment that its call returns to** (`emit-copies` in src/backend-c.scm). The next call pushes the frame that was just popped, at the
   same place: gcc sees which variables are there already, and does not store them again. For that the test for interrupts must be a volatile load; gcc takes
-  an atomic one for something that may change all memory. The loop is copied where it is entered, too.
+  an atomic one for something that may change all memory. The loop is copied where a procedure starts with it, too; if it has more than 30 operations, the segment jumps to that of the loop
+  instead, and what is in the frame stays there ([LOWER-IR.md](LOWER-IR.md)).
 - **What has been called is a closure**: in the next turn only the byte is compared, not the tag of the word.
 
 A procedure that calls itself and goes on by itself, `(begin (walk (car t)) (walk (cdr t)))`, is a loop in the segment behind the first call: that gets a copy of the whole body (`know-self!`).
