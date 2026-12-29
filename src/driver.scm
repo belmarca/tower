@@ -65,7 +65,7 @@
            (let* ((program (compile input compile-file report))
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
-                   (wasm? (generate-wasm program port) (or-exit report (lambda () (write-js-file output))))
+                   (wasm? (wasm-generate program port) (or-exit report (lambda () (js-write-file output))))
                    (else (generate-c program port)))
              (close-output-port port)))
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
