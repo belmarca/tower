@@ -38,11 +38,16 @@ rm -rf "$tmp"/*/.tower
 # Only the frame of check-node has its line or not: it is inlined, and separately compiled, what other modules
 # know of it does not contain the line (`file-only' in src/modules.scm).
 without_line() { sed -i 's/^\(  [0-9]* in check-node (check.scm\):4)$/\1)/' "$1"; }
+# With --whole, the compiler also inlines across modules what is called in tail position: then its frame is a part of its caller's, and the backtrace of
+# `trace' names both (docs/PIPELINE.md). So the frames of depth, which calls fold-tree in tail position, are there only then.
+without_tail_calls() {
+    sed -i -e '/^  [0-9]* in depth (tree.scm:8)$/d' -e '/^  4 in fold-tree (tree.scm:6)$/d' -e 's/^  [0-9]* in depth-of/  4 in depth-of/' -e 's/^  [0-9]* in %main$/  5 in %main/' "$1"
+}
 
 for d in all trace host exact borrowed names mentions moved; do
     cd "$tmp/$d"
     "$tower" --whole main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
-    without_line "$tmp/out"
+    without_line "$tmp/out"; [ $d = trace ] && without_tail_calls "$tmp/out"
     check $d
     "$tower" run main.scm one "two words" >run.out 2>&1; echo "status $?" >>run.out
     without_line run.out
