@@ -196,7 +196,7 @@
 (define-own-structure macro-type-mutex type:mutex (new-mutex mutex name specific) mutex? (1 mutex-of set-mutex-of!) (2 mutex-name set-mutex-name!) (3 mutex-specific mutex-specific-set!))
 (define-own-structure macro-type-condvar type:condvar (new-condition-variable of name specific waiters) condition-variable? (1 condvar-of set-condvar-of!)
   (2 condition-variable-name set-condition-variable-name!) (3 condition-variable-specific condition-variable-specific-set!)
-  (4 waiters set-waiters!))
+  (4 waiters set-waiters!))     ; see change-waiters!
 (define (make-mutex . name) (new-mutex (s:make-mutex) (given name (|##void|)) #f))
 ;; The mutex of Tower inside one of ours: one test of the type serves as the check and the access
 (define-syntax inner-mutex
@@ -216,20 +216,23 @@
              (let ((c (car l)))
                (if c (let ((limit (limit-of (given (cdr l) #f))) (t (current-thread)))
                        (if (not (condition-variable? c)) (raise-type-error (macro-type-condvar) mutex-unlock! (cons m l) 2))
-                       (set-waiters! c (append (waiters c) (list t)))
-                       (let ((r (waiting c limit (s:mutex-unlock! (mutex-of m) (condvar-of c) limit)))) (set-waiters! c (remq t (waiters c))) r))
+                       (change-waiters! c (lambda (l) (append l (list t))))
+                       (let ((r (waiting c limit (s:mutex-unlock! (mutex-of m) (condvar-of c) limit)))) (change-waiters! c (lambda (l) (remq t l))) r))
                    (begin (s:mutex-unlock! (mutex-of m)) (|##void|)))))))
 (define (mutex-state m) (check mutex? macro-type-mutex mutex-state m 1) (let ((s (s:mutex-state (mutex-of m)))) (if (symbol? s) s (or (s:thread-specific s) |##primordial-thread|))))     ; who has not been told is the first
 (define (make-condition-variable . name) (new-condition-variable (s:make-condition-variable) (given name (|##void|)) #f '()))
+;; Threads change the list without a lock: field 4, in one step.
+(define (change-waiters! c f) (let ((l (waiters c))) (if (%record-word-cas! c 4 l (f l)) l (change-waiters! c f))))
 ;; Who is woken does not wait any more, also before it runs: `thread-state' tells that. All have the same priority here, so it is the first.
 (define (condition-variable-signal! c)
   (check condition-variable? macro-type-condvar condition-variable-signal! c 1)
-  (if (pair? (waiters c)) (let ((t (car (waiters c)))) (set-waiters! c (cdr (waiters c))) (set-thread-waiting! t #f) (set-thread-limit! t #f)))
+  (if (pair? (waiters c))
+      (let ((l (change-waiters! c (lambda (l) (if (pair? l) (cdr l) l)))))
+        (if (pair? l) (begin (set-thread-waiting! (car l) #f) (set-thread-limit! (car l) #f)))))
   (s:condition-variable-signal! (condvar-of c)) (|##void|))
 (define (condition-variable-broadcast! c)
   (check condition-variable? macro-type-condvar condition-variable-broadcast! c 1)
-  (for-each (lambda (t) (set-thread-waiting! t #f) (set-thread-limit! t #f)) (waiters c))
-  (set-waiters! c '())
+  (for-each (lambda (t) (set-thread-waiting! t #f) (set-thread-limit! t #f)) (change-waiters! c (lambda (l) '())))
   (s:condition-variable-broadcast! (condvar-of c)) (|##void|))
 
 ;; ---- A queue is a pair: its last pair, and the list. The empty one is its own last pair.
