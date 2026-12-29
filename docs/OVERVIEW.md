@@ -51,7 +51,7 @@ It differs from Scheme where a compiler's own language should be simple and stri
 - Its macros are procedures on plain lists, not hygienic. Hygiene comes one level up.
 - Recursion is limited only by memory. Running out is an error that can be handled.
 
-The compiler is about 13,400 lines of this language. *(LANGUAGE.md)*
+The compiler, with the REPL, is about 19,900 lines of this language. *(LANGUAGE.md)*
 
 ## Values: one word each
 
@@ -319,7 +319,7 @@ After an error the REPL is *inside* the failed computation. Expressions can use 
 
 The repository contains no binary and no generated code. `seed/seed.c`, a simple interpreter of about 2,300 lines of C, runs the compiler on its own source. The result compiles itself again and must give the same bytes. `make reproduce` checks that every C compiler on the machine leads to the same bytes, in any directory.
 
-And Gambit can run our compiler and must write the same C as well. Two unrelated systems agree on 16 MB of output. For somebody to hide something in it, as in Ken Thompson's *Reflections on Trusting Trust*, both would have to contain the same trick. David A. Wheeler calls this diverse double-compiling.
+And Gambit can run our compiler and must write the same C as well. Two unrelated systems agree on 24 MB of output. For somebody to hide something in it, as in Ken Thompson's *Reflections on Trusting Trust*, both would have to contain the same trick. David A. Wheeler calls this diverse double-compiling.
 
 ## Where it is weak
 

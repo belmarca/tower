@@ -93,7 +93,7 @@ What has happened, and who did it:
 `FIX_OP` instead of `ADD`: `(* x x)` traps if it is no fixnum, and so does the result of the call, so only the overflow is left to test.
 
 The two lines of the loop of `sum-list` are in the C **three times**: in a C function for calls from which nothing can go wrong, in the segment of the procedure, and in one for the loop, where it goes on
-after an interruption. The compiler itself, 27,000 lines of Scheme with its library, is 1.23 million lines of C, 45 for one; a million of them are code, the rest tables.
+after an interruption. The compilers themselves are built with `--small`, which writes such a loop once ([LOWER-IR](LOWER-IR.md)): 27,000 lines of Scheme, with the library, are 626,000 lines of C, tables included. That is 23 for one; until 28 December it was 45.
 
 ## Why this order
 

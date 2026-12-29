@@ -98,8 +98,9 @@ What is left are some 330 starts of the compilers for the core and 130 of that f
   in a second instead of some 4000.
 - A small R7RS program with `--whole` takes 20 s, as 75,000 lines of the library come with it; -O1 12 s, -O0 5 s. Linked with the compiled library it takes 0.2 s in gcc, and as much to link.
 
-**Why so much C?** A segment has all the code that can be reached from where it starts, up to the next calls. So what follows a call exists in several segments: 42% of the lines in segments of
-the compiler are also in an earlier segment of the same procedure (25% in a small program with the library). That is on purpose, and measured: gcc compiles each copy knowing what
+**Why so much C?** Until 28 December, a segment had all the code that can be reached from where it starts, up to the next calls; now what follows a join is shared unless a copy has a reason, which took away 28% of the
+compiler's C, and `--small` another 28% ([LOWER-IR.md](LOWER-IR.md)). Before, what follows a call existed in several segments: 42% of the lines in segments of
+the compiler were also in an earlier segment of the same procedure (25% in a small program with the library). The copies that are left are there on purpose, and measured: gcc compiles each copy knowing what
 has happened before (docs/PERFORMANCE.md, "Long procedures"; docs/DIRECT.md, "Leaves").
 
 ## What was tried

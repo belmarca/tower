@@ -156,7 +156,7 @@ How Tower works:
 - [HOST-JS](docs/HOST-JS.md): the design of an interface to JavaScript
 - [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how programs compute with flonums, and what it costs; [EXPANDER](docs/EXPANDER.md): hygiene
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
-- [REPORT-2026-12-27](docs/REPORT-2026-12-27.md): the latest measurements against Chez, Gambit, Bigloo and C, and what changed
+- [REPORT-2026-12-29](docs/REPORT-2026-12-29.md): the latest measurements against Chez, Gambit and Bigloo, and what changed; [REPORT-2026-12-27](docs/REPORT-2026-12-27.md) also has C
 - [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
 - [CREDITS](docs/CREDITS.md): whose ideas and code are in it
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
