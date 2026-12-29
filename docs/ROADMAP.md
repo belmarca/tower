@@ -121,7 +121,7 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 - [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1308 pass, 13 fail that ask for more than the report (docs/R7RS.md)
 - [x] The report sentence by sentence, chapters 2 to 7, as programs that run compiled, with `load`, in the REPL and with `--r7rs`: `tests/r7rs/*-rules.scm`, `ways.sh`
 - [x] Powers that are not integers, and `exp`, `log`, `sin` ... correctly rounded, without libm (Drew Crampsie, lib/elementary.scm), 29 December
-- [ ] Integer powers of flonums from 4 up take 1.7 to 4 times as long as plain products (15 ns instead of 9 for x^4, 82 instead of 20 for x^50), for an exact result. Faster ways for some of them?
+- [ ] Integer powers of flonums from 4 up take longer than plain products (x^4 15 ns instead of 9), for an exact result. Those from 41 to 255 no longer go by the logarithm if x is near enough to 1: 45 to 61 ns instead of 95. Faster ways for the small ones?
 - [ ] tests/compiler/fuzz/constructs.scm (for coverage.py) does not compile any more: it includes the compiler's files, and ten are missing. It should import `(tower compiler)`, which did not exist then
 - [ ] `(integer->char #xD800)` should be an error, as no string can hold it: the test is in the primitive (src/backend-c.scm)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
@@ -364,6 +364,8 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] WebAssembly: JavaScript as host, with an interface of our own (docs/HOST-JS.md)
 - [x] What both back ends decide in the same way is in a file of its own, src/segments.scm: 300 lines that were in the C back end, 29 December
 - [x] The lower IR as data: `tower --to segments`, a line for each segment with its kind, frame, test, code and copies; checked in each compilation; equal ones are there once (docs/LOWER-IR.md), 29 December
+- [ ] **Owner's decision: one compiler for core and R7RS instead of two.** Each change of the compiler is compiled twice today, as build/tower-compiler and build/tower-r7rs have most of their code in common. A probe with one program for both wrote 787,000 lines of C instead of 627,000 + 732,000 (42% less), and
+      the same C for programs in both languages; only three names collided. The price: the REPL, `eval` and `tower run` for core live in the compiler, and would then be on top of the library with exact numbers and the names of R7RS, so they would need a wall between the two. The seed would go on with the part for core
 - [x] The WebAssembly back end writes from the same segments: smaller and faster, 29 December
 - [ ] WebAssembly: a copy of a loop behind a call that only goes back to itself needs no `goto`, only a `loop`
 - [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)
