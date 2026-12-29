@@ -95,7 +95,7 @@ there the programmer says that the exit is one, here the compiler finds out.
 
 **Origins.** `let`, `do`, `if`, `call` and `tail` can have more elements at the end, for error messages only: if their
 operation (or call) comes from a procedure of the program that has been inlined, that procedure, then the one into which
-it was inlined, and so on. All passes keep this tail. The operation itself does not know: two that differ only in their
+it was inlined, and so on. The optimizer of core and src/inline.scm inline; both write it. All passes keep this tail. The operation itself does not know: two that differ only in their
 origin are the same. A back end can ignore it; ours for C gives `TRAP`, and the table of frames, the description
 `#(description outer)` instead of that of the procedure, see `origin-data` in `src/backend-c.scm`.
 

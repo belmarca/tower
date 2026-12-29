@@ -424,6 +424,42 @@ Tried, and not kept:
   is done now, but for `--whole` and `-g`. With `tools/compare-times` (8 executables each, least of 3 runs, load 12 to 18): all 57 of ecraven's 0.943 +- 3.0%, bench/real 0.978 +- 4.2%.
   Shown to be faster: ack 0.63, tak 0.80, gcbench and ntakl 0.83, cat 0.87, quicksort 0.88, ctak 0.89, sumfp 0.96; slower: earley 1.08, bv2string 1.07, mbrotZ 1.03.
 
+## Inlining in the IR
+
+What src/inline.scm does is in [PIPELINE.md](PIPELINE.md). Instructions of the program itself, counted by `tools/count-blocks` without the runtime, before and after (29 December):
+
+| | | | | | |
+|:--|--:|:--|--:|:--|--:|
+| ray | -10.1% | query | -1.5% | rsa, squeeze, pratt | 0 |
+| matrix | -6.8% | sheet | -1.3% | earley, graphs, nqueens, browse, puzzle | 0 |
+| lattice | -4.6% | infer | -0.7% | dynamic | -0.1% |
+| maze | -3.7% | kdtree, minilang | -0.5% | markdown | -0.2% |
+| nboyer | -3.2% | events | -0.4% | json | +0.2% |
+| conform | -1.8% | diff | -0.3% | peval | +0.3% |
+
+The mean of the 25 programs is -1.4%. The compiler compiles itself to 1.0% more C with it, 0.4% fewer lines, 2.6% fewer segments, 8.7% fewer procedures.
+
+What was tried on the way, each counted on the same 25 programs:
+
+- **Larger copies.** At most 12 operations instead of 5: -1.5% instead of -1.4%, and the compiler's C is 4% larger. 20 is larger again.
+- **A loop into the middle of another procedure**: sheet +19%, squeeze +8%, puzzle +5%. A loop in a procedure of its own can be a leaf, a function of C with all in registers; and variables that live across it do not take
+  registers from it. So loops only move into tail positions.
+- **Into a procedure that is a leaf**: json +6%, as `write-char` was none any more. Now this is taken back.
+- **Procedures that call themselves**: only the first of many calls is saved, and up to the limit the body is copied again and again. The compiler's C grew from 49 to 140 MB, without this rule and the next one.
+- **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. When blocks can be shared ([LOWER-IR.md](LOWER-IR.md)), this is to be tried again.
+
+## What the IR still repeats
+
+Before building more passes for the IR, we have counted what they could remove: in the IR of the compiler (52,000 operations, 20,700 tests, 12,600 allocations), and in that of the 12 programs of bench/real without the library.
+
+| | compiler | bench/real | |
+|:--|--:|--:|:--|
+| a field is read again, nothing written between | 1357 | 177 of 6176 operations | gcc finds these itself, but for 97 and 52 with a call between |
+| an allocation that does not leave its procedure | 118 | 31 of about 1200 | |
+| a test whose result is known from an earlier one | 36 | 27 of 3323 | the facts have found the others |
+
+So common subexpressions, escape analysis and further implied tests are not worth a pass now: below 1% of the operations each. These are places in the code, not how often they are executed.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a

@@ -356,7 +356,8 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] `read-syntax`: the default reader gives syntax objects of `(tower syntax)`, which know their places (`syntax-source`). No second kind of object for source
 - [x] `data->ir`, the inverse of `--ir`
 - [ ] The lower IR in the steps of docs/LOWER-IR.md: blocks with the same C, then sharing, for much less C
-- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md); inlining again where the facts have named the procedure
+- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md)
+- [x] Inlining again where the facts have named the procedure: src/inline.scm. To try again when the back end shares blocks: procedures with several results and calls inside, not in tail position
 - [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
   plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
 - [ ] `(tower compiler)`: `expand`, `compile`, `compile-file` as procedures, which `,compile` uses too. First the state of the compiler has to move from global
