@@ -165,7 +165,7 @@
       (let ((has (make-table)))
         (define (there? i) (or (not (eq? (car i) 'define)) (table-ref has (cadr i) #f)))
         (define (lacking l) (remove there? l))
-        (define (procedure-item? i) (and (eq? (car (caddr i)) 'lambda) #t))
+        (define (procedure-item? i) (and (eq? (car i) 'define) (eq? (car (caddr i)) 'lambda)))
         (for-each (lambda (name) (table-set! has (string->symbol name) #t))
                   (append (list-ref wasm-module-interface 6) (list-ref wasm-module-interface 7)))
         (set! module-items '())
@@ -178,9 +178,64 @@
             (let ((names (map string->symbol (list-ref wasm-module-interface 7))))
               (map (lambda (name k) (list 'define name (list 'prim 'vector-ref '(global %eval-closures) (list 'quote k))))
                    names (iota (length names)))))
-          (compile-module (filter there? library)
-                          ;; A literal may be made by a procedure, so these are first; and the other definitions may use both.
-                          (append taken procedures literals (remove procedure-item? (lacking library)) (remove procedure-item? (lacking theirs-and-items)) eval-part)))))))
+          (define others (append (remove procedure-item? (lacking library)) (remove procedure-item? (lacking theirs-and-items))))
+          ;; A literal may be made by a procedure, so these are first; and the other definitions may use both.
+          (define (module procedures part)
+            (compile-module (filter there? library) (append procedures literals part)))
+          (if (not (or wasm-eval-record? wasm-eval-profile))
+              (module (append taken procedures) (append others eval-part))
+              (split-eval-module (append procedures (filter procedure-item? eval-part)) others (remove procedure-item? eval-part)
+                                 taken literals module)))))))
+
+;; (define name (how 'name more ...)) in place of the definition i.
+(define (eval-named i how . more) (list 'define (cadr i) (cons 'call (cons (list 'global how) (cons (list 'quote (cadr i)) more)))))
+
+;; --eval-record, --eval-profile: the procedures that can go to another file are those that no code assigns, and that are not mentioned where
+;; the file is set up, as what is made there would keep what it was given. They are called through their variables then.
+(define (split-eval-module procedures others setup taken literals module)
+  (define kept (make-table))
+  (define (mention! x)
+    (if (and (pair? x) (memq (car x) '(global set-global!))) (table-set! kept (cadr x) #t))
+    (for-each-core mention! x))
+  (define (assignments! x)
+    (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! kept (cadr x) #t))
+    (for-each-core assignments! x))
+  (for-each (lambda (name) (table-set! kept name #t))       ; what the two procedures below are made of
+            '(car cdr cons null? eq? not apply symbol-value %eval-later %eval-noted %import-modules))
+  (for-each (lambda (p) (table-set! kept (car p) #t)) evaluator)
+  (for-each (lambda (i) (mention! (if (eq? (car i) 'define) (caddr i) i))) (append others setup taken literals))
+  (for-each (lambda (i) (assignments! (if (eq? (car i) 'define) (caddr i) i))) procedures)
+  ;; When the rest cannot be had, that is an error like others, and it has to be reported: what describes the frames of evaluated code, and
+  ;; all that it calls, stays here.
+  (let ((unseen (make-table)))
+    (define (reach! x)
+      (if (and (pair? x) (eq? (car x) 'global))
+          (let ((body (table-ref unseen (cadr x) #f)))
+            (if body (begin (table-set! unseen (cadr x) #f) (table-set! kept (cadr x) #t) (reach! body)))))
+      (for-each-core reach! x))
+    (for-each (lambda (i) (table-set! unseen (cadr i) (caddr i))) procedures)
+    (for-each (lambda (name) (reach! (list 'global name))) '(%evaluated-frame %evaluated-procedure)))
+  (let* ((movable (remove (lambda (i) (table-ref kept (cadr i) #f)) procedures))
+         (staying (filter (lambda (i) (table-ref kept (cadr i) #f)) procedures))
+         (hot (make-table))
+         (rest (let ((n (string-length wasm-output-name)))   ; a.eval.wasm: a.eval.rest.wasm
+                   (string-append (if (and (> n 5) (string=? (substring wasm-output-name (- n 5) n) ".wasm"))
+                                      (substring wasm-output-name 0 (- n 5))
+                                      wasm-output-name)
+                                  ".rest.wasm")))
+         (helpers (cons (list 'define '%eval-rest (list 'quote (file-name-of rest))) (r7rs-library-file "eval-split.scm" 'in-program))))
+    (if wasm-eval-profile
+        (for-each (lambda (line) (table-set! hot (string->symbol line) #t))
+                  (string-split (read-file wasm-eval-profile) #\newline)))
+    (set! assigned-elsewhere (append (map cadr movable) assigned-elsewhere))
+    (cond (wasm-eval-record?
+           (module (append helpers taken staying (map (lambda (i) (eval-named i '%eval-noted (caddr i))) movable)) (append others setup)))
+          (wasm-eval-rest?
+           (module (remove (lambda (i) (table-ref hot (cadr i) #f)) movable) '()))
+          (else
+           (module (append helpers taken staying
+                           (map (lambda (i) (if (table-ref hot (cadr i) #f) i (eval-named i '%eval-later))) movable))
+                   (append others setup))))))
 
 ;; A module for such a program. The library, and the libraries that the program contains, are its: we only need to know them.
 (define (compile-r7rs-module path)
@@ -191,7 +246,7 @@
              (for-each (lambda (name) (table-set! wasm-module-kept (string->symbol name) #t)) (list-ref wasm-module-interface 5))))
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
   (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
-  (set! literal-prefix (string-append "literal:" module-mark))
+  (set! literal-prefix (string-append "literal:" module-mark (if wasm-eval-rest? "rest." "")))
   (if (> (length wasm-module-interface) 6)                ; of --eval-on-demand
       (compile-r7rs-eval-module path)
       (compile-r7rs-part path)))

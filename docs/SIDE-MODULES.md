@@ -105,6 +105,18 @@ the program that the first file has no variable for. The second command reads `p
   wait, `eval` raises an error that can be caught if the file is not there yet.
 - `js` bodies are all in the program's `.js`, also those that only evaluated code calls: the second file asks for them there.
 
+The second file can be two, by what a few typical evals need:
+
+    tower-r7rs --wasm --base program.wasm program.scm --eval-record -o program.eval.wasm    # then run the program, and let it evaluate
+    tower-r7rs --wasm --base program.wasm program.scm --eval-profile evals -o program.eval.wasm
+    tower-r7rs --wasm --base program.wasm program.scm --eval-profile evals --eval-rest -o program.eval.rest.wasm
+
+While the recording runs, `(symbol-value '%eval-ran)` (of `(tower core)`) is the list of names that have been called; write them to `evals`, one to a line, as
+`tests/wasm/eval-parts.scm` does. In the second file then, a procedure that is not listed is a small one that fetches `program.eval.rest.wasm` and calls
+again. Only procedures that no code assigns and that setting up the file does not mention can move. What reports errors in evaluated code stays, so that
+a rest that cannot be had is an error like others: it can be caught, and the next call fetches again. An `eval` that was in the middle of its work then
+may have left something half done.
+
 Not yet: the second file is large (the calls in it go through variables).
 
 ## Order

@@ -262,6 +262,21 @@ command -v node >/dev/null && (
     grep -q "a module cannot be loaded" "$c/refused"
 ) && echo "tests/wasm/eval-demand.scm: ok" || { echo "tests/wasm/eval-demand.scm: FAILED"; tail -n 5 "$tmp/eval.log"; : >"$tmp/failed"; }
 
+# The second file of --eval-on-demand in two: what a recording of evals did not call is in the rest.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/eval-parts; mkdir -p "$d/record" "$d/split" || exit 1
+    build() { build/tower-r7rs tests/wasm/eval-parts.scm --library lib/ --wasm "$@" 2>>"$tmp/parts.log"; }
+    build --eval-on-demand eval-parts.eval.wasm -o "$d/record/eval-parts.wasm" &&
+        build --base "$d/record/eval-parts.wasm" --eval-record -o "$d/record/eval-parts.eval.wasm" &&
+        timeout 60 node "$loader" "$d/record/eval-parts.wasm" record >"$d/ran" && sed 1,2d "$d/ran" >"$d/evals" || exit 1
+    build --eval-on-demand eval-parts.eval.wasm -o "$d/split/eval-parts.wasm" &&
+        build --base "$d/split/eval-parts.wasm" --eval-profile "$d/evals" -o "$d/split/eval-parts.eval.wasm" &&
+        build --base "$d/split/eval-parts.wasm" --eval-profile "$d/evals" --eval-rest -o "$d/split/eval-parts.eval.rest.wasm" || exit 1
+    mv "$d/split/eval-parts.eval.rest.wasm" "$d/split/eval-parts.hold"
+    timeout 60 node "$loader" "$d/split/eval-parts.wasm" "$d/split" 2>&1 | cmp -s - tests/wasm/eval-parts.out
+) && echo "tests/wasm/eval-parts.scm: ok" || { echo "tests/wasm/eval-parts.scm: FAILED"; tail -n 5 "$tmp/parts.log"; : >"$tmp/failed"; }
+
 # The cold file (--cold): recorded from a run that does little, then what was not run is called. The same output as in one file, when the second
 # file can be had at once, and when it has to be waited for.
 command -v node >/dev/null && (
