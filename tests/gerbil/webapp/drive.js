@@ -50,6 +50,15 @@ const wait = async (what, test) => {
         list.querySelector("li button").click();
         await wait("the item gone", () => !list.querySelector("li"));
         await report("items: 0; title: " + document.title);
+
+        // (js-sync procedure), called by the page while the app waits: it answers at once
+        const save = new Event("tower-save", { cancelable: true });
+        const went = window.dispatchEvent(save);
+        const t = performance.now();
+        for (let i = 0; i < 20000; i++) towerDouble(i);
+        const us = (performance.now() - t) / 20000 * 1000;
+        if (went || !save.defaultPrevented || towerDouble(21) !== 42) throw new Error("js-sync: " + went + " " + save.defaultPrevented + " " + towerDouble(21));
+        await report("js-sync: prevented, 42; us a call: " + us.toFixed(2));
         await report("done");
     } catch (e) { report("FAILED: " + (e && e.stack || e)); }
 })();

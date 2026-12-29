@@ -898,7 +898,8 @@
   (if wasm-eval-file (wasm-note-eval-procedures!))
   (if wasm-side-module (wasm-finish-side-module! port)
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
-        (back (and (pair? js-signatures) (wasm-runtime-function '_back))))
+        (back (and (pair? js-signatures) (wasm-runtime-function '_back)))
+        (sync (and (pair? js-signatures) (wasm-runtime-function '_sync))))
     (if wasm-with-modules? (wasm-keep-all-runtime!))
     (if (and (wasm-splitting?) wasm-cold-names) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-entry-function '%cold-wait)))
     (wasm-run-todo!)
@@ -917,7 +918,10 @@
                       #f))
            (array (image-data c-image)) (symbols (map cdr (table->list (image-symbols c-image)))) (data (wasm-new-bytes)))
       ;; Closures in the data can be the only ones to mention a function; so words are made until there is nothing new.
-      (define (words) (let loop ((i 0) (l '())) (if (< i (array-size array)) (loop (+ i 1) (cons (wasm-word-tree (vector-ref (array-words array) i)) l)) (reverse l))))
+      (define (words)
+        (for-each (lambda (s) (array-put! (cadddr s) (+ (cadr s) 3) (fixnum-word 0)))      ; the hashes: see $adopt-symbol
+                  (map cdr (table->list (image-symbols c-image))))
+        (let loop ((i 0) (l '())) (if (< i (array-size array)) (loop (+ i 1) (cons (wasm-word-tree (vector-ref (array-words array) i)) l)) (reverse l))))
       (define trees
         (let again ()
           (let ((size (array-size array)) (l (words)))
@@ -944,7 +948,7 @@
           (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record))))))
       (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
-                                             (if back (list (list "_back" 0 (wasm-function-index back))) '())))))
+                                             (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())))))
       (if split
           (wasm-write-split split port data pages (if wasm-with-modules? wasm-program-exports entry-points) (if wasm-with-modules? (wasm-program-sections) '()))
       (wasm-write port wasm-base data pages

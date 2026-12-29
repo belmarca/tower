@@ -96,8 +96,8 @@
     member assoc |##char-foldcase| |##assoc| |##assq| |##assv| |##member| |##memv| |##reverse| |##map| |##for-each| |##list->vector| |##vector-copy| |##set-box!|
     |##fxnegative?| |##fxmin| |##u8vector?| |##u8vector-ref| |##u8vector-set!| |##subvector-move!| |##f64vector?| |##f64vector-length| |##call-with-values|
     foreign? foreign-address register-host-type! ffi-high ffi-low ffi-whole ffi-strings (rename js-inline-expression |##inline-host-expression|) (rename js-inline-statement |##inline-host-statement|) |##inline-host-declaration|
-    js-inline-expression js-inline-statement js-run-text |%js:float-ref| |%js:float-set!| |%js:double-ref| |%js:double-set!| |%js:fnv| |%js:symbol| |%js:keyword| |%js:memcmp| |%js:of-object| |%js:int-ref| |%js:sync-bridge| |%js:apply-foreign| js-procedure scheme |##host-function-memoized|
-    floor/ truncate/ exact-integer-sqrt |##string->utf8-length| |##stderr-port| |##cpu-count| |##get-heartbeat-interval!| |##set-heartbeat-interval!| |##os-err-code->string| |##port-name-set!| |##tty-mode-set!| |##global-var?| |##global-var-ref| |##make-global-var|
+    js-inline-expression js-inline-statement js-run-text |%js:float-ref| |%js:float-set!| |%js:double-ref| |%js:double-set!| |%js:fnv| |%js:symbol| |%js:keyword| |%js:memcmp| |%js:of-object| |%js:int-ref| |%js:sync-bridge| |%js:apply-foreign| js-procedure scheme |##host-function-memoized| js-host-declare |##host-eval-dynamic| |##host-exec-dynamic| |##host-define-function-dynamic| |##host-define-procedure-dynamic| |##host-function-call| |##host-procedure-call|
+    floor/ truncate/ exact-integer-sqrt |##string->utf8-length| |##stderr-port| |##cpu-count| |##get-heartbeat-interval!| |##set-heartbeat-interval!| |##os-err-code->string| |##port-name-set!| |##tty-mode-set!| |##global-var?| |##global-var-ref| |##make-global-var| |##global-var-set!| |##thread-heartbeat!| |##box|
     |##make-psettings| |##psettings->device-flags| |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!| macro-raw-device-port-rdevice-condvar
     macro-raw-device-port-wdevice-condvar macro-raw-device-port-type macro-raw-device-port-id macro-raw-device-port-specific
     |##gc| host-info host-info? host-info-name host-info-aliases host-info-addresses |##load-module-or-file|
@@ -243,7 +243,7 @@
     |##open-vector-pipe| |##open-vector| |##output-port-byte-position| |##output-port-char-position| |##output-port-column| |##output-port-line| |##output-port-readtable-set!|
     |##output-port-readtable| |##output-port-timeout-set!| |##output-port-width| |##output-port?| |##partition!| |##partition| |##path-directory| |##path-expand| |##path-extension| |##path-normalize|
     |##path-strip-directory| |##path-strip-extension| |##path-strip-trailing-directory-separator| |##path-strip-volume| |##path-volume| |##peek-char| |##peek-u8| |##port?| |##positive?|
-    |##pretty-print| |##println| |##print| |##process-pid| |##process-status| |##process-times| |##promise?| |##proper-list?| |##quotient| |##rational?| |##rationalize| |##read-all|
+    |##pretty-print| |##println| |##print| |##process-pid| |##process-statistics| |##process-status| |##process-times| |##promise?| |##proper-list?| |##quotient| |##rational?| |##rationalize| |##read-all|
     |##read-bytevector!| |##read-char| |##read-file-string-list| |##read-file-string| |##read-file-u8vector| |##read-substring| |##read-subu8vector| |##read-u8| |##readtable?| |##read| |##real-part|
     |##real?| |##remainder| |##remove| |##remq| |##replace-bit-field| |##reverse!| |##round-quotient| |##round-remainder| |##round/| |##round| |##s16vector-append| |##s16vector-concatenate|
     |##s16vector-copy!| |##s16vector-copy| |##s16vector-fill!| |##s16vector-set| |##s16vector-shrink!| |##s16vector-swap!| |##s32vector-append| |##s32vector-concatenate| |##s32vector-copy!|
@@ -283,10 +283,10 @@
           (only (tower declare) declare) (only (tower host) define-host host-declare host-value? host-address host-release! host-released?) (prefix (only (scheme eval) eval) r7:) (prefix (only (scheme load) load) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-not bitwise-xor first-set-bit bit-count bitwise-nand bitwise-nor bitwise-andc1 bitwise-andc2 bitwise-orc1 bitwise-orc2 bitwise-eqv bitwise-if any-bit-set? every-bit-set? bit-field copy-bit bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
           (only (tower core) %closure-parts %interned-symbol %bytes-address %bytes-double %set-bytes-double! %bytes-float %set-bytes-float!)
-          (rename (only (tower core) %thread %set-dynamic! %record-word-cas! %hold! %let-go! make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %with-binding %handlers
+          (rename (only (tower core) %thread %gambit-heartbeat! %gambit-beat %set-dynamic! %record-word-cas! %hold! %let-go! make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
-                        run-program list-directory wait-for-input wait-for-output %gc-count call/cc continuation-frames frame-name frame-position frame-variables)
+                        run-program list-directory wait-for-input wait-for-output %gc-count %usage call/cc continuation-frames frame-name frame-position frame-variables)
                   (call/cc core:call/cc)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)
                   (%record-word |##vector-ref|)

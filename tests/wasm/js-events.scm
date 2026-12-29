@@ -15,9 +15,7 @@
 ;; Many, while another thread is busy: the one that takes the events gets its turn late
 (define got 0)
 (define sum 0)
-;; It allocates: a loop that does not is never preempted
-(define garbage #f)
-(define busy (spawn (lambda () (let spin () (set! garbage (make-vector 100 0)) (if (< got 200) (spin))))))
+(define busy (spawn (lambda () (let spin () (if (< got 200) (spin))))))
 (do ((i 0 (+ i 1))) ((= i 200))
   (one-shot (lambda (n) (set! got (+ got 1)) (set! sum (+ sum n i))) i))
 (thread-join busy)
@@ -29,13 +27,23 @@
 (define-host (soon) (promise int) (js "await new Promise(done => setTimeout(done, 1)); return 7;"))
 (define seven #f)
 (spawn (lambda () (set! seven (soon))))
-(let spin () (set! garbage (make-vector 100 0)) (if (not seven) (spin)))
+(let spin () (if (not seven) (spin)))
 (show seven)
+
+;; And while one, then two threads, do nothing but give way
+(define (yielding n)
+  (define there #f)
+  (spawn (lambda () (set! there (soon))))
+  (for-each thread-join
+            (map (lambda (i) (spawn (lambda () (let again () (if (not there) (begin (thread-yield) (again)))))))
+                 (iota n)))
+  there)
+(show (yielding 1) (yielding 2))
 
 ;; Released while its call waits: the promise is rejected
 (define (handler n) (* n 2))
 (ask-later handler)
-(let spin () (set! garbage (make-vector 100 0)) (if (not (queued?)) (spin)))
+(let spin () (if (not (queued?)) (spin)))
 (host-release! handler)
 (show (answer))
 

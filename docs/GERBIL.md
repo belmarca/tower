@@ -113,7 +113,8 @@ is compiled has three kinds of these:
 **`:std/js`** works as with Gambit: `(js "...")` and `(js! "...")` are functions of `prog.js`; a procedure that goes to JavaScript is a function that gives a promise,
 also deep in lists; `(js-sync p)` is one that runs at once. `(scheme x)` passes `x` as it is, and in JavaScript `foreign(x)` gives `x` as it is. An object of
 JavaScript is a `js` value of `(tower host)`, the same object the same value, and the collector releases it. Functions are released as well, both ways: as
-in Gambit, a function from JavaScript is a new procedure each time. The limits:
+in Gambit, a function from JavaScript is a new procedure each time. Values are converted as Gambit does it: a character is its code, a vector of numbers
+a typed array (not those of 64 bits, which pass as they are), and an error of JavaScript is raised with its name and message. The limits:
 
 - A `(js-sync p)` procedure can only be called during a call that the program makes, not from an event while it waits.
 - Nor during a call that has a bytevector among its arguments, which JavaScript gets without a copy: the error says that a define-host needs the flag
@@ -121,8 +122,14 @@ in Gambit, a function from JavaScript is a new procedure each time. The limits:
 - A program that JavaScript holds a procedure of does not end by itself.
 - Under `eval`, and for functions with `await` or `...`, each call is some microseconds.
 - `import-js` needs a bundler, and there is none here.
+- A table is not made into an object of JavaScript, as Gambit does; it passes as it is.
+- A typed array from JavaScript is a copy, and so is one that JavaScript gets, except that of a `u8vector`.
 - The modules are compiled by `gxc` for its target `js`, with `std/js` and `six-expand` built for it (`tests/gerbil/webapp/build.sh`).
 - `tower --gambit` reads `#&x`, which is in what `gxc` leaves.
+Gambit's forms for strings of JavaScript are there too: `##host-eval`, `##host-exec`, `##host-decl` (also without `##`) and the procedures behind them. A
+string written in the program is part of `prog.js`, except that of a declaration, which is run when the program comes to it, as is a string made at run time:
+a page whose policy forbids code from strings refuses those two.
+
 `tests/gerbil/webapp/test.sh` compiles the web app of Gerbil's tutorial and uses it in a browser.
 
 `tests/gerbil/known-texts.sh` asks the old way and the new the same questions.
@@ -141,6 +148,9 @@ Differences are in `tests/gambit-mode/known.txt`, each with a reason, and those 
 At run time Gerbil's expander reads Scheme and evaluates it: transformers, and the 270 files of its core. This is Tower's own `eval`.
 A compiled program that uses `eval` keeps its top level for that, see *eval* in docs/R7RS.md. Expanding and compiling 65 modules takes 80 s with
 a Gerbil that gcc has not optimized (`OPT=-O0`, the default of the test, as this compiles in 35 s rather than two minutes).
+
+**Size.** A program that neither evaluates nor expands when it runs can be made much smaller: `--no-eval`, `--no-function-names` and `--short-backtraces`
+(docs/BACKENDS.md, docs/R7RS.md), and `--small`, which makes fewer copies of code.
 
 ## What it found
 

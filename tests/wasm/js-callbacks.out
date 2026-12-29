@@ -11,8 +11,8 @@ a-symbol
 #t #f 
 7 
 2000000 "10 20 30" 
-"a procedure that JavaScript calls during a call cannot wait" 
-"a procedure that JavaScript calls during a call cannot wait" 
+"would block in a synchronous call" 
+"would block in a synchronous call" 
 out 
 "a callback cannot be left by a continuation" 
 42 

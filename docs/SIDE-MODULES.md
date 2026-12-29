@@ -82,7 +82,7 @@ In a synchronous call from JavaScript nothing can wait: importing there is an er
 How it is built: a module says in its section `needs` which names of the library its code mentions, after all passes (they add calls of their own); a
 few of them may not be used. The files are built twice: the modules against a whole base, then the base with `--keep` and the union of the sections,
 then the modules again. A base made with `--keep` writes the list into its interface, and a module that needs a name outside it does not compile.
-In the ECM benchmark (293 names, its 70 modules), with the switches that take out `eval`, names and backtraces, the base goes from 9.97 MB
+In the benchmark (a Gerbil app of ours, 293 names, its 70 modules), with the switches that take out `eval`, names and backtraces, the base goes from 9.97 MB
 (1.19 MB with brotli) to 6.18 MB (0.77 MB); without the switches from 15.17 MB (1.96 MB) to 14.46 MB (1.86 MB), because `eval` keeps the library.
 - No memory for a module is given back. What is loaded stays.
 
@@ -111,7 +111,7 @@ Not yet: the second file is large (the calls in it go through variables, and abo
 1. A program and one side module by hand: memory, table, globals, data, symbols, one procedure called each way, an error in it with a backtrace, many collections while its constants are in use.
 2. The compiler writes a module: `tower --wasm --module FILE --base base.wasm`; the base writes its interface.
 3. Threads wait for a file that is fetched; lists of imports; node and the browser.
-4. Gerbil: base with its runtime, each `:std` module by itself, `load-module`. The benchmark of the ECM as the test: the same output, sizes, times.
+4. Gerbil: base with its runtime, each `:std` module by itself, `load-module`. The benchmark as the test: the same output, sizes, times.
 5. The union of names, `--keep`.
 6. **On demand**: the reader, the evaluator and Gerbil's expander as a second set of files, loaded only when used.
 
@@ -163,7 +163,7 @@ fetch, compile, instantiate and run; also with a simulated network (40 ms there 
 
 ## Split by use (design, not built)
 
-Measured on the application with one file for each module (node, local disk, the benchmark of the ECM): more bytes, a later start and a slower run than one
+Measured on the application with one file for each module (node, local disk, the benchmark): more bytes, a later start and a slower run than one
 file. Calls into another file go through a variable and nothing is inlined across files; and the program must keep every name of the library. So one file per
 module is not the default for an application in production, whose modules we know when we build it.
 
@@ -193,7 +193,7 @@ What the main file can drop or load later, besides (measured on the branch gambi
 reader with the infix syntax, about 400 KB / 38 KB, reached only by the variable `datum-reader`; its table of macros and the texts of its errors, within 47 KB /
 8 KB; in Gerbil's runtime the read table (about 58 KB of procedures, made at start) and the loader (about 18 KB). Gerbil's expander is not in the base at all.
 
-To pass before this is used: with 40 ms there and back and 20 Mbit/s, the first load of the ECM's benchmark takes fewer bytes than the one trimmed file, starts
+To pass before this is used: with 40 ms there and back and 20 Mbit/s, the first load of the benchmark takes fewer bytes than the one trimmed file, starts
 no later, and open+render is within 5 % of it. A second benchmark is the application of the tutorial, small and public: with Gambit's JavaScript, untrimmed, one
 file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript functions, which are being built; until then only the sizes of its modules compare.
 
@@ -239,7 +239,7 @@ call that JavaScript is given, only the profile can tell.
 
 In a page: tower.js compiles an address with `compileStreaming` (so the server says `application/wasm`), a page preloads the first file with
 `<link rel="preload" href="app.wasm" as="fetch" crossorigin>`, and `{ coldAtIdle: true }` fetches the second file once the program has done what it
-does first and nothing else is to be done. The ECM benchmark as a page, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7: one file 1,053,240
+does first and nothing else is to be done. The benchmark as a page, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7: one file 1,053,240
 bytes to the first render, 1,182 ms, second visit 448 ms; split 854,554 bytes, 1,100 ms, 440 ms; the first action that needs the second file 168 ms
 without the idle fetch and 4 ms with it (3 ms in one file). The corpus is synthetic.
 

@@ -18,6 +18,7 @@
 #     tower prog.scm -o prog --no-eval  without eval, load and environments when it runs, for Scheme: much smaller
 #                                   if the program mentions them, and whoever calls them gets an error
 #     tower prog.scm -o prog --short-backtraces  backtraces show no variables: smaller
+#     tower prog.scm -o prog --small  smaller code, a little slower where it does not run often; all of it at once, as --whole
 #     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
 #                                   Also: tower --safe run prog.scm
 #     tower --gc=generational prog.scm -o prog   with the other garbage collector: docs/GENERATIONS.md. Most of its pauses are
@@ -435,6 +436,7 @@ while [ $# -gt 0 ]; do
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
         --explain|--strict|--safe|--no-eval|--short-backtraces) options="$options $1" ;;
+        --small) options="$options $1"; whole=1 ;;     # the library, too
         --whole) whole=1 ;;
         --wasm) wasm=1 ;;
         -s) ;;                          # separately: that is what we do anyway

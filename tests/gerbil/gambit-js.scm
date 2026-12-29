@@ -44,6 +44,8 @@
    (define-host (js-dropped) int (js "return globalThis.tower$text.dropped();"))
    ;; A procedure of ours as a function: it gets the arguments in a box, and leaves the result or the error there.
    (define-host (js-wrapper (f (function (js) bool)) (sync bool) (n int)) js (js "return globalThis.tower$text.wrap(f, sync, n);"))
+   ;; (js-sync procedure): `sync', so that it answers at once also from an event, when the program is not in a call
+   (define-host (js-wrapper-now (f (function (js) bool sync))) js (js "return globalThis.tower$text.wrap(f, true, 0);"))
    (define-host (js-box-arguments (box js)) int (js "const t = globalThis.tower$text; return t.keep(t.names.host2scm(box.args));"))
    (define-host (js-box-result (box js) (h int)) void (js "const t = globalThis.tower$text; box.result = t.names.scm2host(t.stored(h));"))
    (define-host (js-box-failed (box js) (h int)) void (js "const t = globalThis.tower$text; box.failed = true; box.error = t.names.scm2host(t.stored(h));"))
@@ -78,7 +80,7 @@
        f))
    (define (js-make-sync procedure)
      (set! js-sync-used #t)
-     (js-procedure (js-wrapper (js-adapter procedure) #t 0))))
+     (js-procedure (js-wrapper-now (js-adapter procedure)))))
   (else
    (define (js-foreign? x) #f)
    (define (js-take n) #f)
@@ -89,13 +91,30 @@
    (define (js-apply-now h) (error "there is no JavaScript here"))))
 (define js-codes (make-hash-table equal?))           ; code: its number, and #t for a statement
 
+;; The bytes of the request are written here, into one bytevector that grows: a call of a port for each byte costs far more.
 (define (js-request values)                          ; the bytes, and a vector of the bytevectors, which are not copied
-  (let ((out (open-output-bytevector)) (buffers '()) (count 0) (held '()))
-    (define (letter c) (write-u8 (char->integer c) out))
+  (let ((out (make-bytevector 128)) (at 0) (buffers '()) (count 0) (held '()))
+    (define (room n)                                 ; the place of the next n bytes
+      (let ((start at) (end (+ at n)))
+        (if (> end (bytevector-length out))
+            (let ((more (make-bytevector (max end (* 2 (bytevector-length out))))))
+              (bytevector-copy! more 0 out 0 start)
+              (set! out more)))
+        (set! at end)
+        start))
+    (define (write-byte b) (let ((i (room 1))) (bytevector-u8-set! out i b)))
+    (define (write-bytes b) (let ((i (room (bytevector-length b)))) (bytevector-copy! out i b)))
+    (define (letter c) (write-byte (char->integer c)))
     (define (number n)
-      (let ((n (if (< n 0) (+ n 4294967296) n)))
-        (write-u8 (remainder n 256) out) (write-u8 (remainder (quotient n 256) 256) out) (write-u8 (remainder (quotient n 65536) 256) out) (write-u8 (quotient n 16777216) out)))
-    (define (text kind s) (let ((b (string->utf8 s))) (letter kind) (number (bytevector-length b)) (write-bytevector b out)))
+      (let ((i (room 4)))
+        (if (<= 0 n 255)                             ; most are lengths
+            (begin (bytevector-u8-set! out i n) (bytevector-u8-set! out (+ i 1) 0)
+                   (bytevector-u8-set! out (+ i 2) 0) (bytevector-u8-set! out (+ i 3) 0))
+            (let ((n (if (< n 0) (+ n 4294967296) n)))
+              (bytevector-u8-set! out i (remainder n 256)) (bytevector-u8-set! out (+ i 1) (remainder (quotient n 256) 256))
+              (bytevector-u8-set! out (+ i 2) (remainder (quotient n 65536) 256)) (bytevector-u8-set! out (+ i 3) (quotient n 16777216))))))
+    (define (text kind s) (let ((b (string->utf8 s))) (letter kind) (number (bytevector-length b)) (write-bytes b)))
+    (define (numbers kind b) (letter #\T) (number kind) (number (bytevector-length b)) (write-bytes b))
     (define (by-number kind x) (let ((n (hold x))) (set! held (cons n held)) (letter kind) (number n)))
     (define (put x)
       (cond ((fixnum? x) (if (<= -2147483648 x 2147483647) (begin (letter #\i) (number x)) (text #\n (number->string x))))
@@ -107,17 +126,33 @@
             ((number? x) (if (and (exact? x) (integer? x)) (text #\n (number->string x)) (text #\d (r7:number->string (inexact x)))))
             ((symbol? x) (text #\y (symbol->string x)))
             ((keyword? x) (text #\k (keyword->string x)))
-            ((char? x) (text #\c (string x)))
+            ((char? x) (letter #\h) (number (char->integer x)))       ; scm2host makes its code of it, as in Gambit
+            ((f64vector? x) (numbers 29 (f64-bytes x)))
+            ((and (number-vector? x) (< (number-vector-kind x) 27)) (numbers (number-vector-kind x) (number-vector-bytes x)))
             ((eq? x (|##void|)) (letter #\v))
             ((eq? x absent) (letter #\a))
             ((vector? x) (letter #\#) (number (vector-length x)) (vector-for-each put x))
-            ((and (pair? x) (list? x)) (letter #\() (number (length x)) (for-each put x))
-            ((and (procedure? x) (js-function-under x)) => put)
-            ((procedure? x) (put (js-function-of x)))
+            ;; one walk along the pairs; what ends them says which letter it was
+            ((and (pair? x) (js-chain-length x))
+             => (lambda (n)
+                  (let ((mark (room 1)))
+                    (number n)
+                    (let loop ((l x))
+                      (if (pair? l)
+                          (begin (put (car l)) (loop (cdr l)))
+                          (begin (if (not (null? l)) (put l))
+                                 (bytevector-u8-set! out mark (char->integer (if (null? l) #\( #\.)))))))))
+            ((procedure? x) (letter #\F) (number (js-give (or (js-function-under x) (js-function-of x)))))
             ((scheme-box? x) (by-number #\S (scheme-value x)))
             (else (by-number #\S x))))
     (put values)
-    (vector (r7:get-output-bytevector out) (list->vector (reverse buffers)) held)))
+    (vector (bytevector-copy out 0 at) (list->vector (reverse buffers)) held)))
+
+(define (js-chain-length x)                              ; the pairs of an improper list; #f if it goes round
+  (let loop ((l x) (slow x) (n 0))
+    (cond ((not (pair? l)) n)
+          ((and (> n 0) (even? n) (eq? l (cdr slow))) #f)
+          (else (loop (cdr l) (if (and (> n 0) (even? n)) (cdr slow) slow) (+ n 1))))))
 
 (define (js-value b)                                 ; what the bytes b say
   (let ((at 0))
@@ -133,11 +168,13 @@
         ((#\s) (text)) ((#\y) (string->symbol (text))) ((#\k) (string->keyword (text))) ((#\c) (string-ref (text) 0))
         ((#\b) (part)) ((#\t) #t) ((#\f) #f) ((#\v) (|##void|)) ((#\a) absent) ((#\0) '())
         ((#\() (many)) ((#\#) (list->vector (many)))
+        ((#\.) (let* ((items (many)) (tail (value))) (append items tail)))
+        ((#\T) (let ((kind (number))) (bytes->number-vector kind (part))))
         ((#\o) (js-take (number)))
         ((#\p) (js-procedure (js-take (number))))
         ((#\q) (hash-table-ref/default held-values (number) #f))
         ((#\w) (js-wait (number)))
-        (else (error (string-append "JavaScript: " (text))))))
+        (else (error (text)))))      ; an error of JavaScript: its name and message, as in Gambit
     (value)))
 
 (define (js-send values)
@@ -184,9 +221,26 @@
 (define (js-inline-expression code . arguments) (js-send (list->vector (cons (js-code code #f) arguments))))
 (define (js-inline-statement code . arguments) (js-send (list->vector (cons (js-code code #t) arguments))))
 (define (|##inline-host-declaration| code) (js-send (vector (js-code code #t))))
-(define (|##host-function-memoized| descriptor)      ; a box with the code of a function
+(define (|##host-function-memoized| descriptor)      ; a box with the code of a function; then the procedure is in it
   (let ((code (unbox descriptor)))
-    (if (procedure? code) code (js-inline-expression (string-append "@host2scm@(" (if (string? code) code (utf8->string code)) ")")))))
+    (if (not (or (string? code) (bytevector? code)))        ; what it was evaluated to, a procedure or not
+        code
+        (let ((procedure (js-inline-expression (string-append "@host2scm@(" (if (string? code) code (utf8->string code)) ")"))))
+          (set-box! descriptor procedure)
+          procedure))))
+;; ---- Gambit's procedures for strings of JavaScript that a program has only when it runs. They are compiled then, which a page may forbid.
+(define (js-host-declare text) (js-send (vector (js-code text 2))) (|##void|))         ; 2: among the globals
+(define (|##host-eval-dynamic| expr) (js-inline-expression (string-append "@host2scm@(" expr "\n)")))
+(define (|##host-exec-dynamic| stmts) (js-inline-statement stmts) (|##void|))
+(define (js-parameters params)
+  (if (null? params) "" (let loop ((l (cdr params)) (s (car params))) (if (null? l) s (loop (cdr l) (string-append s "," (car l)))))))
+(define (|##host-define-function-dynamic| name params expr)
+  (js-host-declare (string-append "globalThis." name " = (" (js-parameters params) ") => (" expr "\n);")))
+(define (|##host-define-procedure-dynamic| name params stmts)
+  (js-host-declare (string-append "globalThis." name " = (" (js-parameters params) ") => { " stmts "\n };")))
+(define (|##host-function-call| name arguments)      ; the arguments are a vector
+  (apply (js-inline-expression "@host2scm@(globalThis[@scm2host@(@1@)])" name) (vector->list arguments)))
+(define (|##host-procedure-call| name arguments) (|##host-function-call| name arguments) (|##void|))
 (define-host (in-javascript?) int (c "0") (wasm "1"))
 (define (js-file-details path follow)     ; what WASI does not tell of a file: (permissions type device number links user group read changed), or #f
   (and (= (in-javascript?) 1)
@@ -289,3 +343,28 @@
 (define (close-descriptor fd) (if (and (= (in-javascript?) 1) (>= fd 4194304)) (js-process 3 fd) (os:close-descriptor fd)))
 (define (child-ended pid) (if (and (= (in-javascript?) 1) (js-processes)) (js-process 4 pid) (os:child-ended pid)))
 (define (signal-child pid signal) (if (and (= (in-javascript?) 1) (js-processes)) (js-process 5 pid signal) (os:signal-child pid signal)))
+
+;; ---- Vectors of numbers are typed arrays in JavaScript, both ways, as in Gambit: their bytes go over, the lowest first. 29 is f64vector. Those of
+;; 64 bits are not converted.
+(define (number-width kind) (case kind ((20) 1) ((22 23) 2) ((24 25 26) 4) (else 8)))
+(define (f64-bytes v)
+  (let* ((n (f64vector-length v)) (b (make-bytevector (* 8 n) 0)))
+    (do ((i 0 (+ i 1))) ((= i n) b) (%set-bytes-double! b (* 8 i) (f64vector-ref v i)))))
+(define (number-vector-bytes x)
+  (let* ((e (number-vector-elements x)) (kind (number-vector-kind x)) (n (vector-length e)) (w (number-width kind)) (b (make-bytevector (* w n) 0)))
+    (do ((i 0 (+ i 1))) ((= i n) b)
+      (if (= kind 26)
+          (%set-bytes-float! b (* 4 i) (vector-ref e i))
+          (do ((j 0 (+ j 1)) (x (vector-ref e i) (floor-quotient x 256))) ((= j w))
+            (bytevector-u8-set! b (+ (* w i) j) (floor-remainder x 256)))))))
+(define (bytes->number-vector kind b)
+  (let* ((w (number-width kind)) (n (quotient (bytevector-length b) w)))
+    (define (fill v set! ref) (do ((i 0 (+ i 1))) ((= i n) v) (set! v i (ref i))))
+    (define (integer i)
+      (let loop ((j (- w 1)) (x 0))
+        (if (< j 0)
+            (if (and (memv kind '(20 22 24)) (> (bytevector-u8-ref b (+ (* w i) w -1)) 127)) (- x (expt 256 w)) x)
+            (loop (- j 1) (+ (* 256 x) (bytevector-u8-ref b (+ (* w i) j)))))))
+    (if (= kind 29)
+        (fill (make-f64vector n 0.) f64vector-set! (lambda (i) (%bytes-double b (* 8 i))))
+        (new-number-vector kind (fill (make-vector n 0) vector-set! (if (= kind 26) (lambda (i) (%bytes-float b (* 4 i))) integer))))))
