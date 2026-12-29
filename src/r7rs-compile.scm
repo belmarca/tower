@@ -34,6 +34,65 @@
       (list (list 'define (%literal-table-name table)
                   (list 'call (list 'global (vector-ref table 1)) (list 'quote (list->vector (reverse (vector-ref table 3)))))))))
 
+;; A program for WebAssembly, though not a module for one, has its strings and keywords in static data, records as lib/r7rs/strings.scm and
+;; data.scm have them: nothing is done at start. Their types are static, too, so that they can say what they are. What is shared: one record for
+;; each keyword, as equal ones are one object; in R7RS one for equal strings, which then cannot be changed, as symbol->string's cannot; in
+;; Gambit's mode one for each literal, which can be changed, as there.
+(define static-literals? #t)             ; #f: a module, whose strings are made when it is loaded
+(define static-keywords '())             ; all of the program's: string->keyword has to know them
+(define keywords-noted (make-identities))
+(define static-words #f)                 ; #(image records-by-identity strings-by-bytes types)
+
+(define-record static-type name fields)  ; stands for the type record that define-record would make
+
+(define (%note-keyword! x)
+  (if (not (identity-ref keywords-noted x #f))
+      (begin (identity-set! keywords-noted x #t) (set! static-keywords (cons x static-keywords)))))
+
+(define (%static-constant img a x)
+  (if (not (and static-words (eq? (vector-ref static-words 0) img)))
+      (set! static-words (vector img (make-identities) (make-table) (make-table))))
+  (%static-constant-of img a x))
+(define (%static-constant-of img a x)
+  (define records (vector-ref static-words 1))
+  (define strings (vector-ref static-words 2))
+  (define types (vector-ref static-words 3))
+  (define (once table ref set key make)
+    (or (ref table key #f) (let ((w (make))) (set table key w) w)))
+  (define (type name fields)
+    (once types table-ref table-set! name
+          (lambda () (image-object! a 3 (list false-word (image-constant! img a name) (image-constant! img a fields))))))
+  (define (chars-word chars constant?)
+    (cond ((vector? chars) (image-object! a 2 (map (lambda (c) (image-constant! img a c)) (vector->list chars))))
+          (constant? (image-string! img chars))
+          (else (image-new-string! img chars))))
+  (define (text x constant?)
+    (image-object! a 3 (cons (type 'text '(chars)) (cons (chars-word (text-chars x) constant?) (if constant? (list true-word) '())))))
+  (cond ((static-type? x) (type (static-type-name x) (static-type-fields x)))
+        ((%keyword? x)
+         (once records identity-ref identity-set! x
+               (lambda () (image-object! a 3 (list (type '%keyword '(text)) (text (%keyword-text x) #t))))))
+        ((text? x)
+         (if gambit-program?
+             (once records identity-ref identity-set! x (lambda () (text x #f)))
+             (once strings table-ref table-set! (text->utf8 x) (lambda () (text x #t)))))
+        (else (error "cannot put this in static data" x))))
+(set! image-other-constant %static-constant)
+
+;; The definitions of the two types, in the library: the static ones.
+(define (%with-static-types library)
+  (if (not (and wasm? static-literals?)) library
+      (map (lambda (x)
+             (cond ((and (pair? x) (eq? (car x) 'define) (eq? (cadr x) '%type:text))
+                    (list 'define (cadr x) (list 'quote (make-static-type 'text '(chars)))))
+                   ((and (pair? x) (eq? (car x) 'define) (eq? (cadr x) '%type:%keyword))
+                    (list 'define (cadr x) (list 'quote (make-static-type '%keyword '(text)))))
+                   (else x)))
+           library)))
+;; %static-keywords of lib/r7rs/data.scm: all that are in static data.
+(define (%static-keyword-items)
+  (if (null? static-keywords) '() (list (list 'set-global! '%static-keywords (list 'quote (list->vector (reverse static-keywords)))))))
+
 (set! literal
   (lambda (x)
     (cond
@@ -77,6 +136,8 @@
         ((pair? x) (and (static? (car x)) (static? (cdr x))))
         ((vector? x) (every static? (vector->list x)))
         ((%complex? x) (set! complex-numbers 'used) (if (%flcomplex? x) (set! makes-complex? #t)) (%flcomplex? x))
+        ((and wasm? static-literals? (%keyword? x)) (%note-keyword! x) #t)
+        ((and wasm? static-literals? (text? x)) #t)
         (else (not (or (record? x) (f64vector? x))))))
 
 (define makes-complex? #f)               ; is there a complex number without a call of our library?
@@ -305,6 +366,7 @@
              (for-each (lambda (name) (table-set! wasm-module-kept (string->symbol name) #t)) (list-ref wasm-module-interface 5))))
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
   (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
+  (set! static-literals? #f)
   (set! literal-prefix (string-append "literal:" module-mark (if wasm-eval-rest? "rest." "")))
   (if (> (length wasm-module-interface) 6)                ; of --eval-on-demand
       (compile-r7rs-eval-module path)
@@ -476,8 +538,8 @@
         (if (and wasm-side-module evaluates? with-eval?) (set! theirs-and-items (append theirs (split-clauses (at-run-time items)))))
         (when wasm-side-module
           (set! module-items (split-clauses (at-run-time items))))
-        (f library
-           (append (%literal-table-items literal-texts) (%literal-table-items literal-keywords) (reverse literal-items))
+        (f (%with-static-types library)
+           (append (%static-keyword-items) (%literal-table-items literal-texts) (%literal-table-items literal-keywords) (reverse literal-items))
            (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
                    (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '())
                    (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))

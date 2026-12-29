@@ -85,7 +85,9 @@
         ((string? d) (image-string! img d))
         ((or (bignum? d) (ratio? d)) (image-number! img d))
         ((%flcomplex? d) (image-object! (image-names img) 21 (map (lambda (x) (raw (flonum-high x) (flonum-low x))) (list (%flreal d) (%flimag d)))))
-        (else (error "cannot put this in static data" d))))
+        (else (image-other-constant img a d))))
+;; What the front end can make static data of besides: see %static-constant in r7rs-compile.scm.
+(define image-other-constant (lambda (img a d) (error "cannot put this in static data" d)))
 
 (define (image-object! a kind words)     ; words: a list; may only be called with finished words
   (let ((start (array-allocate! a (+ 1 (length words)))))
