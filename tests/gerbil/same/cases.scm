@@ -325,3 +325,25 @@
 ;; Procedures are written by their own names
 ##greatest-fixnum
 ##least-fixnum
+
+;; What is not a port, given where a port should be
+(read-char 5)
+(read-char 'a)
+(read-char "abc")
+(read-char '())
+(read-char (vector 1 2))
+(peek-char 5)
+(read-line 5)
+(read-line (cons 1 2))
+(read-string 3 5)
+(read 5)
+(read (list 1))
+(char-ready? 5)
+(write-char #\a 5)
+(write-char #\a (vector))
+(write-string "a" 5)
+(write-u8 1 5)
+(newline 5)
+(write 1 5)
+(display "a" 5)
+(tty? 5)

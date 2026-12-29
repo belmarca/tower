@@ -16,9 +16,11 @@
 (define (rest-of port)
   (let ((out (open-output-string)))
     (let loop () (let ((s (read-string 4096 port))) (if (eof-object? s) (string->utf8 (get-output-string out)) (begin (write-string s out) (loop)))))))
+(define (kept-source port)                ; fields by number are not checked, so what is no port has to be found out here
+  (and (r7:port? port) (let ((s (|##vector-ref| port 5))) (and (source? s) s))))
 (define (source-of port)                  ; another port that is read as data: its text is taken as a whole, and kept where Tower's `read' would keep its state
   (cond ((source? port) port)
-        ((source? (|##vector-ref| port 5)) (|##vector-ref| port 5))
+        ((kept-source port))
         (else (let ((s (bytes->source (rest-of port) '(port)))) (|##vector-set!| port 5 s) s))))
 
 (define (byte-at s i)
@@ -57,7 +59,7 @@
 (define (macro-character-port-rlo port) 0)
 (define (macro-character-port-rcurline port) (source-start (source-of port)))
 
-(define (port-from p) (if (and (not (source? p)) (source? (|##vector-ref| p 5))) (|##vector-ref| p 5) p))
+(define (port-from p) (if (source? p) p (or (kept-source p) p)))
 (define (port-of l) (port-from (if (pair? l) (car l) (current-input-port))))
 (define read-char                         ; no list of arguments for the usual calls
   (case-lambda ((port) (if (source? port) (next-of! port)
