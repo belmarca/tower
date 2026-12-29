@@ -1,7 +1,7 @@
 ;;; gambit-vectors.scm -- part of gambit.sld: vectors of numbers, and what only loaded files ask for.
 
 ;; u8vectors are bytevectors, and f64vectors are Tower's. Of the others the library of Gerbil has literals, and little else: each is
-;; a record of its subtype and an ordinary vector, or a bytevector if they have 64 bits, as C code takes them from there (gambit.h). An element of an
+;; a record of its subtype and an ordinary vector, or a bytevector if they have 64 bits, as C code takes them from there (gambit-c.scm). An element of an
 ;; f32vector is a flonum rounded to 32 bits.
 (define new-number-vector make-%number-vector)        ; the record of the core: literals are of it
 (define number-vector? %number-vector?)
@@ -72,6 +72,14 @@
     s64vector? |##s64vector?| s64vector |##s64vector| make-s64vector |##make-s64vector| s64vector-length |##s64vector-length| s64vector-ref |##s64vector-ref| s64vector-set! |##s64vector-set!| list->s64vector |##list->s64vector| s64vector->list |##s64vector->list|)
   (28 "#u64(" 0 18446744073709551615
     u64vector? |##u64vector?| u64vector |##u64vector| make-u64vector |##make-u64vector| u64vector-length |##u64vector-length| u64vector-ref |##u64vector-ref| u64vector-set! |##u64vector-set!| list->u64vector |##list->u64vector| u64vector->list |##u64vector->list|))
+
+(define (list->f64vector l)
+  (if (not (list? l)) (raise-type-error (if (pair? l) '|PROPER LIST| 'LIST) 'list->f64vector (list l) 1))
+  (let ((v (make-f64vector (length l) 0.)))
+    (let loop ((i 0) (r l))
+      (cond ((null? r) v)
+            ((flonum? (car r)) (f64vector-set! v i (car r)) (loop (+ i 1) (cdr r)))
+            (else (raise-type-error '|Inexact REAL LIST| 'list->f64vector (list l) 1))))))
 
 ;; ---- Only loaded files ask for these.
 (define-same
