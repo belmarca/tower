@@ -16,7 +16,7 @@
 (define program-own-names '())              ; what it defines itself, but names with a #: a module may not take these by accident
 
 (define (runtime-names)                     ; what is for js bodies only if the program has some
-  (remove (lambda (name) (and (null? js-functions) (memq name '($js-adopt $js-release $js-sweep))))
+  (remove (let ((of-js (if (null? js-functions) (map car (js-runtime-functions)) '()))) (lambda (name) (memq name of-js)))
           (delete-duplicates (append (map car wasm-runtime) (map (lambda (p) (symbol-append '$ (car p))) runtime-procedures)))))
 (define (keep-all-runtime!) (for-each runtime-function (runtime-names)))
 

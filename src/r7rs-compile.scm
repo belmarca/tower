@@ -226,9 +226,9 @@
 ;; What nobody uses of those libraries is not compiled: see `optional-names' in src/compile.scm.
 ;; with-eval?: a program that uses `eval' contains lib/r7rs/eval.scm.
 (define (expand-r7rs-file path with-eval? f)
-  (if (and with-eval? no-eval? (not (member "no-eval" %features))) (set! %features (cons "no-eval" %features)))   ; for cond-expand
   ;; WebAssembly runs beside JavaScript, so js code serves it, too.
   (set! compiled-targets (if wasm? '(js wasm) '(C)))
+  (if (and with-eval? no-eval? (not (member "no-eval" %features))) (set! %features (cons "no-eval" %features)))   ; for cond-expand
   (let* ((library (r7rs-library (expand-library #t)))
          (main (new-module "main:")))
     (if steps? (set! mark-form mark-position))

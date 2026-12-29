@@ -106,7 +106,8 @@ is compiled has three kinds of these:
   One thing is not as JavaScript has it there: a symbol or keyword that nothing has made is `#f` to `##find-interned-symbol`, as in Gambit, and is not made.
 - **Any other text** is a function in `prog.js`, one for each text, compiled with the program: no `new Function` when it runs, which many pages forbid. Some 130 ns a call.
   So such a program is two files, as with `js` bodies ([HOST-JS.md](HOST-JS.md)).
-- Texts that are **made when the program runs**, those of modules that `eval` loads, and those that want insides of Gambit's JavaScript (`@stack@`) or have `await` are
+  An `import(` in such a text finds the module from `tower.js`, as when JavaScript compiles the text.
+- Texts that are **made when the program runs**, those of modules that `eval` loads, and those that want insides of Gambit's JavaScript (`@stack@`) or have `await` (except a file of `include-js`, where it is in `async` functions) are
   compiled by JavaScript when they run, some microseconds a call.
 
 An object of JavaScript that a text gives is an object of this bridge, whichever of the last two ways it came, and the same one is `eq?` to itself when it is passed in and
