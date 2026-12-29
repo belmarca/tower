@@ -247,6 +247,9 @@ in one segment, and `f` (instructions counted in the running program, tools/coun
 - **What has been called is a closure**: in the next turn only the byte is compared, not the tag of the word.
 
 A procedure that calls itself and goes on by itself, `(begin (walk (car t)) (walk (cdr t)))`, is a loop in the segment behind the first call: that gets a copy of the whole body (`know-self!`).
+With captured variables it is one, too, if it calls itself with its own closure, as local loops do: `(define (up i) (if (less? (vector-ref v i) mid) (up (+ i 1)) i))`. The segment sets `self` to the closure from its frame, and the copy fetches the variables
+from there. Until 29 December only gcc did that, if it chose to put the one segment into the other. And the estimate of the space that a segment takes (`segment-cost`) counted a push for each jump to a join,
+although one within the segment is a `goto` that pushes nothing; so copies were left out that would have needed no test. Together, in instructions: ecraven's quicksort -10.6%, lattice -3.5%, diff -1.5%, and none of 68 programs has more.
 
 **Tests.** Each cycle within a segment goes through a label with a test. If a turn takes nothing on the heap, and its frames are of usual size, it looks only for
 interrupts; else it tests for space. If the test fails, it goes to the loop's own segment, as before, and that waits.

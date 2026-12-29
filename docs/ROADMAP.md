@@ -360,12 +360,11 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [x] The compilers are compiled with `--small`: nearly everything once, half the C, 40% less time in gcc (docs/LOWER-IR.md), 29 December
 - [ ] The lower IR as data: blocks that can be printed and checked. Put off until there is a second back end; the reasons are in docs/LOWER-IR.md
 - [ ] Before that, and for less: `--segments`, a line for each segment with its kind, frame, test for space, and what it has copies of
-- [ ] A procedure that calls something unknown and then itself: put its first segment into the one behind the call on purpose. gcc does it or not, by chance: 3% of ecraven's quicksort
+- [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)
 - [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
       again is assigned and not declared once more (nbody: +2% now, and probably less than before then)
 - [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables
 - [ ] Some 5,000 places in the C of the compiler ask whether a global variable is bound, though it always is by then: that needs a proof in the upper IR
-- [ ] A procedure that calls itself behind a call and has captured variables (`uploop` in ecraven's quicksort) is only a loop if gcc inlines it there; `know-self!` could make that certain
 - [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md)
 - [x] Inlining again where the facts have named the procedure: src/inline.scm
 - [ ] Now that the back end shares what follows a join: inline procedures with several results and calls inside, not in tail position, too (`procedure-to-inline`)
