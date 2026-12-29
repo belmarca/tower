@@ -9,7 +9,7 @@
 ;;; Tower does not use): a vector for which `vector?' is false.
 
 (define-library (gambit)
-  (export (rename n:make-vector make-vector) (rename n:make-list make-list) (rename n:make-string make-string) |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
+  (export define-values let-values let*-values (rename n:make-vector make-vector) (rename n:make-list make-list) (rename n:make-string make-string) |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
     |##car| |##cdr| |##set-car!| |##set-cdr!| |##cadr| |##eq?| |##pair?| |##null?| |##vector?| |##procedure?| |##memq| |##length| |##apply| |##list| |##cons| |##not|
     |##append| |##void| |##eof| |##vector-ref| |##vector-set!| |##vector-length| |##vector->list| |##make-vector| |##vector| |##list-tail| |##equal?| |##eqv?|
     |##number?| |##string?| |##symbol?| (rename |n:##fx+| |##fx+|) (rename |n:##fx-| |##fx-|) (rename |n:##fx*| |##fx*|) (rename |n:##fx=| |##fx=|) (rename |n:##fx<| |##fx<|) (rename |n:##fx>| |##fx>|) (rename |n:##fx<=| |##fx<=|) (rename |n:##fx>=| |##fx>=|) (rename |n:##fxand| |##fxand|) (rename |n:##fxior| |##fxior|) |##fxzero?| |##fxmodulo|
@@ -263,7 +263,8 @@
     |##vector-inc!| |##vector-set| |##vector-swap!| |##with-input-from-file| |##with-input-from-port| |##with-input-from-process| |##with-input-from-string| |##with-input-from-u8vector|
     |##with-input-from-vector| |##with-output-to-file| |##with-output-to-port| |##with-output-to-process| |##with-output-to-string| |##with-output-to-u8vector| |##with-output-to-vector|
     |##write-bytevector| |##write-file-string-list| |##write-file-string| |##write-file-u8vector| |##write-shared| |##write-simple| |##write-substring| |##write-u8| |##xcons| |##zero?|)
-  (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
+  (import (prefix (only (scheme base) define-values let-values let*-values) r7:)
+          (rename (except (scheme base) define-values let-values let*-values call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (member r7:member) (utf8->string r7:utf8->string) (write-char r7:write-char) (write-string r7:write-string) (newline r7:newline) (write-u8 r7:write-u8) (write-bytevector r7:write-bytevector) (char-ready? r7:char-ready?) (read-string r7:read-string) (peek-u8 r7:peek-u8) (read-u8 r7:read-u8) (u8-ready? r7:u8-ready?) (read-bytevector! r7:read-bytevector!) (read-bytevector r7:read-bytevector) (assoc r7:assoc) (number->string r7:number->string) (get-output-string r7:get-output-string) (floor/ r7:floor/) (truncate/ r7:truncate/) (exact-integer-sqrt r7:exact-integer-sqrt) (get-output-bytevector r7:get-output-bytevector)
                   (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (close-output-port r7:close-output-port) (output-port? r7:output-port?) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
           (prefix (only (scheme base) call/cc make-parameter) r7:)
@@ -282,6 +283,12 @@
                   (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
                   (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|)                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (%keyword? keyword?) (table-ref tower:table-ref) (make-symbol tower:make-symbol)
 ))
+  (begin                                 ; several values of Gambit are one object: these forms take them apart as R7RS's take apart several
+    (define (several thunk) (let ((x (thunk))) (if (|##values?| x) (apply r7:values (|##vector->list| x)) x)))
+    (define-syntax define-values (syntax-rules () ((_ formals e) (r7:define-values formals (several (lambda () e))))))
+    (define-syntax let-values (syntax-rules () ((_ ((formals e) ...) body ...) (r7:let-values ((formals (several (lambda () e))) ...) body ...))))
+    (define-syntax let*-values
+      (syntax-rules () ((_ () body ...) (let () body ...)) ((_ (first more ...) body ...) (let-values (first) (let*-values (more ...) body ...))))))
   (include "gambit-data.scm")
   (include "gambit-kernel.scm")
   (include "gambit-control.scm")
