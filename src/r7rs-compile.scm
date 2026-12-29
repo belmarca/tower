@@ -8,12 +8,16 @@
 
 ;; WebAssembly: there are thousands of strings and keywords in a large program, and a variable and a call for each would be some 150 bytes. So
 ;; all of a kind are in one vector, static data with their bytes until one loop has made them (lib/r7rs/data.scm); a use takes it from there.
-;; kind: #(name maker count bytes-the-last-first values-while-we-expand).
-(define (%literal-table name maker) (vector name maker 0 '() (make-vector 64 #f)))
-(define literal-texts (%literal-table "texts" '%literal-texts!))
-(define literal-keywords (%literal-table "keywords" '%literal-keywords!))
+;; kind: #(name maker count bytes-the-last-first values-while-we-expand places-or-#f). Equal keywords are one object anyway, so one entry.
+(define (%literal-table name maker shared?) (vector name maker 0 '() (make-vector 64 #f) (and shared? (make-table))))
+(define literal-texts (%literal-table "texts" '%literal-texts! #f))
+(define literal-keywords (%literal-table "keywords" '%literal-keywords! #t))
 (define (%literal-table-name table) (string->symbol (string-append literal-prefix (vector-ref table 0))))
 (define (%literal-in-table table x bytes)
+  (list 'prim 'vector-ref (list 'global (%literal-table-name table))
+        (list 'quote (or (and (vector-ref table 5) (table-ref (vector-ref table 5) bytes #f))
+                         (%literal-add! table x bytes)))))
+(define (%literal-add! table x bytes)
   (let ((k (vector-ref table 2)) (values (vector-ref table 4)))
     (if (= k (vector-length values))
         (let ((more (make-vector (* 2 k) #f)))
@@ -22,8 +26,9 @@
     (vector-set! (vector-ref table 4) k x)
     (vector-set! table 2 (+ k 1))
     (vector-set! table 3 (cons bytes (vector-ref table 3)))
+    (if (vector-ref table 5) (table-set! (vector-ref table 5) bytes k))
     (set-symbol-value! (%literal-table-name table) (vector-ref table 4))
-    (list 'prim 'vector-ref (list 'global (%literal-table-name table)) (list 'quote k))))
+    k))
 (define (%literal-table-items table)
   (if (= (vector-ref table 2) 0) '()
       (list (list 'define (%literal-table-name table)
