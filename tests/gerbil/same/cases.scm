@@ -626,6 +626,9 @@
 (tty? 5)
 (table-ref (let ((t (make-table size: (##absent-object) test: eq? hash: (##absent-object) weak-keys: (##absent-object)))) (table-set! t 'a 1) t) 'a #f)
 (table-ref (make-table init: (##absent-object)) 'a 'none)
+;; ---- Where a TCP server listens: without an address, or for "localhost", only on this machine, by IPv4; "*" is any
+(map (lambda (x) (let* ((s (open-tcp-server x)) (i (tcp-server-socket-info s))) (close-port s) (list (socket-info-family i) (socket-info-address i)))) (list 0 "localhost:0" "*:0" "127.0.0.1:0" (list (string->keyword "port-number") 0) (list (string->keyword "server-address") "*" (string->keyword "port-number") 0)))
+(let* ((s (open-tcp-server 0)) (c (open-tcp-client (socket-info-port-number (tcp-server-socket-info s))))) (map (lambda (i) (list (socket-info-family i) (socket-info-address i))) (list (tcp-client-self-socket-info c) (tcp-client-peer-socket-info c))))
 
 ;; How Gerbil ends a thread with an exception: from its last continuation, so that the stack is unwound; else nothing is
 (let ((after #f)) (list (with-exception-catcher (lambda (e) 'raised) (lambda () (thread-join! (thread-start! (make-thread (lambda () (with-exception-handler (lambda (e) (##continuation-capture (lambda (k) (##continuation-graft (##continuation-last k) ##primordial-exception-handler e)))) (lambda () (dynamic-wind (lambda () #f) (lambda () (raise 'boom)) (lambda () (set! after 'unwound)))))))) 2))) after))
