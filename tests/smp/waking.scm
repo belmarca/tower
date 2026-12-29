@@ -7,8 +7,8 @@
 (define (held-until c n) (%hold!) (spin-until c n) (%let-go!))
 
 ;; One thread at a time, after a pause of 0 to some 30 microseconds: so the others are searching, or just going to sleep, or asleep.
-(define (one-by-one n)
-  (let ((ran (make-cell 0)) (go (new-channel)) (random (new-random 1)))
+(define (one-by-one n seed)
+  (let ((ran (make-cell 0)) (go (new-channel)) (random (new-random seed)))
     (let ((t (spawn (lambda () (times n (lambda (i) (channel-receive! go) (add! ran 1)))))))
       (times n (lambda (i)
         (work (random (if (= 0 (remainder i 2)) 300 8000)))
@@ -18,8 +18,8 @@
 
 ;; Two at once, that meet: each keeps its processor until the other one is there. The second is ready while somebody searches already, and so
 ;; nobody is woken for it, but who finds the first has to wake another one.
-(define (two-that-meet n)
-  (let ((met (make-cell 0)) (random (new-random 2)))
+(define (two-that-meet n seed)
+  (let ((met (make-cell 0)) (random (new-random (+ 100 seed))))
     (times n (lambda (i)
       (let ((meet (lambda () (%hold!) (add! met 1) (let loop () (if (< (add! met 0) (* 2 (+ i 1))) (loop))) (%let-go!))))
         (work (random 3000))
@@ -30,6 +30,10 @@
           (thread-join a) (thread-join b)))))
     (add! met 0)))
 
-(if (>= cores 2) (check "one thread at a time" (one-by-one (* 300 scale)) (* 300 scale)))
-(if (>= cores 3) (check "two that meet" (two-that-meet (* 200 scale)) (* 400 scale)))
+;; In parts, each with a line of its own: who runs this can see that it goes on. While other programs want the same processors, each round takes until the
+;; system runs the other thread, milliseconds instead of 20 microseconds; but if a wake-up is lost, there is no other line, ever.
+(define (in-parts name f)
+  (times 20 (lambda (i) (check (string-append name ", part " (number->string i)) (f i) #t))))
+(if (>= cores 2) (in-parts "one thread at a time" (lambda (i) (= (one-by-one (* 15 scale) i) (* 15 scale)))))
+(if (>= cores 3) (in-parts "two that meet" (lambda (i) (= (two-that-meet (* 10 scale) i) (* 20 scale)))))
 (finish-checks "waking")

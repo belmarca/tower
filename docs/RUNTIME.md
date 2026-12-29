@@ -348,6 +348,8 @@ is not: so an object that others see before it is complete is a data race, and r
 and and the library, one after the other, and each must be found, while the same program without it is right 20 times. A change of the scheduler should bring its own.
 (What `waking.scm` found: a processor that was searching while two threads came, saw them only in its last look, and got the first one from `balance` as a tick came just then, woke nobody for the
 second. The ticker did, up to a millisecond later, so nobody had noticed. Now `next_thread` wakes somebody in that case, too.)
+A program hangs if it has printed nothing new for 90 s, however long it takes: its threads keep their processors while they wait for each other, so where 2 or 3 programs share each processor of the
+machine, `waking.scm` takes 60 to 80 s instead of half a second. A wake-up that is lost stops it for good.
 Two mistakes cannot be found here, as x86 does not do what they would allow: to leave out the fence in `wake_somebody`, and to publish the tail of a queue with a relaxed store.
 
 **Interrupting a thread** (`thread-interrupt!`, `lib/interrupt.scm`) makes it call a
