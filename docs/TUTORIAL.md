@@ -441,8 +441,8 @@ error: >: not both numbers: ("cat" . 1) ("the" . 3)
   2 in lambda (words.scm:17): a = ("cat" . 1), b = ("the" . 3)
   3 in sort (lib/srfi/132.sld:...): ...
   4 in (srfi 132)list-stable-sort (lib/srfi/132.sld:...): ...
-  5 in report (words.scm:14): _ = "most frequent: "
-  6 in %main
+  5 in report (words.scm:14)
+  6 in %main: _ = "most frequent: "
 ```
 
 The backtrace is that of optimized machine code: some procedures are inlined, and have
@@ -833,7 +833,8 @@ before the last one:
 
 ```sh
 $ cd "$TOWER" && build/tower-compiler build/squares.scm --library lib/ --ir | head -c 300
-(proc %main () #f 0 (let t.8392 (%record '#f '%pieces '(head end first)) (do ...
+(program () ...
+(proc %main () #f 0 (let .t.9221 (%record '#f '%pieces '(head end first)) (do ...
 ```
 
 From here: [IR.md](IR.md), [RUNTIME.md](RUNTIME.md) on the stack, the collector and the threads,

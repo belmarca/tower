@@ -207,7 +207,6 @@ SEGMENT(f_main__count_r2) {
     POP_FRAME(1);
     RETURN(result_2);
 }
-KEEP(f__exactPLUS);
 ```
 
 `,cpp` shows what the C compiler gets, with these macros expanded. The long lines of the expansion are broken, nothing else is changed:
@@ -220,6 +219,7 @@ __attribute__((preserve_none, aligned(16))) word f_main__count(word *sp, word *h
     if ((((word)((uint32_t)(l_1) - (uint32_t)(((word)1))) & ((word)7)) == 0)) {
         do {
             if (!__builtin_expect(!!((sword)((word)((char *)sp - (char *)hp)) >= (sword)((*(volatile word *)&vm.reserve) + (0) * sizeof(word))), 1)) {
+                sp -= (0);
                 vm.retry_segment = (word)(uintptr_t)(f_main__count);
                 vm.retry_count = (1) | (word)(0) << 16;
                 __attribute__((musttail)) return rt_retry(sp, hp, self, a1, a2, a3);
@@ -285,8 +285,8 @@ less than a second; your session does not change. This is the code that programs
       (let t.44563 (%cdr x.9835)
       (if (pair? t.44563)
           (let t.44562 (%car t.44563) (return t.44562))
-          (tail (known %trap) ('14 x.9835 'cadr))))
-      (tail (known %trap) ('14 x.9835 'cadr))))
+          (tail (known %trap) ('15 x.9835 'cadr))))
+      (tail (known %trap) ('15 x.9835 'cadr))))
 > ,c cadr
 /* (r7:cadr x) */
 inline word l_r7__cadr(word x_1) {
@@ -318,14 +318,15 @@ SEGMENT(f_r7__cadr) {
 
 extern word l_r7__cadr(word x_1);
 
+
 > ,s car
 car is a primitive, which the compiler knows: in C, CAR($1), after the test IS_PAIR($1), where $1 is the first argument
 > (import (srfi 1))
 > ,s last
 (lambda (l) (car (last-pair l)))
 > ,ir last
-(proc (srfi 1)last (l.1179) #f 0
-  (call v.15850 (known (srfi 1)last-pair) (l.1179)
+(proc |(srfi 1)last| (l.1179) #f 0
+  (call v.15850 (known |(srfi 1)last-pair|) (l.1179)
   (let t.15851 (car v.15850) (return t.15851))))
 > ,q
 ```
