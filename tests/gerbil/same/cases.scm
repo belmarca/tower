@@ -692,3 +692,10 @@
 (thread-group-name 5)
 (time->seconds 5)
 (table-ref 5 'a)
+
+;; ---- Wrong arguments that once crashed, or never came to an end
+(iota (expt 10 40)) (iota 1.5) (iota 3 'a) (iota 3 1 'b)
+(list-tabulate (expt 10 40) list) (list-tabulate 1.5 list) (list-tabulate -1 list) (list-tabulate 3 5) (list-tabulate 'a list) (list-tabulate 'a 5) (list-tabulate 3 list)
+(make-list (expt 10 40)) (make-list -1) (make-list 'a)
+(read-all 5 list) (read-all (open-input-string "1 2") 5) (read-all (open-output-string)) (read-all (open-output-string) list)
+(each (vector-cas!) (5 (vector 1 2)) (1.5 5 -1 'a) (0) (0)) (let ((v (vector 1 2))) (list (vector-cas! v 0 9 1) (vector-cas! v 1 9 1) v))

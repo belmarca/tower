@@ -64,7 +64,14 @@
 (define (reverse! l) (reverse l))
 ;; What Gambit puts there if nobody says what
 (define (n:make-vector n . fill) (make-vector n (if (pair? fill) (car fill) 0)))
-(define (n:make-list n . fill) (make-list n (if (pair? fill) (car fill) 0)))
+(define (a-count who n l)                 ; l: the arguments
+  (exact-integer who n l 1)
+  (if (not (and (fixnum? n) (>= n 0))) (apply out-of-range 1 who l)))
+(define (n:make-list n . fill) (a-count 'make-list n (cons n fill)) (make-list n (if (pair? fill) (car fill) 0)))
+(define (list-tabulate n f)
+  (a-count 'list-tabulate n (list n f))
+  (if (not (procedure? f)) (raise-type-error 'PROCEDURE 'list-tabulate (list n f) 2))
+  (let loop ((i (- n 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (f i) l)))))
 (define (n:make-string n . fill) (make-string n (if (pair? fill) (car fill) #\x0)))
 (define (append-reverse a b) (if (pair? a) (append-reverse (cdr a) (cons (car a) b)) b))
 (define (cons* a . l) (let loop ((a a) (l l)) (if (null? l) a (cons a (loop (car l) (cdr l))))))
@@ -73,7 +80,11 @@
   (let ((start (if (pair? l) (car l) 0)) (step (if (and (pair? l) (pair? (cdr l))) (cadr l) 1)))
     (let loop ((i (- n 1)) (r '())) (if (< i 0) r (loop (- i 1) (cons (+ start (* i step)) r))))))
 
-(define (iota n . l) (if (and (fixnum? n) (< n 0)) (apply out-of-range 1 'iota n l)) (apply |##iota| n l))
+(define (iota n . l)
+  (a-count 'iota n (cons n l))
+  (if (and (pair? l) (not (number? (car l)))) (raise-type-error 'NUMBER 'iota (cons n l) 2))
+  (if (and (pair? l) (pair? (cdr l)) (not (number? (cadr l)))) (raise-type-error 'NUMBER 'iota (cons n l) 3))
+  (apply |##iota| n l))
 (define (last l) (if (pair? (cdr l)) (last (cdr l)) (car l)))
 (define (list-sort less? l)               ; a stable merge
   (if (not (procedure? less?)) (raise-type-error 'PROCEDURE 'list-sort (list less? l) 1))

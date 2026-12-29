@@ -19,8 +19,6 @@
 (map car '(1)) => exception: (Argument 1) PAIR expected | (car 1)
 (for-each car 5) => exception: (Argument 1) LIST expected | (for-each 5)
 (apply + 1) => exception: (Argument 2) LIST expected | (apply '#<procedure #N r7:+> 1)
-(iota -1) => exception: (Argument 1) Out of range | (iota -1)
-(iota 'a) => exception: (Argument 1) NUMBER expected | (- 'a 1)
 (last '()) => exception: (Argument 1) PAIR expected | (cdr '())
 (take '(1 2 3) 5) => exception: (Argument 1) PAIR expected | (car '())
 (drop '(1) 3) => exception: (Argument 2) Out of range | (list-tail '(1) 3)
@@ -215,6 +213,21 @@
 (make-s16vector 'a) => exception: (Argument 1) Exact INTEGER expected | (make-s16vector 'a)
 
 ; The same kind of error about the same argument, but Gambit names the parameter too
+(list-tabulate (expt 10 40) list) => exception: (Argument 1) Out of range | (list-tabulate 10000000000000000000000000000000000000000 '#<procedure #N list>)
+(iota -1) => exception: (Argument 1) Out of range | (iota -1)
+(iota 'a) => exception: (Argument 1) Exact INTEGER expected | (iota 'a)
+(iota (expt 10 40)) => exception: (Argument 1) Out of range | (iota 10000000000000000000000000000000000000000)
+(iota 1.5) => exception: (Argument 1) Exact INTEGER expected | (iota 1.5)
+(iota 3 'a) => exception: (Argument 2) NUMBER expected | (iota 3 'a)
+(iota 3 1 'b) => exception: (Argument 3) NUMBER expected | (iota 3 1 'b)
+(list-tabulate 1.5 list) => exception: (Argument 1) Exact INTEGER expected | (list-tabulate 1.5 '#<procedure #N list>)
+(list-tabulate -1 list) => exception: (Argument 1) Out of range | (list-tabulate -1 '#<procedure #N list>)
+(list-tabulate 3 5) => exception: (Argument 2) PROCEDURE expected | (list-tabulate 3 5)
+(list-tabulate 'a list) => exception: (Argument 1) Exact INTEGER expected | (list-tabulate 'a '#<procedure #N list>)
+(list-tabulate 'a 5) => exception: (Argument 1) Exact INTEGER expected | (list-tabulate 'a 5)
+(make-list (expt 10 40)) => exception: (Argument 1) Out of range | (make-list 10000000000000000000000000000000000000000)
+(make-list -1) => exception: (Argument 1) Out of range | (make-list -1)
+(make-list 'a) => exception: (Argument 1) Exact INTEGER expected | (make-list 'a)
 (list->f64vector '(1 2)) => exception: (Argument 1) Inexact REAL LIST expected | (list->f64vector '(1 2))
 
 ; The token is shown as well
@@ -255,3 +268,8 @@
 (write 1 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
 (display "a" 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
 (write-char #\a (open-input-string "")) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string #<input-port #N (string)>)
+
+; The same error; Gambit quotes a port in the call
+(read-all (open-input-string "1 2") 5) => exception: (Argument 2) PROCEDURE expected | (read-all #<input-port #N (string)> 5)
+(read-all (open-output-string)) => exception: (Argument 1) Object INPUT PORT expected | (read-all #<output-port #N (string)>)
+(read-all (open-output-string) list) => exception: (Argument 1) Object INPUT PORT expected | (read-all #<output-port #N (string)> '#<procedure #N list>)
