@@ -71,7 +71,7 @@
 (check (let ((a 1)) (let-values (((a) 2) ((b) a)) (list a b))) => '(2 1))
 (refused (let ((x 1) (x 2)) x) (letrec ((x 1) (x 2)) x) (letrec* ((x 1) (x 2)) x) (let-values (((x) 1) ((x) 2)) x) (let-values (((x x) (values 1 2))) x) (do ((x 1) (x 2)) (#t x))
          (let) (let ()) (let ((x)) x) (let x) (let ((x 1 2)) x) (let-values (((x) (values 1 2))) x) (let-values (((x y) 1)) x) (let*-values (((x) (values))) x))
-;; Continuations of <init>s: letrec evaluates all inits, then assigns (call/cc test of A. Bawden, for letrec as 4.2.2 defines it)
+;; Continuations of <init>s: letrec evaluates all inits, then assigns (4.2.2). Both are known tests, by Alan Bawden and Al Petrofsky
 (check (let ((cont #f)) (letrec ((x (call/cc (lambda (c) (set! cont c) 0))) (y (call/cc (lambda (c) (set! cont c) 0)))) (if cont (let ((c cont)) (set! cont #f) (set! x 1) (set! y 1) (c 0)) (+ x y)))) => 0)
 (check (letrec ((x (call/cc list)) (y (call/cc list))) (cond ((procedure? x) (x (pair? y))) ((procedure? y) (y (pair? x)))) (let ((x (car x)) (y (car y))) (and (call/cc x) (call/cc y) (call/cc x)))) => #t)
 ;; also if the values refer to the variables
