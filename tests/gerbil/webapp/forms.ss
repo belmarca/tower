@@ -25,3 +25,13 @@
 (try "scheme" (lambda () (let (v [1 2]) (eq? v (js "@1@" (scheme v))))))
 (try "foreign" (lambda () (let (a (js "foreign([1, 2, 3])")) (js! "@1@.push(4);" a) (js-get a 'length))))
 (try "error" (lambda () (js "nope.x")))
+
+;; js-sync from JavaScript's own turn: the program waits for the promise, so it is not in a call when the handler runs
+(def target (js "new EventTarget()"))
+(js-call target 'addEventListener "save" (js-sync (lambda (event) (js-call event 'preventDefault) 42)))
+(try "js-sync from an event" (lambda () (js "(async (target) => { await new Promise(ok => setTimeout(ok, 1)); const e = new Event('save', { cancelable: true }); const went = target.dispatchEvent(e); return [went, e.defaultPrevented].join(' '); })(@1@)" target)))
+(try "js-sync's value from a timer" (lambda () (js "(async (f) => { await new Promise(ok => setTimeout(ok, 1)); return f(5); })(@1@)" (js-sync (lambda (x . _) (* x 10))))))
+(try "js-sync's error from a timer" (lambda () (js "(async (f) => { await new Promise(ok => setTimeout(ok, 1)); try { f(1); return 'no error'; } catch (e) { return /\"no\"/.test(e.message); } })(@1@)" (js-sync (lambda (x . _) (error "no" x))))))
+(try "js-sync cannot wait" (lambda () (js "(async (f) => { await new Promise(ok => setTimeout(ok, 1)); try { f(1); return 'no error'; } catch (e) { return e.message; } })(@1@)" (js-sync (lambda (x . _) (thread-sleep! .01) x)))))
+;; What a call costs, on standard error: it differs from run to run
+(js "(async (f) => { await new Promise(ok => setTimeout(ok, 1)); const t = performance.now(); for (let i = 0; i < 20000; i++) f(i); console.error('js-sync from an event: ' + ((performance.now() - t) / 20000 * 1000).toFixed(2) + ' us a call'); return 0; })(@1@)" (js-sync (lambda (x . _) x)))
