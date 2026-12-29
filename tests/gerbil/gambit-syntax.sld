@@ -2,7 +2,8 @@
 ;;; Parameters after #!optional and #!rest, declarations, calls marked ##fast-call. What they mean is in Gambit's manual; the macros are ours.
 ;;; The reader of (gambit) gives objects for #!optional and the like; like keywords, they are constants for `eval'.
 (define-library (gambit-syntax)
-  (export lambda define declare include define-macro |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define)
+  (export lambda define declare include define-macro |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define
+          |##inline-host-expression| |##inline-host-statement|)
   (import (except (scheme base) define lambda include) (rename (only (scheme base) define lambda include) (define r7:define) (lambda r7:lambda) (include r7:include))
           (scheme case-lambda) (scheme char) (scheme cxr) (tower host) (tower syntax) (rename (only (tower declare) declare) (declare tower:declare)) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
   (begin
@@ -113,6 +114,29 @@
     (define-syntax |##namespace| (syntax-rules () ((_ . any) (begin))))
     (define-syntax namespace (syntax-rules () ((_ . any) (begin))))
     )
+  ;; JavaScript written as text. A text that we know becomes a call of our own procedure; any other goes to JavaScript.
+  (include "gambit-known.scm")
+  (begin
+    (define-for-syntax known-or          ; the name of the procedure for this text, or `run'
+      (r7:lambda (code run)
+        (let* ((datum (syntax->datum code))
+               (text (if (and (pair? datum) (eq? (car datum) 'quote) (pair? (cdr datum))) (cadr datum) datum))
+               (known (and (string? text) (assoc text known-texts))))
+          (if known (cdr known) run))))
+    (define-syntax |##inline-host-expression|
+      (r7:lambda (x)
+        (syntax-case x ()
+          ((k code argument ...)
+           (with-syntax ((procedure (datum->syntax #'k (known-or #'code 'js-inline-expression))))
+             #'(procedure code argument ...)))
+          (k (identifier? #'k) (datum->syntax #'k 'js-inline-expression)))))
+    (define-syntax |##inline-host-statement|
+      (r7:lambda (x)
+        (syntax-case x ()
+          ((k code argument ...)
+           (with-syntax ((procedure (datum->syntax #'k (known-or #'code 'js-inline-statement))))
+             #'(procedure code argument ...)))
+          (k (identifier? #'k) (datum->syntax #'k 'js-inline-statement))))))
   ;; The C interface. In what `eval' gets, (tower host) makes procedures that fail when called, as Gambit for JavaScript does. A declaration
   ;; of the library, so that the file is read now: the program that evaluates has its forms, and needs no file.
   (include "gambit-c.scm")

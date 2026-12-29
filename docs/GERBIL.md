@@ -96,6 +96,13 @@ JavaScript with Gambit, too. `tests/gerbil/std-test.txt` names the tests that fa
 Natively, what fails wants Gambit itself: its REPL, and the heap of its C runtime. In WebAssembly these two fail, too, and 16 that Gerbil's own list for JavaScript
 expects to fail: most want write-ahead logs in SQLite, some processes or signals. The other five want something in C: OpenSSL, or shared memory. Four files natively, and 29 in WebAssembly, are left out: they are about Gerbil's build, want a database server, or need C.
 
+## JavaScript in the library
+
+In WebAssembly the library is the one for Gerbil's target `js`, and its sources have JavaScript in them as text: `(##inline-host-expression "... @1@ ..." x)`. The small and busy ones,
+such as floats and doubles in bytes and a step of a hash, we know by their text and do ourselves (`tests/gerbil/gambit-known.scm`): a call of a procedure instead of one of
+JavaScript, some 10 ns instead of some microseconds. Arguments that Gerbil does not give them go to JavaScript as before, so errors are its errors. A text that Gerbil changes is
+simply not known any more. `tests/gerbil/known-texts.sh` asks both ways the same questions.
+
 ## How it works
 
 `tower --gambit` compiles the Scheme files as they are, one `include` per file (*Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some

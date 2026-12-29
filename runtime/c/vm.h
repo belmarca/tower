@@ -908,6 +908,8 @@ typedef double __attribute__((may_alias)) any_double;
 #endif
 #define DOUBLE_AT(p)        (*(any_double *)(uintptr_t)SEEN(p))
 #define BYTE_AT_ADDRESS(p)  (*(unsigned char *)(uintptr_t)SEEN(p))
+typedef float __attribute__((may_alias)) any_float;
+#define FLOAT_AT(p)         (*(any_float *)(uintptr_t)SEEN(p))
 
 
 /* ---- What the generated file provides ---------------------------------------------------------- */

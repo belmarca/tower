@@ -122,12 +122,12 @@
         (i64.and 131) (i64.or 132) (i64.xor 133) (i64.shl 134) (i64.shr_s 135) (i64.shr_u 136) (i64.rotl 137) (i64.rotr 138)
         (f64.abs 153) (f64.neg 154) (f64.floor 156) (f64.sqrt 159) (f64.add 160) (f64.sub 161) (f64.mul 162) (f64.div 163)
         (i32.wrap_i64 167) (i64.trunc_f64_s 176) (i64.extend_i32_u 173) (i64.extend_i32_s 172) (f64.convert_i64_s 185)
-        (i64.reinterpret_f64 189) (f64.reinterpret_i64 191)
+        (i64.reinterpret_f64 189) (f64.reinterpret_i64 191) (f32.demote_f64 182) (f64.promote_f32 187)
         (memory.size 63 0) (memory.grow 64 0) (memory.copy 252 10 0 0) (memory.fill 252 11 0)))
     t))
 (define memory-operations                ; (name code alignment)
-  '((i32.load 40 2) (i64.load 41 3) (f64.load 43 3) (i32.load8_u 45 0) (i64.load8_u 49 0) (i64.load32_u 53 2)
-    (i32.store 54 2) (i64.store 55 3) (f64.store 57 3) (i32.store8 58 0) (i64.store8 60 0)))
+  '((i32.load 40 2) (i64.load 41 3) (f64.load 43 3) (f32.load 42 2) (i32.load8_u 45 0) (i64.load8_u 49 0) (i64.load32_u 53 2)
+    (i32.store 54 2) (i64.store 55 3) (f64.store 57 3) (f32.store 56 2) (i32.store8 58 0) (i64.store8 60 0)))
 
 (define asm-code #f)                     ; the function being assembled
 (define asm-labels '())                  ; around the current place, innermost first

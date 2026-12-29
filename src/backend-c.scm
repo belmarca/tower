@@ -412,6 +412,7 @@
         (load w #f "WORD_AT($1)") (store! n #f "WORD_AT($1) = $2") (store-value! n #f "WORD_AT($1) = $2")
         (load-byte w #f "BYTE_AT_ADDRESS($1)") (store-byte! n #f "BYTE_AT_ADDRESS($1) = $2")
         (load-double d #f "DOUBLE_AT($1)") (store-double! n #f "DOUBLE_AT($1) = #2")
+        (load-float d #f "(double)FLOAT_AT($1)") (store-float! n #f "FLOAT_AT($1) = (float)#2")
         (copy-bytes! n #f "memmove((void *)$1, (void *)$2, $3)")))
     t))
 

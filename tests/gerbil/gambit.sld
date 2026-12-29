@@ -95,7 +95,8 @@
     |##string-ci=?| |##string>?| |##string<=?| |##string>=?| |##integer->char| |##char<?| |##char>?| |##char-ci=?| |##char-upcase| |##char-downcase|
     member assoc |##char-foldcase| |##assoc| |##assq| |##assv| |##member| |##memv| |##reverse| |##map| |##for-each| |##list->vector| |##vector-copy| |##set-box!|
     |##fxnegative?| |##fxmin| |##u8vector?| |##u8vector-ref| |##u8vector-set!| |##subvector-move!| |##f64vector?| |##f64vector-length| |##call-with-values|
-    foreign? foreign-address register-host-type! ffi-high ffi-low ffi-whole ffi-strings |##inline-host-expression| |##inline-host-statement| |##inline-host-declaration| |##host-function-memoized|
+    foreign? foreign-address register-host-type! ffi-high ffi-low ffi-whole ffi-strings (rename js-inline-expression |##inline-host-expression|) (rename js-inline-statement |##inline-host-statement|) |##inline-host-declaration|
+    js-inline-expression js-inline-statement |%js:float-ref| |%js:float-set!| |%js:double-ref| |%js:double-set!| |%js:fnv| |%js:symbol| |%js:keyword| |%js:memcmp| |%js:of-object| |%js:int-ref| |##host-function-memoized|
     floor/ truncate/ exact-integer-sqrt |##string->utf8-length| |##stderr-port| |##cpu-count| |##get-heartbeat-interval!| |##set-heartbeat-interval!| |##os-err-code->string| |##port-name-set!| |##tty-mode-set!| |##global-var?| |##global-var-ref| |##make-global-var|
     |##make-psettings| |##psettings->device-flags| |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!| macro-raw-device-port-rdevice-condvar
     macro-raw-device-port-wdevice-condvar macro-raw-device-port-type macro-raw-device-port-id macro-raw-device-port-specific
@@ -281,6 +282,7 @@
                         %notify-one! %notify-all! %adopt!) t:) (prefix (srfi 18) s:)
           (only (tower declare) declare) (only (tower host) define-host host-declare host-value? host-address host-release! host-released?) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-not bitwise-xor first-set-bit bit-count bitwise-nand bitwise-nor bitwise-andc1 bitwise-andc2 bitwise-orc1 bitwise-orc2 bitwise-eqv bitwise-if any-bit-set? every-bit-set? bit-field copy-bit bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
+          (only (tower core) %bytes-double %set-bytes-double! %bytes-float %set-bytes-float!)
           (rename (only (tower core) %thread %set-dynamic! %record-word-cas! %hold! %let-go! make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
@@ -311,4 +313,5 @@
   (include "gambit-more.scm")
   (include "gambit-repl.scm")
   (include "gambit-js.scm")
+  (include "gambit-inline.scm")
   (include "gambit-start.scm"))

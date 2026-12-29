@@ -435,6 +435,7 @@
      (load w #f (i64.load 0 (i32.wrap_i64 $1))) (store! n #f (i64.store 0 (i32.wrap_i64 $1) $2)) (store-value! n #f (i64.store 0 (i32.wrap_i64 $1) $2))
      (load-byte w #f (i64.load8_u 0 (i32.wrap_i64 $1))) (store-byte! n #f (i64.store8 0 (i32.wrap_i64 $1) $2))
      (load-double d #f (f64.load 0 (i32.wrap_i64 $1))) (store-double! n #f (f64.store 0 (i32.wrap_i64 $1) %2))
+     (load-float d #f (f64.promote_f32 (f32.load 0 (i32.wrap_i64 $1)))) (store-float! n #f (f32.store 0 (i32.wrap_i64 $1) (f32.demote_f64 %2)))
      (copy-bytes! n #f (memory.copy (i32.wrap_i64 $1) (i32.wrap_i64 $2) (i32.wrap_i64 $3))))))
 
 ;; The operands of a tree filled in. words, doubles: vectors with their trees, made when they are first needed, as a double may need a box.
