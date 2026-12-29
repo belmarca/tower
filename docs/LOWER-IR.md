@@ -115,10 +115,13 @@ That is less than the aim of this design, half the C. With fewer copies there wo
 | the same, MB | 48.8 | 31.6 | 32.1 | 23.7 |
 | gcc -O1 for it, s of processor time | 164, 167 | 134, 135 | about as the first step | **99, 100** |
 | its machine code, MB | 7.4 | 5.3 | 5.5 | 4.0 |
-| instructions, mean | | -1.08% | -1.16% | not counted |
+| instructions, mean | | -1.08% | -1.16% | +2.67% |
 
 The compiler's sources have grown meanwhile, by this step and by the work of others, so the last two columns are for a little more Scheme. gcc's time is extrapolated from each 9th part, all versions within one minute, there and back, at a load of 5 to 9. (The 251 and 182 s above
 were taken in another way on a busier machine: compare only within a table.) So: 40% less of gcc's time than before all this, 26% less than after the first step. The compiler made with `--small` needs 0 to 6% more time for its own sources (least of 6 and of 12 runs by turns).
+
+With `--small`, the 52 programs were counted after a merge of the IR's new inlining, with which the mean is -2.24% without `--small`. So `--small` costs about 5% of instructions; the most for fft (+27% against the
+state before all this), primes (+19%), destruc (+12%), triangl (+11%).
 
 Better by instructions: deriv (+0.2% instead of +1.7%), nbody (+0.9%, was +1.8%), earley (-14.3%, was -12.5%). Worse: matrix (-3.1%, was -3.6%). As before: wc +3.1%, ecraven's quicksort +3.0%, json and bench/quicksort +1.0%.
 quicksort is gcc's choice: it puts the function `downloop` into the segment behind its call, or not, though the C differs in the order of two words of a frame. In wc the machine code of the loop has more moves to and from memory, for the same C; how to

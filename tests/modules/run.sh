@@ -193,6 +193,13 @@ done
 [ "$(echo $(cat counts))" = "$(head -n 1 counts) $((2 * $(head -n 1 counts)))" ] && [ "$(head -n 1 counts)" -gt 1 ] && echo "modules: one store for two collectors ok" ||
     fail "store: $(echo $(cat counts)) objects for one collector, and for both"
 
+#@ long-path
+# Many parts, in a directory with a long name: a command for sh is one argument, for which Linux allows 128 KB.
+cd "$tmp"; long=$tmp/$(printf 'd%.0s' $(seq 200)); long=$long/$long/$long; long=$long/$long; mkdir -p "$long"
+{ echo '(export put)'; for i in $(seq 700); do echo "(define (put-$i x y) (set-car! x (cons y y)) (set-cdr! x (list y $i)) (put (car x) y))"; done; echo '(define (put x y) (if (pair? x) (put-1 x y) y))'; } >"$long/m.scm"
+OPT=-O0 TOWER_STORE=$long/store "$root/build/tower-compiler" --library "$root/lib/" --module "$long/m.scm" && echo "modules: $(ls "$long/store" | wc -l) parts in a path of ${#long} characters ok" ||
+    fail "many parts in a long path"
+
 #@ main-kept long
 # ---- The main program is kept, too
 
