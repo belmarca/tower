@@ -338,52 +338,6 @@
 
 (include "elementary.scm")
 
-;; Call (f n r e) where x = n pi/2 + r + e, |r| <= pi/4 or so, e tiny. pi/2 is
-;; cut in pieces of 33 bits, so that the products by n are exact.
-(define (%reduce-angle x f)
-  (let ((n (flfloor (+ (* x 0.6366197723675814) 0.5))))
-    (let ((a (- x (* n 1.57079632673412561417))) (b (* n 6.07710050630396597660e-11)))
-      (let ((r (- a b)))
-        (let ((c (- (* n 2.02226624879595063154e-21) (- (- a r) b))))
-          (let ((y (- r c)))
-            (f (- n (* 4. (flfloor (* 0.25 n)))) y (- (- r y) c))))))))
-
-(define (%sin-reduced x e)
-  (let ((z (* x x)))
-    (let ((p (%polynomial z '(8.33333333332248946124e-03 -1.98412698298579493134e-04
-                              2.75573137070700676789e-06 -2.50507602534068634195e-08
-                              1.58969099521155010221e-10)))
-          (v (* z x)))
-      (- x (- (- (* z (- (* 0.5 e) (* v p))) e) (* v -1.66666666666666324348e-01))))))
-
-(define (%cos-reduced x e)
-  (let ((z (* x x)))
-    (let ((p (* z (%polynomial z '(4.16666666666666019037e-02 -1.38888888888741095749e-03
-                                   2.48015872894767294178e-05 -2.75573143513906633035e-07
-                                   2.08757232129817482790e-09 -1.13596475577881948265e-11))))
-          (half (* 0.5 z)))
-      (let ((w (- 1. half)))
-        (+ w (+ (- (- 1. w) half) (- (* z p) (* x e))))))))
-
-(define (sin x)
-  (%reduce-angle (exact->inexact x)
-    (lambda (quadrant r e)
-      (cond ((= x 0) (exact->inexact x)) ; keep the sign of -0.
-            ((= quadrant 0) (%sin-reduced r e))
-            ((= quadrant 1) (%cos-reduced r e))
-            ((= quadrant 2) (- (%sin-reduced r e)))
-            (else (- (%cos-reduced r e)))))))
-
-(define (cos x)
-  (%reduce-angle (exact->inexact x)
-    (lambda (quadrant r e)
-      (cond ((= quadrant 0) (%cos-reduced r e))
-            ((= quadrant 1) (- (%sin-reduced r e)))
-            ((= quadrant 2) (- (%cos-reduced r e)))
-            (else (%sin-reduced r e))))))
-
-(define (tan x) (/ (sin x) (cos x)))
-
 (define %pi 3.141592653589793)
 
 ;; (atan y): between -pi/2 and pi/2. (atan y x): the angle of the point (x, y).
