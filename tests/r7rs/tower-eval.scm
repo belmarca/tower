@@ -6,12 +6,26 @@
 (define of-the-program 2)
 (define base (environment '(scheme base)))
 
-;; It knows nothing about the program.
+;; It knows the program: its libraries, and its top level as (interaction-environment). What the program never assigns stays as it is for the program:
+;; a definition makes a variable for `eval', which starts with the program's value.
 (check one => 1)
-(check-error (environment '(inside)))
-(check-error (eval 'of-the-program (interaction-environment)))
-(check (eval '(begin (define of-the-program 3) of-the-program) (interaction-environment)) => 3)
-(check of-the-program => 2)
+(check (eval 'one (environment '(inside))) => 1)
+(check (eval 'of-the-program (interaction-environment)) => 2)
+(check-error (eval 'of-the-program base))
+(check (eval '(begin (define of-eval 3) (+ of-eval of-the-program)) (interaction-environment)) => 5)
+(check-error (eval '(set! of-the-program 3) (interaction-environment)))
+(eval '(define (made-before) of-the-program) (interaction-environment))
+(check (eval '(begin (define of-the-program (+ of-the-program 5)) of-the-program) (interaction-environment)) => 7)
+(check (eval 'of-the-program (interaction-environment)) => 7)
+(check (eval '(begin (set! of-the-program 8) (define of-the-program (+ of-the-program 1)) of-the-program) (interaction-environment)) => 9)
+(check (list of-the-program (eval '(made-before) (interaction-environment))) => '(2 2))
+(define (called-by-program x) (list 'program x))
+(define (calls-it x) (called-by-program x))
+(check (eval '(begin (define (called-by-program x) (list 'eval x)) (list (called-by-program 1) (calls-it 1))) (interaction-environment)) => '((eval 1) (program 1)))
+(define shared 1) (set! shared 2)
+(check (begin (eval '(define shared 3) (interaction-environment)) shared) => 3)
+(check-error (eval '(define of-the-program (car 5)) (interaction-environment)))
+(check (eval 'of-the-program (interaction-environment)) => 9)
 ;; Constants are the objects given.
 (define data (list "a" 100000000000000000000 1/2))
 (check (eq? (eval (list 'quote data) base) data) => #t)

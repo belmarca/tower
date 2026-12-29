@@ -25,6 +25,8 @@
        '(10 3.5 1.5 (1.5 2.5) trapped))
 (check 'field-fixnum (+ 1 (sample-tag always)) 8)
 (check 'field-swapped (list (swap-tag! always (sample-tag always) 'new) (sample-tag always)) '(#t new))
+(define (swap-quietly! s old new) (%record-cas! s 3 old new) s)      ; nobody asks if it did: it must do it all the same
+(check 'field-swapped-quietly (sample-tag (swap-quietly! (make-sample 1. 2. 'old) 'old 'new)) 'new)
 ;; The type of a record is known after a join and around a loop, and not if one way differs.
 (define-record cell-pair left right)
 (define (either n) (let ((c (if (< n 5) (make-cell-pair n 1) (make-cell-pair 1 n)))) (set-cell-pair-left! c 3) c))
@@ -78,6 +80,34 @@
 (define (fails x) (if (pair? x) (error "it is a pair" x)) (+ x 1.))
 (define (always-fails n) (if (= n 0) (error "zero") (+ n (always-fails (- n 1)))))
 (check 'no-return (list (fails 1) (trapped (lambda () (fails '(1)))) (trapped (lambda () (always-fails 3)))) '(2. trapped trapped))
+
+;; Which procedure a place holds: one, one of several, one that is assigned later, one that wants another number of arguments.
+(define-record handler name action)
+(define (twice x) (* 2 x))
+(define only-handler (make-handler 'twice twice))
+(define changing (make-handler 'changing twice))
+(define (run-handler h x) ((handler-action h) x))
+(define (adder k) (lambda (x) (+ x k)))
+(define add-three (adder 3))
+(define (chosen n) (cond ((= n 0) twice) ((= n 1) add-three) ((= n 2) (lambda (x) 'other)) (else 'none)))
+(define (call-chosen n x) ((chosen n) x))
+(define later-assigned twice)
+(define (call-assigned x) (later-assigned x))
+(define (itself n) (if (= n 0) itself (- n 1)))
+(define (takes-any . l) (length l))
+(define any-taker (make-vector 1 takes-any))
+(define rest-handler (make-handler 'rest takes-any))
+(define (counter) (let ((n 0)) (lambda () (set! n (+ n 1)) n)))
+(define (count-twice c) (c) (c))
+(check 'one-target (list (run-handler only-handler 4) (add-three 4) (run-handler changing 5)) '(8 7 10))
+(set-handler-action! changing (lambda (x) (list x)))
+(check 'target-changed (list (run-handler changing 5) (run-handler only-handler 5)) '((5) 10))
+(check 'some-targets (list (call-chosen 0 5) (call-chosen 1 5) (call-chosen 2 5) (trapped (lambda () (call-chosen 3 5)))) '(10 8 other trapped))
+(check 'target-assigned (list (call-assigned 5) (begin (set! later-assigned add-three) (call-assigned 5))) '(10 8))
+(check 'target-itself (((itself 0) 0) 5) 4)
+(check 'wrong-number (list (trapped (lambda () ((handler-action only-handler) 1 2))) (trapped (lambda () (add-three)))
+                           ((handler-action rest-handler) 1 2 3) ((vector-ref any-taker 0))) '(trapped trapped 3 0))
+(check 'own-variables (let ((a (counter)) (b (counter))) (list (count-twice a) (count-twice a) (count-twice b))) '(2 4 2))
 
 ;; Many records, moved by the collector: doubles that look like pointers and headers.
 (define bits (map (lambda (i) (make-flonum (* i 7919) (+ (* i 65536) 1805))) (iota 40)))

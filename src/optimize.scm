@@ -39,11 +39,17 @@
 
 ;; For `tower debug': all calls of procedures of the program look at the global variable,
 ;; so that traces and breakpoints (lib/advice.scm) see them, and one can replace a procedure
-;; while the program runs. What define-record makes is still inlined.
+;; while the program runs. What define-record makes is still inlined. A constant or another name for something counts as assigned,
+;; or its value would be in the code already when somebody defines it again.
 (define open-calls? #f)
 (define (stays-open? x)
   (and (lambda-form? x)
        (not (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'prim) (memq (cadr x) '(%record %record?)))) x))))
+(define (keep-open! item)
+  (when (eq? (car item) 'define)
+    (let ((g (global-info (cadr item))) (e (caddr item)))
+      (cond ((stays-open? e) (set-global-open?! g #t))
+            ((or (constant? e) (and (pair? e) (eq? (car e) 'global))) (set-global-sets! g (+ (global-sets g) 1)))))))
 
 ;; A constant that may be duplicated: no identity to preserve, no space used.
 (define (small-constant? x)
@@ -714,9 +720,7 @@
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
          (program (if (null? optional) program (without-unused program optional roots)))
-         (_ (if open-calls?
-                (for-each (lambda (i) (if (and (eq? (car i) 'define) (stays-open? (caddr i))) (set-global-open?! (global-info (cadr i)) #t)))
-                          program)))
+         (_ (if open-calls? (for-each keep-open! program)))
          (program (begin (find-early-reads! program) (map simplify-item program)))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.

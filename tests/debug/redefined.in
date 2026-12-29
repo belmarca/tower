@@ -1,0 +1,5 @@
+(define x 4)
+(define other cadr)
+(define (f a) (- a 50))
+(show)
+,q

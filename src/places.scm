@@ -182,7 +182,34 @@
         (begin (reach! label) (for-each (lambda (p a) (add-to-place! p (fact-of a))) (notes-params k) args)))
     (cond ((and places? (memq label never-return)) 'none)
           (k (read-slot (notes-result k)))
-          (else 'any))))
+          (else (fact-of-any-target f)))))
+
+;; ---- Which procedure is it? -----------------------------------------------------------------------
+;;
+;; The value of a variable, field, global or result may be one of a few procedures of the program: facts.scm keeps their labels. If there is only
+;; one, its call is that of a known procedure: no test that it is one, no number of arguments. This is 0-CFA (Shivers 1988), but for
+;; two things that keep it small: sets have a few elements at most, and the parameters of a procedure that is used as a value can be anything.
+;; In the search, a set may still grow: then whoever has read it is looked at again.
+(define (targets-of f)                   ; notes, or #f
+  (let ((fact (if (atom? f) (fact-of f) (if (eq? (car f) 'unchecked) (fact-of (cadr f)) #f))))
+    (if (and places? (targets? fact))
+        (let ((l (map (lambda (label) (table-ref procedure-notes label #f)) (targets-labels fact)))) (if (every (lambda (k) k) l) l #f))
+        #f)))
+(define (known-callee f args)            ; f, or the same as a known procedure
+  (let ((l (targets-of f)))
+    (if (not (and l (null? (cdr l)))) f
+        (match (notes-proc (car l))
+          ((_ label params rest? nfree . _)
+           (if (or rest? (table-ref clause-entries label #f) (table-ref clause-of label #f) (not (= (length params) (length args)))) f
+               (cons 'known (cons label (if (= nfree 0) '() (list (if (atom? f) f (cadr f))))))))))))
+(define (static-target? label) (let ((k (table-ref procedure-notes label #f))) (and k (= (list-ref (notes-proc k) 4) 0))))
+;; With two or three procedures one could compare, and call each as a known one. Tried on 28 December: no program executed fewer instructions.
+;; That a result is a flonum must be seen for each call (src/ir-check.scm), so it is not said here.
+(define (fact-of-any-target f)
+  (let ((l (targets-of f)))
+    (if (or (not l) (any (lambda (k) (table-ref clause-entries (cadr (notes-proc k)) #f)) l)) 'any
+        (let ((fact (fold-left (lambda (fact k) (let ((new (read-slot (notes-result k)))) (cond ((eq? fact 'none) new) ((eq? new 'none) fact) (else (type-join fact new))))) 'none l)))
+          (if (eq? fact 'flo) 'num fact)))))
 
 (define (note-result! fact)              ; of the procedure that we are going through
   (if (and searching? (not (eq? fact 'none))) (add-to-place! (notes-result (this-known)) fact)))

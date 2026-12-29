@@ -342,7 +342,7 @@
         (%fx-sum-fits? t #f "!FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
         (%fx-difference-fits? t #f "!FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
         (%fx-product-fits? t #f "!FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
-        (%fl+ d #f "#1 + #2") (%fl- d #f "#1 - #2") (%fl* d #f "#1 * #2") (%fl/ d #f "#1 / #2")
+        (%fl+ d #f "#1 + #2") (%fl- d #f "#1 - #2") (%fl* d #f "#1 * #2") (%fl/ d #f "#1 / #2") (%fl*alone d #f "ROUNDED(#1 * #2)")
         (%fl= t #f "#1 == #2") (%fl< t #f "#1 < #2") (%fl> t #f "#1 > #2")
         (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2") (%root? t #f "#1 == #1") ; is (flsqrt #2) a number?
         (fixnum->flonum d "IS_FIXNUM($1)" "(double)UNFIX($1)")
@@ -555,7 +555,10 @@
           (emit-check op (cadr e) args)
           (if (eq? (car e) 'n)
               (emit "    " (fill (store-template (caddr e) args) args) ";\n")
-              (result (car e) (fill (caddr e) args)))))
+              (let ((c (fill (caddr e) args)))
+                (if (and (not x) (memq op '(%record-cas! %record-word-cas!)))      ; a test that also stores: nobody asks if it did
+                    (emit "    (void)" c ";\n")
+                    (result (car e) c))))))
        ((assq op arithmetic-ops) =>
         (lambda (e)
           (if (any double-atom? args)
@@ -918,6 +921,11 @@
 ;; returning from one of them, or from a call that is made because a leaf has met such a case (`rare-fallback?'). Then what follows a join point is not repeated there, but
 ;; jumped to. If it were, a sequence of n operations would take n^2 / 2 times the code of one.
 (define rare? #f)                        ; is the current segment rare?
+;; In a segment that is returned to from a call made because a leaf has stopped, or from a rare one, leaves are not tried. So it has no
+;; more than what comes before the next call: the rest is in the segment of that. With leaves, each has all that follows, and n calls
+;; make n^2 / 2 times the C. Such a segment is rare too, unless the call is in a loop: leaves that often stop are called there
+;; (bench/real/squeeze.scm: 1% more instructions without the copies). See `rarity' in `return-segment'.
+(define plain-calls? #f)
 ;; So would n `cond's in one body that call something: after each call, a segment goes on at a join
 ;; point. It repeats what follows, which GCC can then compile knowing what has happened before: a loop
 ;; that starts there is faster. But if the segments of a procedure have repeated many operations
@@ -958,8 +966,10 @@
         (set! inline-labels '()) (set! copies '())
         (match s
           ((name kind vars body is-rare? is-quiet?)
-           (set! rare? is-rare?) (set! quiet? is-quiet?)
-           (set! copies? (and (not is-rare?) (not count-tests?)))
+           (set! rare? (eq? is-rare? #t))     ; or 'fallback: see `plain-calls?'
+           (set! quiet? is-quiet?)
+           (set! plain-calls? (and is-rare? (eq? kind 'return)))
+           (set! copies? (and (not rare?) (not count-tests?)))
            (set! this-segment name) (set! frame-again? #f) (set! polled? #f)
            (set! known-procedures '())
            (set! repeated-before (+ repeated-before (or repeated 0)))
@@ -1247,9 +1257,11 @@
 (define (emit-tail t)
   (if repeated (set! repeated (+ repeated 1)))
   (case (car t)
-    ((let) (if (not (and low-level? (becomes-expression? t)))
-               (let ((before (blame-origin! (cddddr t)))) (emit-op (cadr t) (caddr t)) (set! blamed before)))
-           (emit-tail (cadddr t)))
+    ((let) (cond ((and plain-calls? (leaf-attempt? t)) (emit-tail (caddr (cadddr t))))
+                 (else
+                  (if (not (and low-level? (becomes-expression? t)))
+                      (let ((before (blame-origin! (cddddr t)))) (emit-op (cadr t) (caddr t)) (set! blamed before)))
+                  (emit-tail (cadddr t)))))
     ((do)
      (cond ((eq? (car (cadr t)) '%blame!)  ; until the end of the segment, or of this branch
             (let ((before blamed))
@@ -1436,10 +1448,14 @@
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
         (set! return-points (cons (cons t (cons left back)) return-points))
         (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
-        (let* ((rest (list-ref t 4)) (rare? (or (rarely-called? (caddr t)) (rare-fallback? (caddr t)))) (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
+        (let* ((rest (list-ref t 4))
+               (rarity (cond ((or (rarely-called? (caddr t)) (rare-fallback? (caddr t))) #t)
+                             ((memq (caddr t) loop-fallbacks) 'fallback)
+                             (else (leaf-fallback? (caddr t)))))
+               (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
           (if code                       ; the segment has what follows the join itself
-              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rare? quiet?)
-              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rare? quiet?)))
+              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rarity quiet?)
+              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rarity quiet?)))
         back)))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
@@ -1492,6 +1508,7 @@
      (set! label-code '())
      (set! inline-labels '())
      (set! rare? #f)
+     (set! plain-calls? #f)
      (set! repeated #f)
      (set! this-result result)
      (define-inline! (named-low-procedure name)
@@ -1570,6 +1587,7 @@
        (set! label-code '())
        (set! with-clauses '()) (set! clause? (table-has? clause-of label)) (set! captured-by-all (if clause? nfree 0))
        (set! rare? #f)
+       (set! plain-calls? #f)
        (set! left-to-copy (if (let ((place (car (cadddr info)))) (and place (in-library? place))) freely-copied-in-library freely-copied))
        (table-clear! join-costs)
        (table-clear! join-heaps)

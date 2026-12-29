@@ -23,6 +23,11 @@ entered again change nothing.
 that `x` is a pair, everywhere after it. The code there is replaced by a trap that mentions the variables it
 needed, so that they stay in the backtrace. Procedures of the program that never return are treated as if they did, for the same reason.
 
+**Which procedure is it?** Where a type would be `closure`, we keep the labels of the procedures that the place may hold, four at most (src/facts.scm, `targets`). If there is
+only one, its call is that of a known procedure, also through a field, a global that is assigned, or a captured variable: no test that it is a procedure, no number of arguments,
+and the type of its result. That is 0-CFA (Shivers 1988) in a small form: the parameters of a procedure that is used as a value can still be anything. It
+saves 3% of the instructions in ecraven's `conform`, 2% in `matrix`, 0 to 1% in five others: calls are cheaper, but inlining is over by then ([LOWER-IR.md](LOWER-IR.md)).
+
 ## Which code we must see
 
 All that can store something in the place. The unit is the program with its libraries (`define-library`), which are compiled together, also when Tower's own library is

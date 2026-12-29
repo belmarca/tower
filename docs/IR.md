@@ -2,8 +2,8 @@
 
 The front end turns a whole program into one S-expression in this language;
 back ends turn it into code (into C, today; see BACKENDS.md). It is deliberately small: a
-back end is a tree walk. It can be printed (`--ir`), read back, and is checked
-by `src/ir-check.scm`.
+back end is a tree walk. It can be printed (`--ir`), and is checked by `src/ir-check.scm`. Nothing
+reads it back yet; that, and the way from source to machine code, is in [PIPELINE.md](PIPELINE.md).
 
 In memory, variables are `var` records and join/loop labels are `label` records
 (see `src/expand.scm`, `src/lower.scm`); they are printed as `x.12`. Both have an

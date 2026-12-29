@@ -127,7 +127,8 @@ def main():
         tiny = compiled('(define (find-it x l) (let loop ((l l)) (if (pair? l) (if (eq? (car l) x) l (loop (cdr l))) #f)))\n'
                         "(define (copy-it l) (let loop ((l l) (r '())) (if (pair? l) (loop (cdr l) (cons (car l) r)) r)))\n"
                         '(define (fill-it v x) (let ((n (vector-length v))) (do ((i 0 (+ i 1))) ((>= i n) v) (vector-set! v i x))))\n'
-                        "(set! find-it find-it) (set! copy-it copy-it) (set! fill-it fill-it)\n"
+                        "(define (hidden f) (vector-ref (vector f (command-line)) 0))         ; places.scm does not know what vectors hold\n"
+                        "(set! find-it (hidden find-it)) (set! copy-it (hidden copy-it)) (set! fill-it (hidden fill-it))\n"
                         "(print (find-it 2 '(1 2)) (copy-it '(1 2)) (fill-it (make-vector 2 0) 1))\n", d, '--core')
         find, copy, fill = body(tiny, 'find_it'), body(tiny, 'copy_it'), body(tiny, 'fill_it')
         expect('a tiny loop has four rounds for a test', len(re.findall(r'_[234]:;', find)) == 3 and find.count('NO_INTERRUPT') == 1 and 'FAST_ROUNDS' not in find)

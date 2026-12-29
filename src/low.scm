@@ -31,6 +31,7 @@
     (* (word word) word %word* pure)                  (* (double double) double %fl*)
     (%negate (word word) word %word* pure)            (%negate (double double) double %fl*)
     (/ (double double) double %fl/)
+    (%fl*alone (double double) double %fl*alone pure) ; a product that no C compiler makes one operation of with a sum: see assign-types
     (quotient (word word) word %word-quotient pure)
     (remainder (word word) word %word-remainder pure)
     (= (word word) test %word= pure)                  (= (double double) test %fl=)
@@ -110,6 +111,9 @@
           ((fixnum? (cadr a)) 'word)
           ((flonum? (cadr a)) 'double)
           (else 'value)))
+  ;; A C compiler may make one operation of a product and a sum, which then is rounded once. The library's own procedures on doubles
+  ;; (lib/elementary.scm) count on each operation being rounded by itself, whatever CFLAGS say. Those of programs gain by it.
+  (define product (if (in-library? source-file) '%fl*alone '%fl*))
   (define (typed s)                      ; (type . operation)
     (if (atom? s) (cons (type s) s)
         (let ((types (map type (cdr s))))
@@ -123,7 +127,7 @@
             (else
              (cond ((and (eq? (car s) '%negate) (eq? (cadr types) 'double)) (typed (list '* ''-1.0 (caddr s))))
                    ((find-low-operation (car s) types) =>
-                    (lambda (found) (cons (car found) (cons (cdr found) (cdr s)))))
+                    (lambda (found) (cons (car found) (cons (if (eq? (cdr found) '%fl*) product (cdr found)) (cdr s)))))
                    (else (complain "no such operation:" (cons (car s) types)) (cons 'value s))))))))
   (define (join-types a b) (map (lambda (a b) (if (eq? a b) a 'mixed)) a b))
   (let walk ((t t))

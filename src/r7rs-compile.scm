@@ -219,7 +219,8 @@
     `(call (global %note-program!)
            (quote ,(map describe (table-keys library-forms)))
            (quote ,(variables main items))
-           (quote ,(filter (lambda (name) (not (table-ref assigned name #f))) kept-names))
+           ;; Under `tower debug' none is constant: there one can replace what the program has defined, see `open-calls?' in src/optimize.scm.
+           (quote ,(if open-calls? '() (filter (lambda (name) (not (table-ref assigned name #f))) kept-names)))
            (quote ,(contents (if (null? imports) (usual-libraries) imports) own-syntax
                              (remove (lambda (x) (and (pair? x) (memq (car x) '(import define-library)))) forms))))))
 
