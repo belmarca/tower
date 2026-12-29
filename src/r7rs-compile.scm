@@ -263,7 +263,7 @@
 
 ;; All the globals that code made at run time by `eval` may refer to.
 (define (standard-globals)
-  (append r7rs-internal-names
+  (append r7rs-internal-names (delete-duplicates names-of-core)
           (map cdr r7rs-binary-versions) (map cadr exact-operations) '(r7:sqrt r7:inexact)
           (map car (filter fixed-wrapper? primitive-list))      ; libraries of the program may export these: lib/eval.scm calls what it has no code for
           (delete-duplicates
