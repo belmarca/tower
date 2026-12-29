@@ -101,7 +101,7 @@
              ((= kind 4) #f)
              ((= kind 5) (|##void|))
              ((= kind 6) (text-string-result f))
-             ((= kind 7) (error (string-append "JavaScript: " (text-string-result f))))
+             ((= kind 7) (error (text-string-result f)))
              ((= kind 8) (js-send (vector #t 2 (text-result f))))      ; a function of (js ...) gave a promise: we wait
              (else (js-send (vector #t 1 (text-result f))))))))
   (else (define (js-run-text call call-back . arguments) (error "there is no JavaScript here"))))

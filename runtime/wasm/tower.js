@@ -27,7 +27,18 @@
 (function start(given) {
     "use strict";
     const G = globalThis;
-    const fromUtf8 = bytes => decodeURIComponent(escape(Array.from(bytes, b => String.fromCharCode(b)).join("")));
+    const utf8Decoder = G.TextDecoder ? new TextDecoder("utf-8", { ignoreBOM: true }) : null;
+    // Most strings are short and ASCII: those are made here, which costs less than a call of the decoder
+    const fromUtf8 = bytes => {
+        const n = bytes.length;
+        if (n < 64 || !utf8Decoder) {
+            let s = "", i = 0;
+            for (; i < n && bytes[i] < 128; i++) s += String.fromCharCode(bytes[i]);
+            if (i === n) return s;
+        }
+        if (utf8Decoder) return utf8Decoder.decode(bytes);
+        return decodeURIComponent(escape(Array.from(bytes, b => String.fromCharCode(b)).join("")));
+    };
     const utf8 = s => Uint8Array.from(unescape(encodeURIComponent(s)), c => c.charCodeAt(0));
     const text = bytes => { let s = ""; for (const c of bytes) s += String.fromCharCode(c); try { return decodeURIComponent(escape(s)); } catch (e) { return s; } };
     const failure = code => Object.assign(new Error(code), { code });
@@ -305,7 +316,10 @@
     // Procedures of the program that JavaScript holds, and calls of them. allowed: during how many bodies may they be called right now
     const functions = new Map(), incoming = [], calls = new Map();
     let allowed = 0, called = 0, frame = 0, running = false, ended = false, exports = null;
-    const view = () => new DataView(memory.buffer), bytesAt = (p, n) => new Uint8Array(memory.buffer, p >>> 0, n >>> 0);          // numbers come as signed
+    // One view of the memory until it grows, not one for each word that is read or written
+    let seen = null;
+    const view = () => { const buffer = memory.buffer; return seen !== null && seen.buffer === buffer ? seen : seen = new DataView(buffer); };
+    const bytesAt = (p, n) => new Uint8Array(memory.buffer, p >>> 0, n >>> 0);          // numbers come as signed
     const put32 = (p, n) => view().setUint32(p >>> 0, n, true), put64 = (p, n) => view().setBigUint64(p >>> 0, BigInt(n), true);
 
     // Our file descriptors: 3 is the current directory, 4 the root, to which paths are relative. The others have `real', a number of the host; or `bytes'.
@@ -328,10 +342,24 @@
     // ---- JavaScript for programs: `%javascript'. The code is written for Gambit's JavaScript: @1@ is the first argument, @name@ something of the runtime.
     // Arguments and results have a letter each, and then: a number of 4 bytes; or so many bytes of text; or so many values.
     class Flonum { constructor(val) { this.val = val; } }
-    class Text { constructor(kind, text) { this.kind = kind; this.text = text; } }       // s: string, y: symbol, k: keyword, c: character
-    class Foreign { constructor(val) { this.val = val; this.id = 0; } }
+    // `a' of a foreign object and `codes' of a string are what texts call them in Gambit's machine
+    // What is given to a text without scm2host is shaped as Gambit's heap looks to JavaScript, as far as texts look: a pair { a, b } with null for '(),
+    // strings, symbols and keywords (their name is `a', the same object for the same name), a character, a vector as an array, a procedure as a function,
+    // a foreign object with `a', and any other value of ours as an object of its own. scm2host makes of these what a host has.
+    class Text { constructor(kind, text) { this.kind = kind; this.text = text; } toString() { return this.text; } get a() { return this.text; }
+        get codes() { return Array.from(this.text, c => c.codePointAt(0)); } }         // s: string, y: symbol, k: keyword
+    class ScmString extends Text {}
+    class ScmSymbol extends Text {}
+    class ScmKeyword extends Text {}
+    const symbols = new Map(), keywords = new Map();
+    const interned1 = (table, type, kind, s) => { let x = table.get(s); if (!x) table.set(s, x = new type(kind, s)); return x; };
+    const textOf = (kind, s) => kind === "s" ? new ScmString(kind, s) : kind === "y" ? interned1(symbols, ScmSymbol, kind, s)
+        : kind === "k" ? interned1(keywords, ScmKeyword, kind, s) : new Text(kind, s);
+    class Pair { constructor(a, b) { this.a = a; this.b = b; } }
+    class ScmChar { constructor(code) { this.code = code; } }
+    class Scm { constructor(val) { this.val = val; } }                                    // a value of the program that has no shape here
+    class Foreign { constructor(val) { this.val = val; this.id = 0; } get a() { return this.val; } }
     class Bytes { constructor(elems) { this.elems = elems; } }                            // where they are in our memory, until the call is over
-    class List { constructor(items) { this.items = items; } }
     class SchemeRef { constructor(n) { this.n = n; } }                                    // a value of Scheme that JavaScript only passes on
     class Failure { constructor(text) { this.text = text; } }
     // An object that a text returns as it is, without host2scm, is that object to @1@ again. The program has it as this, one per object: a
@@ -339,7 +367,11 @@
     class Raw { constructor(val) { this.val = val; } }
     const raws = new WeakMap(), raw = x => { let r = raws.get(x); if (!r) raws.set(x, r = new Raw(x)); return r; };
     const unraw = x => x instanceof Raw ? x.val : x;
-    const NULL = new List([]), ABSENT = Object.freeze({ absent: true });
+    // Typed arrays that are vectors of numbers in the program, by the program's number for their kind, as Gambit has them: none of 64 bits.
+    // Uint8Array is its bytevector (Bytes).
+    const typed = { 20: G.Int8Array, 22: G.Int16Array, 23: G.Uint16Array, 24: G.Int32Array, 25: G.Uint32Array, 26: G.Float32Array, 29: G.Float64Array };
+    const kindOf = x => ArrayBuffer.isView(x) && Object.keys(typed).find(k => typed[k] && x instanceof typed[k]);
+    const ABSENT = Object.freeze({ absent: true });
     const compiled = [], objects = new Map();                 // objects: on their way, from here to the program or back
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
     let referred;                                 // values of the program that the answer being made speaks of: held until it is fetched
@@ -348,33 +380,37 @@
     const toHost = x =>
         typeof x === "number" || typeof x === "boolean" || x === undefined ? x : x === ABSENT ? null : typeof x === "bigint" ? Number(x)
         : x instanceof Flonum || x instanceof Foreign || x instanceof Raw ? x.val : x instanceof Text ? x.text : x instanceof Bytes ? x.elems
-        : x instanceof List ? x.items.map(toHost) : Array.isArray(x) ? x.map(toHost) : x;
+        : x === null ? [] : x instanceof Pair ? arrayOf(x) : x instanceof ScmChar ? x.code : x instanceof Scm ? x.val : Array.isArray(x) ? x.map(toHost) : x;
+    const arrayOf = p => { const a = []; for (; p instanceof Pair; p = p.b) a.push(toHost(p.a)); if (p !== null) a.push(toHost(p)); return a; };
     const small = x => x >= -536870912 && x <= 536870911;
     const fromHost = x => {
         switch (typeof x) {
             case "undefined": case "boolean": case "function": return x;
             case "number": return (x | 0) === x && small(x) && !Object.is(x, -0) ? x : new Flonum(x);
             case "bigint": return small(x) ? Number(x) : x;
-            case "string": return new Text("s", x);
+            case "string": return textOf("s", x);
         }
         if (x === null) return ABSENT;
         if (Array.isArray(x)) return x.map(fromHost);
         if (x instanceof Uint8Array) return new Bytes(x);
-        return [Flonum, Text, Foreign, Bytes, List].some(c => x instanceof c) || x === ABSENT ? x : new Foreign(x);
+        if (kindOf(x)) return x;
+        return [Flonum, Text, Foreign, Bytes, Pair, ScmChar, Scm].some(c => x instanceof c) || x === ABSENT ? x : new Foreign(x);
     };
     const interned = kind => new Proxy({}, {
-        get: (t, name) => new Text(kind, name), getOwnPropertyDescriptor: (t, name) => ({ value: new Text(kind, name), configurable: true, enumerable: true }),
+        get: (t, name) => textOf(kind, name), getOwnPropertyDescriptor: (t, name) => ({ value: textOf(kind, name), configurable: true, enumerable: true }),
     });
     const names = {
         scm2host: toHost, host2scm: fromHost, foreign2host: x => x.val, host2foreign: x => new Foreign(x), Flonum, Foreign, os_fs: fs,
         os_encode_error: e => { const n = gambitErrors[e.code]; if (n === undefined && e.code === undefined) throw e; return -(n || 8888); },
-        symbol_table: interned("y"), keyword_table: interned("k"),
+        symbol_table: interned("y"), keyword_table: interned("k"), Pair, ScmString, ScmSymbol, ScmKeyword,
     };
     const compile = (code, statement) => {
+        // A declaration (2): run among the globals, so that what it declares is there for every text
+        if (statement === 2) return () => void (0, eval)(code.replace(/@([^@]*)@/g, (all, name) => name === "" ? "@" : "globalThis.tower$text.names." + name));
         const used = [], unknown = [], text = code.replace(/@([^@]*)@/g, (all, name) => {
             if (name === "") return "@";
             if (/^[0-9]+$/.test(name)) return "$a[" + (name - 1) + "]";
-            if (name === "elems" || name === "slots") return name;
+            if (name === "elems" || name === "slots" || name === "codes") return name;
             if (!(name in names)) unknown.push(name);
             else if (!used.includes(name)) used.push(name);
             return "$" + name;
@@ -385,29 +421,38 @@
         return a => f(a, ...used.map(n => names[n]));
     };
     function decode(bytes, buffers) {
-        const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
         let at = 0;
-        const size = () => { at += 4; return v.getInt32(at - 4, true); };
+        const size = () => { at += 4; return bytes[at - 4] | bytes[at - 3] << 8 | bytes[at - 2] << 16 | bytes[at - 1] << 24; };
         const word = () => { const n = size(); at += n; return fromUtf8(bytes.subarray(at - n, at)); };
-        const many = () => Array.from({ length: size() }, value);
+        const many = () => { const n = size(), a = new Array(n); for (let i = 0; i < n; i++) a[i] = value(); return a; };
         function value() {
             const kind = String.fromCharCode(bytes[at++]);
             switch (kind) {
                 case "i": return size();
                 case "n": return BigInt(word());
                 case "d": { const s = word(); return new Flonum(s === "+inf.0" ? Infinity : s === "-inf.0" ? -Infinity : s === "+nan.0" ? NaN : Number(s)); }
-                case "s": case "y": case "k": case "c": return new Text(kind, word());
+                case "s": case "y": case "k": case "c": return textOf(kind, word());
+                case "h": return new ScmChar(size());
+                case ".": { const items = many(); let l = value(); for (let i = items.length - 1; i >= 0; i--) l = new Pair(items[i], l); return l; }
                 case "b": return buffers(size());
                 case "t": return true;
                 case "f": return false;
                 case "v": return undefined;
                 case "a": return ABSENT;
-                case "0": return NULL;
-                case "(": return new List(many());
+                case "0": return null;
+                case "(": {                                        // the pairs, first to last
+                    const n = size();
+                    if (n === 0) return null;
+                    const first = new Pair(value(), null);
+                    for (let i = 1, last = first; i < n; i++) last = last.b = new Pair(value(), null);
+                    return first;
+                }
                 case "#": return many();
+                case "T": { const k = size(), n = size(); at += n; return new typed[k](bytes.slice(at - n, at).buffer); }
                 case "o": return unraw(objects.get(size()));
                 case "g": { const n = size(), x = objects.get(n); objects.delete(n); return unraw(x); }     // given for this request only
-                case "S": return new Foreign(texts.ref(size()));
+                case "F": { const n = size(), x = objects.get(n); objects.delete(n); return x.val; }     // a procedure: the function
+                case "S": return new Scm(texts.ref(size()));
                 default: throw new Error("a request that means nothing");
             }
         }
@@ -426,12 +471,17 @@
             else if (x instanceof Flonum) put("d", utf8(x.val === Infinity ? "+inf.0" : x.val === -Infinity ? "-inf.0" : x.val !== x.val ? "+nan.0" : Object.is(x.val, -0) ? "-0.0" : String(x.val)));
             else if (x instanceof Text) put(x.kind, utf8(x.text));
             else if (x instanceof Bytes) put("b", x.elems);
+            else if (kindOf(x)) { out.push(84); number(+kindOf(x)); number(x.byteLength); for (const b of new Uint8Array(x.buffer, x.byteOffset, x.byteLength)) out.push(b); }
             else if (ours(x)) { referred.push(x); out.push(113); number(ours(x)); }
             else if (typeof x === "function") object("p", raw(x));
-            else if (x instanceof Foreign) { if (ours(x.val)) value(x.val); else object("o", x); }
-            else if (x === NULL) out.push(48);
+            // foreign(x) of a value that was only passed on is that value; of a procedure it stays foreign, and its `a' is the procedure
+            else if (x instanceof Foreign) { if (x.val instanceof SchemeRef) value(x.val); else object("o", x); }
+            else if (x === null) out.push(48);
+            else if (x instanceof Pair) { const l = []; let p = x; for (; p instanceof Pair; p = p.b) l.push(p.a); out.push(p === null ? 40 : 46); number(l.length); l.forEach(value); if (p !== null) value(p); }
+            else if (x instanceof ScmChar) put("c", utf8(String.fromCodePoint(x.code)));
+            else if (x instanceof Scm) value(x.val);
             else if (x === ABSENT) out.push(97);
-            else if (x instanceof List || Array.isArray(x)) { const l = x.items || x; out.push(x.items ? 40 : 35); number(l.length); l.forEach(value); }
+            else if (Array.isArray(x)) { out.push(35); number(x.length); x.forEach(value); }
             else object("o", raw(x));
         };
         value(x);
@@ -488,7 +538,7 @@
                 f.copies = null;
                 return id;
             },
-            string: (id, s) => arg(id, new Text("s", s)),
+            string: (id, s) => arg(id, textOf("s", s)),
             object: (id, x) => arg(id, x instanceof Raw ? x.val : x instanceof Foreign ? x : new Foreign(x)),
             // At the address p, n bytes, for argument i. A short bytevector may be kept, such as an address: it gets a copy, and it is put back at the end
             bytes: (id, i, p, n) => {
@@ -501,7 +551,7 @@
                 }
             },
             frame: id => frames[id],
-            fail: (f, e) => put(f, new Failure(String(e && e.message || e))),
+            fail: (f, e) => put(f, new Failure(String(e))),
             kind: id => {
                 const r = frames[id].result;
                 if (frames[id].then) { frames[id].then = false; return 8; }
@@ -538,7 +588,20 @@
         promise.then(settle(false), settle(true));
         return p;
     };
-    const soon = G.setImmediate || (f => setTimeout(f, 0));
+    // A turn of the event loop. A timer of 0 would be clamped to milliseconds in a page; a message is not.
+    const soon = G.setImmediate || (!G.MessageChannel ? f => setTimeout(f, 0) : (() => {
+        let channel = null;
+        const queue = [];
+        return f => {
+            if (!channel) { channel = new MessageChannel(); channel.port1.onmessage = () => queue.shift()(); }
+            queue.push(f);
+            channel.port2.postMessage(0);
+        };
+    })());
+    // Since when the program has run on without a turn of the event loop between: `idle' once the probe that we send when it leaves to wait
+    // has come back, so whatever wakes it after that starts a new run.
+    let began = 0, idle = false, probing = false;
+    const probe = () => { probing = false; idle = true; };
     // Run the program until it ends, or leaves
     const run = enter => {
         if (!host.failed) return turn(enter);
@@ -561,10 +624,22 @@
             (G.requestIdleCallback || (f => setTimeout(f, 0)))(() => { if (!coldThere && !cold) coldFetch(true); });
         }
         if (!view().getUint32(LEFT, true)) return exit(0);
+        idle = false;
+        if (turns.wait > 0 && !probing) { probing = true; soon(probe); }
         let timer = null, over = false;
-        const again = () => { if (over) return; over = true; turns.settled = null; if (timer !== null) clearTimeout(timer); soon(() => { turns.last = Date.now(); turns.just = true; run(resume); }); };
-        turns.settled = again;
-        if (turns.wait <= 0) again(); else if (turns.wait < Infinity) timer = setTimeout(again, Math.min(turns.wait, 2147483647));
+        const enterAgain = () => { turns.last = Date.now(); turns.just = true; run(resume); };
+        const again = woken => {
+            if (over) return;
+            over = true; turns.settled = null;
+            if (timer !== null) clearTimeout(timer);
+            // What it waited for has happened: it goes on as soon as JavaScript returns, which costs less than a turn of the event loop. Timers
+            // and input need such turns, so a run that has gone on for a few milliseconds takes one.
+            if (idle) { idle = false; began = Date.now(); }
+            if (woken && G.queueMicrotask && Date.now() - began < 4) G.queueMicrotask(enterAgain);
+            else soon(() => { began = Date.now(); enterAgain(); });
+        };
+        turns.settled = () => again(true);
+        if (turns.wait <= 0) again(); else if (turns.wait < Infinity) timer = setTimeout(() => again(), Math.min(turns.wait, 2147483647));
     };
 
     // A request: #(code statement? argument ...), for new code, whose number is then the answer; or #(number argument ...); or #(function argument ...);
@@ -579,17 +654,18 @@
             return id;
         }
         // A program may keep a short bytevector, such as an address: it gets a copy, and what it has written into it meanwhile is put back.
-        const copies = new Map();
+        let copies = null;
         const buffer = i => {
             const w = view().getUint32((buffers + 6 + 8 * i) >>> 0, true), size = view().getUint32(w, true);
             if (size > 1024) return new Bytes(bytesAt(w + 6, size));
+            if (!copies) copies = new Map();
             if (!copies.has(w)) copies.set(w, bytesAt(w + 6, size).slice());
             return new Bytes(copies.get(w));
         };
         let result, answer;
         referred = [];
         try {
-            const [what, ...l] = decode(bytesAt(p, n).slice(), buffer);
+            const l = decode(bytesAt(p, n).slice(), buffer), what = l.shift();
             if (what === true) {
                 result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
                 if (l[0] === 2) result = expect(result);                  // a promise that is waited for
@@ -610,10 +686,10 @@
             }
             answer = result instanceof Promised ? Uint8Array.from([119, result.id & 255, result.id >> 8 & 255, result.id >> 16 & 255, 0]) : encode(result);
         } catch (e) {
-            const message = utf8(String(e && e.message || e));
+            const message = utf8(String(e));                  // with the name of the error, as in Gambit
             answer = Uint8Array.from([33, message.length & 255, message.length >> 8 & 255, message.length >> 16 & 255, 0, ...message]);
         }
-        for (const [w, copy] of copies) bytesAt(w + 6, copy.length).set(copy);
+        if (copies) for (const [w, copy] of copies) bytesAt(w + 6, copy.length).set(copy);
         view().setUint32(p, answer.length, true);
         answers.set(lastAnswer = lastAnswer % 1073741823 + 1, { bytes: answer, referred });
         return lastAnswer;

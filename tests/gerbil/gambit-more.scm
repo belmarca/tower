@@ -201,6 +201,8 @@
 (define (|##global-var-set!| name value)
   (if (eq? name '|##thread-heartbeat!|) (set-heartbeat! value) (evaluate (list 'define name (list 'quote value))))
   (|##void|))
+(define (|##foreign?| x) (foreign? x))
+(define (|##box| x) (box x))
 ;; With --no-eval there is nothing to look a name up in: whoever asks gets the error of eval.
 (cond-expand
   (no-eval (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))
