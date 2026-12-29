@@ -199,6 +199,18 @@
     (let ((place (or (host-place body) (cons source-file #f))))
       (make-host-code (string-join (map host-text (cdr body)) "\n") (car place) (cdr place)))))
 
+;; For WebAssembly a body is an expression in the core language, with its operations and the parameters, instead of code in another
+;; language: (wasm "(%file-status path 1)"). Arguments are converted; only their use shows if they have the wrong type.
+(define (select-expression bodies form)
+  (let ((l (read-from-string (host-code-text (select-body bodies form)))))
+    (host-syntax (= (length l) 1) "expected one expression:" form)
+    (car l)))
+(define (not-for-wasm form) (host-syntax (not wasm?) "not possible for WebAssembly:" form))
+(define (select-text bodies)             ; of a declaration: for WebAssembly there is nothing to declare, (wasm "")
+  (let ((body (select-body bodies bodies)))
+    (host-syntax (or (not wasm?) (string=? (host-code-text body) "")) "not possible for WebAssembly:" bodies)
+    body))
+
 (define (check-params params position form)
   (host-syntax (and (list? params)
                     (every (lambda (p) (and (list? p) (= (length p) 2) (symbol? (car p)))) params))
@@ -241,7 +253,8 @@
   (let* ((signature (car form)) (name (car signature)) (params (check-params (cdr signature) 'parameter signature))
          (result (cadr form))
          (flags (filter symbol? (cddr form)))
-         (body (select-body (filter (lambda (x) (not (symbol? x))) (cddr form)) signature)))
+         (bodies (filter (lambda (x) (not (symbol? x))) (cddr form)))
+         (body ((if wasm? select-expression select-body) bodies signature)))
     (check-type result 'result signature)
     (for-each (lambda (flag) (host-syntax (memq flag '(blocking calls-back)) "expected blocking, calls-back or a body:" signature))
               flags)
@@ -250,7 +263,7 @@
       (host-syntax (not (and (pair? flags) (any (lambda (t) (eq? t 'any)) types)))
                    "`any' is not possible if the call blocks or calls back, as values may move:" signature)
       `(define (,(theirs name) ,@(map car params))
-         ,(from-host result (cons (add-host-function! name params result flags body)
+         ,(from-host result (cons (if wasm? `(lambda ,(map car params) ,body) (add-host-function! name params result flags body))
                                   (map (lambda (p) (to-host name (car p) (cdr p) (car p))) params)))))))
 (define (adjoin-flag flag flags) (if (memq flag flags) flags (cons flag flags)))
 
@@ -262,11 +275,13 @@
     (check-type type 'result form)
     (host-syntax (not (eq? type 'void)) "a constant has a value:" form)
     `(define ,(theirs name)
-       ,(from-host type (list (add-host-function! name '() type '(constant) (select-body (cddr form) form)))))))
+       ,(from-host type (if wasm? (select-expression (cddr form) form)
+                            (list (add-host-function! name '() type '(constant) (select-body (cddr form) form))))))))
 
 (define (set-type-form number descriptor) `(define ,(gensym "%host-type") (%host-set-type ,number ,descriptor)))
 
 (define (expand-define-type form)
+  (not-for-wasm form)
   (host-syntax (and (list? form) (>= (length form) 2) (symbol? (car form))) "bad define-host-type:" form)
   (let* ((name (car form))
          (release? (lambda (x) (and (pair? x) (eq? (car x) 'release))))
@@ -294,6 +309,7 @@
 
 ;; (define-host-struct name (c "struct s") (field type [(c "expression")]) ...)
 (define (expand-define-struct form)
+  (not-for-wasm form)
   (host-syntax (and (list? form) (>= (length form) 2) (symbol? (car form))) "bad define-host-struct:" form)
   (let* ((field? (lambda (x) (and (pair? x) (pair? (cdr x)) (symbol? (cadr x)))))
          (fields (filter field? (cdr form)))
@@ -313,6 +329,7 @@
 ;; ---- define-for-host ---------------------------------------------------------------------------------------------
 
 (define (expand-define-for-host form)
+  (not-for-wasm form)
   (host-syntax (and (list? form) (>= (length form) 4)) "bad define-for-host:" form)
   (check-signature (car form) form)
   (let* ((signature (car form)) (name (car signature)) (params (check-params (cdr signature) 'callback-parameter signature))
@@ -349,10 +366,10 @@
 (register-macro! 'host-declare (lambda bodies (expand-declare bodies)))
 (register-macro! 'host-link (lambda bodies (expand-link bodies)))
 (define (expand-declare bodies)
-  (set! host-declarations (cons (select-body bodies bodies) host-declarations))
+  (let ((body (select-text bodies))) (if (not wasm?) (set! host-declarations (cons body host-declarations))))
   '(begin))
 (define (expand-link bodies)
-  (set! host-links (cons (host-code-text (select-body bodies bodies)) host-links))
+  (let ((body (select-text bodies))) (if (not wasm?) (set! host-links (cons (host-code-text body) host-links))))
   '(begin))
 
 ;; ---- What runs first -------------------------------------------------------------------------------------------------

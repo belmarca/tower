@@ -180,6 +180,7 @@
                           (if steps? (expand-part "explore.scm") '())
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
+                          (if wasm? (expand-part "collector.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
@@ -353,7 +354,7 @@
                           (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
                      (map (lambda (i) (cons (cadr i) (caddr i))) (filter constant-item? items))
                      (static-procedures exported)))
-                (append procs (low-procedures-used procs '(%hash-bytes %find-symbol)))))))      ; for system.c
+                (append procs (low-procedures-used procs (if wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!) '(%hash-bytes %find-symbol))))))))      ; for system.c
 
 ;; The IR of code to be linked to a system that has the library already, and maybe
 ;; modules, described by the items in `library' too. These procedures can still be
