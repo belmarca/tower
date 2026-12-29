@@ -89,6 +89,21 @@ CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
 #@ lazy-tests
 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
+#@ resumed
+$limited "$root/tools/compile-and-run" "$here/resumed.scm"
+for cores in 1 3; do OPTIONS=--small TOWER_CORES=$cores $limited "$root/tools/compile-and-run" "$here/resumed.scm"; done
+#@ resumed-checked
+for cores in 1 3 16; do
+    OPTIONS=--small CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 TOWER_CORES=$cores $limited "$root/tools/compile-and-run" "$here/resumed.scm" 20000
+done
+#@ small-checked
+# With --small, less is copied: other segments, other tests
+export OPTIONS=--small CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1
+$limited "$root/tools/compile-and-run" "$here/lists.scm" 2000
+$limited "$root/tools/compile-and-run" "$here/calls.scm" 2000
+$limited "$root/tools/compile-and-run" "$here/leaves.scm" 5000
+$limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
+$limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
 #@ macro-names
 "$root/build/seed" "$root/src/main.scm" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/seed.c"
 "$root/build/tower-compiler" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/compiled.c"

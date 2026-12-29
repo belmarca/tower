@@ -19,7 +19,7 @@
           uncaught-exception-reason)
   (import (scheme base) (scheme time)
           (rename (tower threads) (thread-terminate! terminate!))
-          (prefix (only (tower core) %clock %yield %wait-until %late? %wait-for-end %enter-mutex! %abandon! %abandon-all! %own! %unlock! %queue-add %no-queue
+          (prefix (only (tower core) %clock %deadline %yield %wait-until %late? %wait-for-end %enter-mutex! %abandon! %abandon-all! %own! %unlock! %queue-add %no-queue
                         %record-word-cas! %self self-specific set-self-specific! %begin-thread! %r7-new-thread %handlers
                         %terminated thread-ok? thread-result thread-slot set-thread-slot! new-mutex mutex-state
                         new-waiting-room waiting-room-queue notify-one! notify-all!)
@@ -33,7 +33,7 @@
     (define (until limit)
       (cond ((not limit) #f)
             ((time? limit) (+ (t:%clock) (nanoseconds (- (time->seconds limit) (current-second)))))
-            ((real? limit) (+ (t:%clock) (nanoseconds limit)))
+            ((real? limit) (if (> limit 0) (t:%deadline (nanoseconds limit)) 0))         ; 0: long ago; the clock is not asked
             (else (error "not a time limit" limit))))
     (define (nanoseconds seconds) (exact (floor (* 1e9 (max -1e9 (min 1e9 seconds))))))         ; 30 years are enough
     (define (first l) (if (pair? l) (car l) #f))
@@ -106,10 +106,11 @@
     ;; What a thread owns when it ends becomes abandoned: %own! puts m into the list of what it may own. Before we wait, since we are the owner
     ;; before we know, and could be terminated then.
     (define (mutex-lock! mutex . l)
-      (let* ((m (inner mutex)) (me (current-thread)) (limit (if (pair? l) (until (car l)) #f))
+      (let* ((m (inner mutex)) (me (current-thread))
              (owner (if (and (pair? l) (pair? (cdr l))) (or (cadr l) 'not-owned) me)))
         (t:%own! me m)
-        (let ((r (take! m me owner limit)))
+        (let ((r (let ((s (t:mutex-state m)))        ; as a rule it is free, and nobody needs to know what time it is
+                   (if (and (free? s) (cas! m s owner)) (or s 'locked) (take! m me owner (if (pair? l) (until (car l)) #f))))))
           (cond ((eq? r 'late) #f)
                 (else
                  ;; It may have ended; or have taken m out of its list, before it was the owner.

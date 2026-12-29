@@ -16,7 +16,7 @@
 (export-library)
 
 (define (usage)
-  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe]\n" stderr)
+  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe] [--small]\n" stderr)
   (exit 64))
 
 ;; Mistakes in the program get a message, and if one of its macros has failed, the frames of
@@ -82,6 +82,7 @@
           ((string=? (car l) "--explain") (set! spec-explain? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--r7rs") (set! compiler-language 'r7rs-strict) (loop (cdr l) input output ir?))    ; pure R7RS; only for the compiler for R7RS
           ((string=? (car l) "--strict") (set! strict? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--small") (compact!) (loop (cdr l) input output ir?))
           ((string=? (car l) "--safe") (set! always-safe? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))

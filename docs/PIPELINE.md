@@ -50,13 +50,13 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
                   (goto loop.8873 t.8874 t.8876))))
             (return acc.3954))))
 
-    (proc %main/sum-of-4 (l.3963) #f 0
+    (proc %main/sum-of-1 (l.3963) #f 0
       (if (null? l.3963)
           (return '0)
           (let x.3964 (car l.3963)
             (let t.8920 (* x.3964 x.3964)
               (let t.8921 (%cdr l.3963)
-                (call v.8922 (known %main/sum-of-4) (t.8921)
+                (call v.8922 (known %main/sum-of-1) (t.8921)
                   (let t.8923 (+ t.8920 v.8922) (return t.8923))))))))
 
 What has happened, and who did it:
@@ -71,28 +71,26 @@ What has happened, and who did it:
 
 **C** for the second one. A call ends a segment; what comes after it is another one, which finds its variables in a frame:
 
-    SEGMENT(f__mainOVERsum_of_4) {
+    SEGMENT(f__mainOVERsum_of_1) {
         word l_1 = a1;
-        if (l_1 == NIL) {
-            RETURN(FIX(0));
-        } else {
-            POLL(f__mainOVERsum_of_4, 1);
-            if (UNLIKELY(!(IS_PAIR(l_1)))) TRAP(...);
-            word x_1 = CAR(l_1);
-            word t_1; MUL(t_1, x_1, x_1, TRAP(...));
-            word t_2 = CDR(l_1);
-            FRAME(1, f__mainOVERsum_of_4_r1); SAVED(1) = t_1;
-            JUMP1(f__mainOVERsum_of_4, UNUSED, t_2);
-        }
+        if (l_1 == NIL) { RETURN(FIX(0)); }
+        POLL(f__mainOVERsum_of_1, 1);
+        if (UNLIKELY(!(IS_PAIR(l_1)))) TRAP(...);
+        word x_1 = CAR(l_1);
+        word t_1; MUL(t_1, x_1, x_1, TRAP(...));
+        word t_2 = CDR(l_1);
+        FRAME(1, f__mainOVERsum_of_1_r1); SAVED(1) = t_1;
+        JUMP1(f__mainOVERsum_of_1, UNUSED, t_2);
     }
-    SEGMENT(f__mainOVERsum_of_4_r1) {
+    SEGMENT(f__mainOVERsum_of_1_r1) {
         word v_1 = a1;
-        UNTESTED_RETURN(2);
         word t_1 = (SAVED(1));
         POP_FRAME(1);
-        word t_3; ADD(t_3, t_1, v_1, TRAP(...));
+        word t_3; FIX_OP(t_3, t_1, v_1, FIX_ADD_OVERFLOWS, TRAP(...));
         RETURN(t_3);
     }
+
+`FIX_OP` instead of `ADD`: `(* x x)` traps if it is no fixnum, and so does the result of the call, so only the overflow is left to test.
 
 The two lines of the loop of `sum-list` are in the C **three times**: in a C function for calls from which nothing can go wrong, in the segment of the procedure, and in one for the loop, where it goes on
 after an interruption. The compiler itself, 27,000 lines of Scheme with its library, is 1.23 million lines of C, 45 for one; a million of them are code, the rest tables.

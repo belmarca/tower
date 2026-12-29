@@ -49,11 +49,11 @@ $(GOOD): $(if $(wildcard $(GOOD)),,build/stage1.c build/runtime.a)
 # -rdynamic: its symbols, for the code that the REPL loads
 link-compiler = OPT=-O1 LDFLAGS=-rdynamic bin/tower
 build/stage2.c: $(COMPILER) | $(GOOD)
-	$(GOOD) src/main.scm --strict --library lib/ -o $@.new || $(failed)
+	$(GOOD) --small src/main.scm --strict --library lib/ -o $@.new || $(failed)
 	mv $@.new $@                    # if it is there, it is complete, even if a make was killed
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
 build/r7rs.c: $(COMPILER) $(R7RS) | $(GOOD)
-	$(GOOD) src/r7rs-main.scm --strict --library lib/ -o $@.new || $(failed)
+	$(GOOD) --small src/r7rs-main.scm --strict --library lib/ -o $@.new || $(failed)
 	mv $@.new $@
 build/tower-compiler: build/stage2.c build/runtime.a bin/tower
 	$(link-compiler) build/stage2.c -o $@.new
@@ -84,10 +84,10 @@ library-r7rs: all
 twice: build/twice
 make = $(MAKE)                          # `make -n' would execute a whole line that says $(MAKE)
 build/twice: build/tower-compiler build/tower-r7rs build/version
-	build/tower-compiler src/main.scm --library lib/ -o $@.c
+	build/tower-compiler --small src/main.scm --library lib/ -o $@.c
 	cmp -s $@.c build/stage2.c || { \
-	    $(link-compiler) $@.c -o $@.compiler && ./$@.compiler src/main.scm --library lib/ -o $@.again.c && cmp $@.c $@.again.c && \
-	    ./$@.compiler src/r7rs-main.scm --library lib/ -o $@.r7rs.c && $(link-compiler) $@.r7rs.c -o $@.r7rs && \
+	    $(link-compiler) $@.c -o $@.compiler && ./$@.compiler --small src/main.scm --library lib/ -o $@.again.c && cmp $@.c $@.again.c && \
+	    ./$@.compiler --small src/r7rs-main.scm --library lib/ -o $@.r7rs.c && $(link-compiler) $@.r7rs.c -o $@.r7rs && \
 	    mv $@.c build/stage2.c && mv $@.r7rs.c build/r7rs.c && mv $@.compiler build/tower-compiler && mv $@.r7rs build/tower-r7rs && $(make) build/version; }
 	rm -f $@.*
 	mkdir -p build/good
@@ -101,7 +101,7 @@ build/proved: build/stage1.c build/twice
 	cmp build/stage1.c build/stage2.c
 	touch $@
 build/stage1.c: build/seed $(COMPILER)
-	build/seed src/main.scm src/main.scm --strict --library lib/ -o $@.new
+	build/seed src/main.scm --small src/main.scm --strict --library lib/ -o $@.new
 	mv $@.new $@
 fresh:
 	rm -rf build/good build/stage2.c build/r7rs.c
@@ -115,9 +115,9 @@ define make-replay
 	OPT=-O1 CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower $$new.c -o $$new && mv $$new $@
 endef
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
-	$(call make-replay,src/main.scm)
+	$(call make-replay,--small src/main.scm)
 build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS) build/tower-r7rs
-	$(call make-replay,src/r7rs-main.scm)
+	$(call make-replay,--small src/r7rs-main.scm)
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
@@ -142,9 +142,9 @@ build/%.generational.o: runtime/c/%.c $(HEADERS) | build
 
 generational: build/tower-compiler-generational build/tower-r7rs-generational
 build/tower-compiler-generational: build/tower-compiler build/runtime-generational.a
-	$(call make-generational,src/main.scm)
+	$(call make-generational,--small src/main.scm)
 build/tower-r7rs-generational: build/tower-r7rs build/tower-compiler build/runtime-generational.a
-	OPT=-O1; export OPT; $(call make-generational,src/r7rs-main.scm)
+	OPT=-O1; export OPT; $(call make-generational,--small src/r7rs-main.scm)
 define make-generational
 	new=$@.$$$$ && trap "rm -rf $$new" EXIT && mkdir $$new && TOWER_GC=generational && export TOWER_GC && \
 	build/tower-compiler $(1) --library lib/ -o $$new/compiler.c && \
@@ -163,11 +163,11 @@ build:
 # ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-seed check-threads check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
+CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
 MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler debug modules numbers generational
+WITH_PARTS = cli compiler debug modules numbers generational smp
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 unexport parts long-parts                # bin/tower has a variable `parts' in its environment when it calls us: make would run these for its value
@@ -281,7 +281,7 @@ check-chibi: all
 
 # The compiler run by Gambit, if you have it, must also give the same bytes.
 check-gambit: prove
-	tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o build/stage1-gambit.c
+	tests/gambit/run.scm src/main.scm --small src/main.scm --library lib/ -o build/stage1-gambit.c
 	cmp build/stage1.c build/stage1-gambit.c
 
 # The other way round: does Gambit's compiler, compiled by Tower, still write the same C? GAMBIT=directory of its sources;
