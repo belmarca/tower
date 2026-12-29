@@ -556,7 +556,7 @@
                       (map (lambda (v i) (list v (if (< i n) (list 'prim 'car (tail i)) (tail i)))) params (iota (length params)))
                       (list-ref c 4)))
             otherwise)))
-  (define takes-all? (let ((c (car clauses))) (and (cadddr c) (null? (cdr (caddr c))))))
+  (define takes-all? (and (pair? clauses) (let ((c (car clauses))) (and (cadddr c) (null? (cdr (caddr c)))))))
   (if takes-all? (car clauses)           ; so what the constant has cannot be taken for the parameters of one procedure
       (list 'lambda #f (list l) #t
             (fold-right clause
