@@ -35,6 +35,8 @@ jobs:
             run: make -k -j2 check-gambit-same check-gambit-mode
           - part: wrong
             run: tests/gerbil/wrong/wrong.py --jobs 4
+          - part: smp
+            run: tests/gerbil/smp/smp.py
           - part: gerbil
             run: GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS="gerbil wasm" sh tests/gerbil/bootstrap.sh $GITHUB_WORKSPACE/out
           - part: compiler

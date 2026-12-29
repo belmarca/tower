@@ -174,6 +174,11 @@
 (define (|##check-heap-limit|) #f)
 (define (|##os-path-normalize-directory| path) (if (or (not path) (= (file-stat path 1 0) #x4000)) (path-append (or (and path (path-normalize path)) first-directory) "") -1))
 (define (|##cpu-count|) 1)
+;; The processors: those of Tower's scheduler, each by its number. That scheduler moves threads to who is free and pins none, so `##thread-pin!'
+;; does nothing: what is pinned runs, but not necessarily there.
+(define (|##current-vm-processor-count|) processors)
+(define (|##processor| i) i)
+(define (|##thread-pin!| thread processor) (|##void|))
 (define heartbeat .01)                    ; how often Gambit lets another thread run, 0 for never: Tower has its own way
 (define (|##get-heartbeat-interval!| v i) (f64vector-set! v i heartbeat))
 (define (|##set-heartbeat-interval!| x) (set! heartbeat (if (negative? x) 0. x)))

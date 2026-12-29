@@ -126,7 +126,7 @@
     fl/ fl< fl<= fl= fl> fl>= flabs flceiling flexp flfinite? flfloor flinfinite? fllog flmax flmin flnan? flnegative? flpositive? flround flsqrt
     fltruncate flzero? fourth fxabs fxlength host-name imag-part inexact? infinite? input-port-char-position input-port-column input-port-line
     integer-sqrt jiffies-per-second last-pair length+ list->f64vector list-tabulate list= log macro-check-initialized-thread     macro-fifo->list macro-fifo-elem macro-fifo-elem-set! macro-fifo-insert-at-tail! macro-fifo-next macro-fifo-next-set! macro-fifo-tail
-    macro-fifo-tail-set! macro-mailbox-condvar macro-mailbox-cursor macro-mailbox-cursor-set! macro-mailbox-fifo macro-mailbox-mutex macro-mailbox?
+    macro-fifo-tail-set! macro-mailbox-condvar macro-mailbox-cursor macro-mailbox-cursor-set! macro-mailbox-fifo macro-mailbox-mutex macro-mutex-lock! macro-mutex-unlock! |##current-vm-processor-count| |##processor| |##thread-pin!| macro-mailbox?
     macro-make-fifo macro-thread-mailbox magnitude make-f64vector make-polar make-rectangular make-root-thread make-will mutex-name mutex-specific
     mutex-specific-set! mutex-state nan? negative? ninth not-pair? null-list? object->serial-number print println proper-list? random-real
     read-file-u8vector read-substring read-subu8vector real-part replace-bit-field round-quotient round/ seconds->time
@@ -278,7 +278,7 @@
           (prefix (only (tower threads) thread-yield thread-interrupt! new-mutex mutex-lock! mutex-unlock!) t:) (prefix (srfi 18) s:)
           (only (tower host) define-host host-declare host-value? host-address host-release! host-released?) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-not bitwise-xor first-set-bit bit-count bitwise-nand bitwise-nor bitwise-andc1 bitwise-andc2 bitwise-orc1 bitwise-orc2 bitwise-eqv bitwise-if any-bit-set? every-bit-set? bit-field copy-bit bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
-          (rename (only (tower core) %wait-for-end %abandon-all! make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %with-binding %handlers
+          (rename (only (tower core) %wait-for-end %abandon-all! %record-word-cas! %hold! %let-go! make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
                         run-program list-directory wait-for-input wait-for-output %gc-count call/cc continuation-frames frame-name frame-position frame-variables)

@@ -167,10 +167,11 @@
         (display-exception-hook x (current-error-port))
         (force-output (current-error-port))
         (exit 70))))
-;; As for Gambit, writing to a broken pipe fails, and there is one processor: Gerbil's library takes for granted that threads do not run at the same time, and that they
-;; share what OpenSSL keeps for each thread of the system. TOWER_CORES=n still says otherwise.
-(host-declare (c "#include <signal.h>" "#include <stdlib.h>") (wasm ""))
-(define-host (be-like-gambit) int (c "signal(SIGPIPE, SIG_IGN); return setenv(\"TOWER_CORES\", \"1\", 0);") (wasm "0"))
-(define like-gambit (be-like-gambit))
+;; As for Gambit, writing to a broken pipe fails, and unless TOWER_CORES=n says otherwise there is one processor: Gerbil's library takes for
+;; granted that threads do not run at the same time, and that they share what OpenSSL keeps for each thread of the system.
+;; `processors' is in gambit-data.scm.
+(host-declare (c "#include <signal.h>") (wasm ""))
+(define-host (ignore-broken-pipes) int (c "signal(SIGPIPE, SIG_IGN); return 0;") (wasm "0"))
+(define broken-pipes-ignored (ignore-broken-pipes))
 (define (|##run-main| thunk) (with-exception-handler |##primordial-exception-handler| thunk))
 (define (err-code->string n) (if (eqv? n -1) "No such file or directory" "error of the system"))

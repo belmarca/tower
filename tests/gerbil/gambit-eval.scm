@@ -33,7 +33,7 @@
 (define top-level #f)
 (define (evaluate x)
   (if (not top-level)
-      (begin (set! top-level (interaction-environment)) (r7:eval '(import (gambit-syntax)) top-level)))
+      (let ((e (interaction-environment))) (r7:eval '(import (gambit-syntax)) e) (set! top-level e)))        ; not before it is ready: threads
   (r7:eval (code-of x) top-level))
 (define (|##eval| x . environment)
   (evaluate (if expand-source (expand-source (|##sourcify| x #f)) x)))

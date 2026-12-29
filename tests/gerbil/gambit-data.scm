@@ -30,6 +30,23 @@
 (define (u8vector-set! x i y) (bytevector-u8-set! x i y))
 (define-same (u8vector bytevector) (make-u8vector make-bytevector))
 
+;; ---- Processors: one unless TOWER_CORES says otherwise, as Tower's scheduler will count them when the first thread starts.
+(host-declare (c "#include <stdlib.h>") (wasm ""))
+(define-host (count-processors) int
+  (c "setenv(\"TOWER_CORES\", \"1\", 0); long n = strtol(getenv(\"TOWER_CORES\"), NULL, 10); return n < 1 ? 1 : n > 256 ? 256 : (int)n;") (wasm "1"))
+(define processors (count-processors))
+
+;; What is ours and changes in several steps, on several processors: one lock for all of it, and who has it is not stopped for another thread.
+;; Nothing inside may raise an error, wait, or call a procedure of the program. On one processor nothing is added: there a thread may still be
+;; stopped in the middle of a change of a table, which Gambit does not do (that costs a sixth of each table operation to prevent).
+(define shared-lock (vector #f))
+(define-syntax atomically
+  (syntax-rules ()
+    ((_ e) (if (eq? processors 1) e
+               (begin (%hold!)
+                      (let spin () (if (not (%record-word-cas! shared-lock 0 #f #t)) (spin)))
+                      (let ((r e)) (vector-set! shared-lock 0 #f) (%let-go!) r))))))
+
 ;; ---- Fixnums
 ;; Those without ## check what they get, all of it, and that the result is a fixnum: errors as Gambit has them. tests/gerbil/same/same.py compares.
 (define (all? ok? type who l)             ; raises the error for the first that is not
@@ -179,8 +196,8 @@
 (define (uninterned-symbol? x) (and (symbol? x) (not (eq? x (string->symbol (symbol->string x))))))
 (define gensym-count -1)
 (define (gensym . prefix)
-  (set! gensym-count (+ gensym-count 1))
-  (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string gensym-count))))
+  (let ((n (atomically (begin (set! gensym-count (+ gensym-count 1)) gensym-count))))
+    (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string n)))))
 (define (symbol-hash s) (hash-of-bytes (symbol-name s)))
 (define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))
@@ -347,7 +364,12 @@
           ((number-vector? x) (number-vector-kind x))
           (else (hash x))))
   (of x 4))
-(define-own-structure macro-type-table type:table (new-table hash-table options) table? (1 hash-table-of set-hash-table-of!) (2 table-options set-table-options!))
+(define-own-structure macro-type-table type:table (new-table hash-table options plain) table? (1 hash-table-of set-hash-table-of!) (2 table-options set-table-options!)
+  (3 table-plain set-table-plain!))
+;; `plain': its test and hash are ours and fail for no key, so its operations can be atomic. Those of a program's own run as they are.
+(define (plain-test? options)
+  (let ((test (option test: options r7:equal?))) (or (eq? test eq?) (eq? test eqv?) (eq? test equal?) (eq? test r7:equal?))))
+(define-syntax on-table (syntax-rules () ((_ t e) (if (eq? processors 1) e (if (table-plain t) (atomically e) e)))))
 (define missing (list 'missing))
 (define (option name options default)
   (cond ((null? options) default) ((and (eq? (car options) name) (not (eq? (cadr options) absent))) (cadr options)) (else (option name (cddr options) default))))
@@ -371,7 +393,7 @@
   (cond ((not (and (pair? options) (pair? (cdr options)))) options)
         ((eq? (cadr options) absent) (options-given (cddr options)))
         (else (cons (car options) (cons (cadr options) (options-given (cddr options)))))))
-(define (make-table . all) (let ((options (options-given all))) (check-options options) (new-table (table-by options) options)))
+(define (make-table . all) (let ((options (options-given all))) (check-options options) (new-table (table-by options) options (plain-test? options))))
 (define (table-by options)
   (let ((test (option test: options r7:equal?)) (hash (option hash: options #f)))
     (if (not (procedure? test)) (raise-type-error 'PROCEDURE 'make-table options 2))
@@ -384,22 +406,22 @@
           (else (error "make-table: a test without a hash function")))))
 (define table-ref
   (case-lambda
-    ((t k default) (if (not (table? t)) (raise-type-error (macro-type-table) 'table-ref (list t k default) 1)) (hash-table-ref/default (hash-table-of t) k default))
-    ((t k) (let ((v (if (table? t) (hash-table-ref/default (hash-table-of t) k missing) (raise-type-error (macro-type-table) 'table-ref (list t k) 1))))
+    ((t k default) (if (not (table? t)) (raise-type-error (macro-type-table) 'table-ref (list t k default) 1)) (on-table t (hash-table-ref/default (hash-table-of t) k default)))
+    ((t k) (let ((v (if (table? t) (on-table t (hash-table-ref/default (hash-table-of t) k missing)) (raise-type-error (macro-type-table) 'table-ref (list t k) 1))))
              (if (eq? v missing) (set! v (option init: (table-options t) missing)))
              (if (eq? v missing) (raise (make-gambit-exception 'unbound-key-exception 'procedure 'table-ref 'arguments (list t k))) v)))))
 (define table-set!
-  (case-lambda ((t k v) (if (table? t) (hash-table-set! (hash-table-of t) k v) (raise-type-error (macro-type-table) 'table-set! (list t k v) 1)))
-    ((t k) (if (table? t) (hash-table-delete! (hash-table-of t) k) (raise-type-error (macro-type-table) 'table-set! (list t k) 1)))))
+  (case-lambda ((t k v) (if (table? t) (on-table t (hash-table-set! (hash-table-of t) k v)) (raise-type-error (macro-type-table) 'table-set! (list t k v) 1)))
+    ((t k) (if (table? t) (on-table t (hash-table-delete! (hash-table-of t) k)) (raise-type-error (macro-type-table) 'table-set! (list t k) 1)))))
 (define (table-length t) (if (not (table? t)) (raise-type-error (macro-type-table) 'table-length (list t) 1)) (hash-table-size (hash-table-of t)))
 (define (table-for-each f t) (hash-table-walk (hash-table-of t) f) (|##void|))
 (define (table-search f t)                ; the first result that is true
   (r7:call/cc (lambda (return) (hash-table-walk (hash-table-of t) (lambda (k v) (let ((x (f k v))) (if x (return x))))) #f)))
-(define (table-copy t) (new-table (hash-table-copy (hash-table-of t)) (table-options t)))
-(define (table->list t) (hash-table->alist (hash-table-of t)))
+(define (table-copy t) (new-table (on-table t (hash-table-copy (hash-table-of t))) (table-options t) (table-plain t)))
+(define (table->list t) (on-table t (hash-table->alist (hash-table-of t))))
 (define (list->table l . options)
   (let ((t (apply make-table options))) (for-each (lambda (p) (if (eq? (hash-table-ref/default (hash-table-of t) (car p) missing) missing) (table-set! t (car p) (cdr p)))) l) t))
 (define (table-merge! t from . theirs?)
-  (hash-table-walk (hash-table-of from) (lambda (k v) (if (or (and (pair? theirs?) (car theirs?)) (eq? (hash-table-ref/default (hash-table-of t) k missing) missing)) (hash-table-set! (hash-table-of t) k v))))
+  (hash-table-walk (hash-table-of from) (lambda (k v) (if (or (and (pair? theirs?) (car theirs?)) (eq? (table-ref t k missing) missing)) (table-set! t k v))))
   t)
 (define (table-merge t from . theirs?) (apply table-merge! (table-copy t) from theirs?))

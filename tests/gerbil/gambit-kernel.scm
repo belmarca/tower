@@ -102,8 +102,11 @@
 (define (|##values->list| x) (|##vector->list| x))
 (define (|##structure-type-set!| x type) (|##vector-set!| x 0 type))
 (define (|##f64vector-ref| v i) (f64vector-ref v i))
-(define (|##vector-cas!| v i new old)     ; the threads of Tower take turns, but not here
-  (let ((x (|##vector-ref| v i))) (if (eq? x old) (|##vector-set!| v i new)) x))
+;; -> what was there: eq to `old' if it is done. An element of a vector is where a field of a record is (runtime/c/word.h). Should
+;; the swap fail while `old' is there again, we try once more.
+(define (|##vector-cas!| v i new old)
+  (if (%record-word-cas! v i old new) old
+      (let ((x (|##vector-ref| v i))) (if (eq? x old) (|##vector-cas!| v i new old) x))))
 (define (|##force-out-of-line| p) (force p))
 (define (|##dynamic-wind| before during after) (dynamic-wind before during after))
 (define (|##call-with-current-continuation| f) (call/cc f))
@@ -112,9 +115,9 @@
 (define-record-type gcht (make-gcht table flags) gcht? (table gcht-table) (flags macro-gc-hash-table-flags))
 (define-numbers (macro-gc-hash-table-flag-weak-keys 1) (macro-gc-hash-table-flag-weak-vals 2) (macro-gc-hash-table-flag-mem-alloc-keys 16) (macro-gc-hash-table-flag-need-rehash 32))
 (define (|##gc-hash-table-allocate| size flags loads) (make-gcht (make-hash-table eq?) flags))
-(define (|##gc-hash-table-ref| t k) (hash-table-ref/default (gcht-table t) k unused))
+(define (|##gc-hash-table-ref| t k) (atomically (hash-table-ref/default (gcht-table t) k unused)))
 (define (|##gc-hash-table-set!| t k v)    ; #f: there was room
-  (if (eq? v absent) (hash-table-delete! (gcht-table t) k) (hash-table-set! (gcht-table t) k v))
+  (atomically (if (eq? v absent) (hash-table-delete! (gcht-table t) k) (hash-table-set! (gcht-table t) k v)))
   #f)
 (define (|##gc-hash-table-for-each| f t) (hash-table-walk (gcht-table t) f))
 (define (|##gc-hash-table-resize!| t loads) t)
