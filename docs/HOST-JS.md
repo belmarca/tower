@@ -19,6 +19,17 @@ and what we know about types and errors stays true.
     bin/tower --wasm prog.scm            # prog.wasm and prog.js
     node runtime/wasm/tower.js prog.wasm
 
+**Two targets in one file.** Tags, as above, give one procedure two bodies. Where more differs, `cond-expand` chooses whole forms, and what is
+not chosen is never looked at ([R7RS.md](R7RS.md#tower-syntax-cond-expand-for-one-target)):
+
+```scheme
+(cond-expand
+  (,(compilation-target? js)
+   (define-host (alert! (s string)) void (js "alert")))
+  (,(compilation-target? C)
+   (define (alert! s) (write-string s (current-error-port)))))
+```
+
 **The body** is read like this. A dotted name is applied to the parameters: so `(js "Date.now")` with none is a call, too. One that begins with a parameter, like `s.length`, is an expression, as in C the name of a parameter is that parameter. A text with `;` or the word `return` is statements. All else is an expression. The text of a constant is an expression.
 In expressions and statements the parameters are variables of the same names, which must be names in JavaScript. A `(wasm "...")` body, if there is one, is preferred: it needs no JavaScript.
 

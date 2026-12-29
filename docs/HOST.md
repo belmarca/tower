@@ -396,6 +396,16 @@ the address and thread sanitizers.
 
 *JavaScript.* A program for WebAssembly may have `(js "...")` bodies, which run in the JavaScript engine around it: see [HOST-JS.md](HOST-JS.md).
 
+*One procedure with two bodies* has both tags in one `define-host`, as `(c "hypot") (js "Math.hypot")`. For code that differs in more than
+the body, use [`cond-expand`](R7RS.md#tower-syntax-cond-expand-for-one-target), so that a file has C and JavaScript code and only that of the target
+is compiled:
+
+```scheme
+(cond-expand
+  (,(compilation-target? js) (define-host (title) string (js "document.title")))
+  (,(compilation-target? C) (define (title) "none")))
+```
+
 *WebAssembly* has no other language to write bodies in. There the body of a procedure or constant is one expression in the core language, with the
 operations of the compiler, and the parameters as variables:
 
