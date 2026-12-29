@@ -23,6 +23,20 @@ registers anew. 20 segments and 20 ordinary functions take 75 ms one kind after 
 other parts. There are no other parts, so src/run.scm writes them as `static`, and they are gone. In larger programs it matters less: without `preserve_none`, which we want, parts of the library would take 13 to 15% less, parts of
 the compiler nothing.
 
+## The library on demand
+
+A program of one line needs a fifth of the library or less, but the compiler read and expanded all of its 640 KB each time: 19 ms to read, 25 to expand, of some 100 for `--whole`, and of the 70 that `tower run`
+needed before gcc starts. Now (29 December 2026, src/on-demand.scm) it only looks where each form starts. For
+
+    (define (list-index pred l) ...)
+
+the item is `(define list-index LATER)`: LATER knows the place in the file, and is read and expanded when somebody asks for the value, which the optimizer does for what the program reaches. Forms that define several things or
+none that we can name so simply (records, macros, `define-primitive`, `case-lambda`) are expanded at once. The C is the same, byte for byte: `tests/compiler/on-demand.sh` compares it with that of `TOWER_WHOLE_LIBRARY=1`, for ten
+programs and for the compiler itself. What we have to know about a procedure without looking into it (is it assigned? can it find variables by name?) is a scan of the text and a short list; each time that the library is compiled, `check-later`
+expands it both ways, the last definition first, and compares. If it complains, it says what to do: mostly, that a local variable that is assigned needs another name than a global one.
+
+The REPL, the debugger, `tower record` and the library itself still expand everything.
+
 ## The development loop
 
 You change a line of the compiler, the library or the runtime, and want a system that works, soon. `make quick` does this. It was made faster on 29 December 2026.

@@ -85,25 +85,28 @@
 
 (define (expand-text path text library?)
   (let ((port (%make-input path #f text (string-length text)))
-        (previous source-file) (previous-path path-being-read))
+        (previous source-file) (previous-path path-being-read) (name (source-name path library?)))
     (define (include file library?)
       (let ((full (included-path file)))
         (if (and (not library?) (library-file? full)) '()
             (expand-file full library?))))
+    (define (previous!) (set! source-file previous) (set! path-being-read previous-path))
+    (if (eq? library? #t) (note-assigned-in-library! text))
+    (if (and (eq? library? #t) (on-demand-now?))
+        (let ((items (expand-library-text text path name include))) (previous!) items)
     (let loop ((items '()))
       (set! source-lines '())
       (set! path-being-read path)
-      (set! source-file (source-name path library?))
+      (set! source-file name)
       (announce-steps-in! source-file library?)
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
         (if (eof-object? form)
-            (begin (set! source-file previous)
-                   (set! path-being-read previous-path)
+            (begin (previous!)
                    (append-map (lambda (l) l) (reverse items)))
             (let ((new (expand-top form library? include)))
               (if (not (or library? (opening-form? form))) (set! unit-begun? #t))
-              (loop (cons new items))))))))
+              (loop (cons new items)))))))))
 
 ;; Procedures for the primitives that take a fixed number of arguments. Not for what takes only what is
 ;; known to be a flonum.
@@ -114,8 +117,10 @@
        (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
                (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
            '()
-           (let ((params (list-head '(a b c d e f) n)))
-             (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))))
+           (let* ((call (cons name (list-head '(a b c d e f) n))) (expand (lambda () (expand-top (list 'define-wrapper call call) #t #f))))
+             (if (not (on-demand-now?)) (expand)
+                 (let ((macros macro-table) (globals user-globals) (file source-file) (path path-being-read))
+                   (list (list 'define name (make-later (lambda () (as-this-library macros globals file path (lambda () (caddr (car (expand)))))) #f (list name))))))))))
    primitive-list))
 
 ;; ---- Two variables with one name ----------------------------------------------------------
@@ -144,6 +149,7 @@
   (define (new-name n) (table-ref new n n))
   (define (rename x)
     (match x
+      ((? later? x) (then-later x rename))
       (('global name) (list 'global (new-name name)))
       (('set-global! name e) (list 'set-global! (new-name name) (rename e)))
       (('define name e) (list 'define (new-name name) (rename e)))
@@ -174,6 +180,7 @@
            (write-string (string-append "note: this compiler does not understand Tower's own library, " library-directory
                                    "; if the sources are newer than build/, run make\n") stderr)
            (raise c))))
+  (if (not (on-demand-now?)) (set! those-that-wait '()))
   (let ((items (as-library (lambda ()
                  (split-clauses
                   (append (expand-part "all.scm")
@@ -185,6 +192,7 @@
     (set! library-procedures (defined-names items))
     (set! library-values (make-table))   ; for check-uses, below
     (note-values! library-values items)
+    (leave-to-library!)
     items))
 
 ;; Forget what we know about the global variables of the previous program.
@@ -252,10 +260,10 @@
         (apply warn-at use l))
       (cond ((or (warned? name) (table-ref library-variables written #f)))
             ((and (eq? nargs 'set!) (known? name))
-             (if (and (not (table-has? own written)) (not (string-prefix? "%" text)) (lambda-form? (table-ref library-values name #f)))
+             (if (and (not (table-has? own written)) (not (string-prefix? "%" text)) (lambda-form? (now (table-ref library-values name #f))))
                  (wrong! "set! of " text ", a procedure of the library, which may go on calling its own")))
             ((known? name)
-             (match (table-ref values name (table-ref library-values name #f))
+             (match (now (table-ref values name (table-ref library-values name #f)))
                (('lambda _ _ _ (? case-description body) _)
                 (let ((clauses (vector-ref (case-description body) 1)))
                   (if (and nargs (not (any (lambda (params) (fits? params (iota nargs))) clauses)))
@@ -306,7 +314,9 @@
 (define (then-exit program) (append program (list '(call (global exit) '0))))
 
 ;; The library alone, for executables made of modules that are linked to it.
-(define (compile-library exact?) (compile-library-items (expand-library exact?)))
+(define (compile-library exact?)
+  (check-later (lambda () (expand-library exact?)))
+  (compile-library-items (expand-library exact?)))
 (define (compile-library-items library)
   (note-library-symbols! library)
   (compile-items library '() (defined-names library)))
@@ -383,12 +393,13 @@
 ;; Calls of the library's procedures go straight to them, unless this code assigns the variable, or in
 ;; the debugger and the REPL, whose users may want to trace them. (Not so those of other modules, which can
 ;; be loaded again: there we look at the variable.)
+(define (linked-procedure? g) (and (global-linked? g) (lambda-form? (global-value g))))
 (define (lower-module library items)
   (define roots (names-of-others library items))
   (note-library-types! library)
   (for-each (lambda (i) (check-calls i #f)) items)
   (if (not (or open-calls? interactive?))
-      (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
+      (for-each (lambda (n) (let ((g (global-info n))) (if (and (global-fixed? g) (or (later? (global-any-value g)) (global-procedure? g))) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
   (let ((procs (improve-module (lower-program items) (and roots items) (or roots '()))))
@@ -413,7 +424,7 @@
                x))
   (define (named? name)
     (and (not (table-has? seen name))
-         (begin (table-set! seen name #t) (any by-name? (table-ref values name '())))))
+         (begin (table-set! seen name #t) (any (lambda (x) (if (later? x) (finds-by-name? x) (by-name? x))) (table-ref values name '())))))
   (define (value i) (if (eq? (car i) 'define) (caddr i) i))
   (cond ((or open-calls? interactive? steps? recorded?) #f)
         ((or this-unit keep-all? (pair? kept-names) (pair? (used-units))

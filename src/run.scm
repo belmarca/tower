@@ -506,7 +506,9 @@
   (define (parts path)
     (if (and (keep?) (cached-program path ".run" ".run.so" #f))
         (load-shared (our-copy (module-file path ".run.so")))
-        (let ((program (begin (if (not from-source?) (compile-modules-ahead! path)) (compile path compile-program report))) (units (used-units)))
+        (let ((program (begin (if (not from-source?) (compile-modules-ahead! path))
+                              ((if (keep?) with-library-on-demand (lambda (f) (f))) (lambda () (compile path compile-program report)))))
+              (units (used-units)))
           (if (and (keep?)
                    (keep-program path ".run" ".run.so" #f units
                      (lambda (new base shell)

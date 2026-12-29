@@ -74,6 +74,7 @@
                        r7rs
                        (if steps? (r7rs-library-file "schedules.scm" #t) '()))))
     (set! library-procedures (defined-names items))                                             ; a program calls them directly
+    (leave-to-library!)
     items))
 
 (define (note-program! module items) (void))         ; for the debugger: its top level, and all core forms
@@ -93,6 +94,7 @@
       (compile-module library (then-exit (append literals (set-uncaught program)))))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
+  (check-later (lambda () (r7rs-library (expand-library #t))))
   (compile-library-items (r7rs-library (expand-library #t))))
 
 ;; What a program is made from, for `cached-program' in src/run.scm, with absolute paths. main-directory: only then somebody wants to know.
