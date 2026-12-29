@@ -943,7 +943,7 @@ static void print_procedure(word f)
 ** one per primitive. */
 enum {
     K_QUOTE, K_IF, K_SET, K_LAMBDA, K_BEGIN, K_LET, K_LETREC,
-    K_DEFINE, K_DEFINE_MACRO, K_INCLUDE, K_DEFINE_PRIMITIVE,
+    K_DEFINE, K_DEFINE_MACRO, K_INCLUDE, K_DEFINE_PRIMITIVE, K_DECLARE,
     CORE_COUNT,
     /* Aliases that no program can shadow, for forms made by the compiler itself. */
     K_PRIVATE_LAMBDA = CORE_COUNT, K_PRIVATE_LETREC,
@@ -1378,6 +1378,10 @@ static void compile_form(word x, word name, int tail)
         return;
     case K_DEFINE:
         syntax_error("definition not at top level or at the start of a body", x);
+    case K_DECLARE:                           /* (declare ...) is for the compiler: we have one thread and check everything */
+        emit_constant(VOID);
+        finish(tail);
+        return;
     case K_DEFINE_MACRO: case K_INCLUDE: case K_DEFINE_PRIMITIVE:
         syntax_error("only allowed at top level", x);
     }
@@ -1439,6 +1443,10 @@ static void compile_step(void)
             task(T_BODY, tail, rest, b, NIL);
             return;
         }
+        case K_DECLARE:                       /* definitions may follow */
+            if (CDR(a) == NIL) break;
+            task(T_BODY, tail, CDR(a), b, NIL);
+            return;
         case K_DEFINE:                        /* visible at once, computed later */
             x = definition_to_binding(x);
             declare(FIRST(x));
@@ -2300,7 +2308,7 @@ static void initialize(void)
 {
     static const char *names[] = {            /* in the order of K_QUOTE... */
         "quote", "if", "set!", "lambda", "begin", "let", "letrec", "define", "define-macro",
-        "include", "define-primitive", "lambda", "letrec", "%trap", "overflow", "unbound", "call", "arity",
+        "include", "define-primitive", "declare", "lambda", "letrec", "%trap", "overflow", "unbound", "call", "arity",
     };
     const int primitive_count = sizeof primitives / sizeof *primitives;
     const char *stress = getenv("SEED_GC_STRESS");
