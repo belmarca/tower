@@ -243,7 +243,7 @@
     |##open-vector-pipe| |##open-vector| |##output-port-byte-position| |##output-port-char-position| |##output-port-column| |##output-port-line| |##output-port-readtable-set!|
     |##output-port-readtable| |##output-port-timeout-set!| |##output-port-width| |##output-port?| |##partition!| |##partition| |##path-directory| |##path-expand| |##path-extension| |##path-normalize|
     |##path-strip-directory| |##path-strip-extension| |##path-strip-trailing-directory-separator| |##path-strip-volume| |##path-volume| |##peek-char| |##peek-u8| |##port?| |##positive?|
-    |##pretty-print| |##println| |##print| |##process-pid| |##process-status| |##process-times| |##promise?| |##proper-list?| |##quotient| |##rational?| |##rationalize| |##read-all|
+    |##pretty-print| |##println| |##print| |##process-pid| |##process-statistics| |##process-status| |##process-times| |##promise?| |##proper-list?| |##quotient| |##rational?| |##rationalize| |##read-all|
     |##read-bytevector!| |##read-char| |##read-file-string-list| |##read-file-string| |##read-file-u8vector| |##read-substring| |##read-subu8vector| |##read-u8| |##readtable?| |##read| |##real-part|
     |##real?| |##remainder| |##remove| |##remq| |##replace-bit-field| |##reverse!| |##round-quotient| |##round-remainder| |##round/| |##round| |##s16vector-append| |##s16vector-concatenate|
     |##s16vector-copy!| |##s16vector-copy| |##s16vector-fill!| |##s16vector-set| |##s16vector-shrink!| |##s16vector-swap!| |##s32vector-append| |##s32vector-concatenate| |##s32vector-copy!|
@@ -286,7 +286,7 @@
           (rename (only (tower core) %thread %set-dynamic! %record-word-cas! %hold! %let-go! make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
-                        run-program list-directory wait-for-input wait-for-output %gc-count call/cc continuation-frames frame-name frame-position frame-variables)
+                        run-program list-directory wait-for-input wait-for-output %gc-count %usage call/cc continuation-frames frame-name frame-position frame-variables)
                   (call/cc core:call/cc)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)
                   (%record-word |##vector-ref|)
