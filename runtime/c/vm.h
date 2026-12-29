@@ -471,6 +471,17 @@ word *rt_drop_note(word *sp);
         w_; })
 
 
+/* A product that is rounded by itself: hidden from the C compiler, which could otherwise make one operation of it and a sum that follows
+   (-ffp-contract=fast is what GCC does without an ISO standard). No instruction. */
+#if defined(__x86_64__)
+# define IN_FLONUM_REGISTER "+x"
+#elif defined(__aarch64__)
+# define IN_FLONUM_REGISTER "+w"
+#else
+# define IN_FLONUM_REGISTER "+m"
+#endif
+static inline double ROUNDED(double x) { __asm__("" : IN_FLONUM_REGISTER(x)); return x; }
+
 /* ---- Complex numbers ------------------------------------------------------------------------- */
 
 /* The parts of (x + yi) / (u + vi) and the magnitude of x + yi, step by step as lib/r7rs/complex.scm computes them. gcc finds
