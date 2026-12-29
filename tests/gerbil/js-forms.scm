@@ -97,4 +97,7 @@
 (##global-var-set! made 5)
 (##global-var-set! (##make-global-var '##thread-heartbeat!) void)
 (show (##global-var-ref 'made-here) (##global-var? '##thread-heartbeat!))
+;; The text of a function from a macro, which is compiled into prog.js as one written in place is
+(define-syntax add-one (syntax-rules () ((_ x) ((function '#&"((_1) => (_1 + 1))") x))))
+(show (add-one 41))
 (exit 0)
