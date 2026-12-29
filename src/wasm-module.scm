@@ -7,7 +7,8 @@
 ;; A module's static data are put where the program's `$place' says, and its functions into new slots of the table. Both are
 ;; imported globals, which cost nothing in hot code. What is left to do is done by its function `_load', which it exports:
 ;; it adds these addresses to its data, looks up its symbols, tells the collector about its data and the debugger about its code,
-;; and returns the closure that runs its top-level forms.
+;; and returns the closure that runs its top-level forms. The lists of places that it goes through are kept as differences from the place
+;; before: they are long, and so compress to a tenth.
 
 ;; ---- The program -----------------------------------------------------------------------------------------------------
 
@@ -29,7 +30,9 @@
                                 (map (lambda (g) (list (car g) (cadr g))) wasm-globals)
                                 (map (lambda (name) (wasm-function-signature (wasm-runtime-function name))) (wasm-runtime-names))
                                 (list wasm-more-base wasm-base wasm-modules-table)
-                                wasm-program-assigned wasm-program-libraries wasm-program-own-names))))))
+                                wasm-program-assigned wasm-program-libraries wasm-program-own-names))
+                   ;; The second file of --eval-on-demand has copies of the program's own procedures: it fits the one program it was made with.
+                   (if wasm-eval-file (write wasm-eval-digest))))))
 ;; (name . number of parameters) of the procedures of the library that have code here: modules call them as what they import.
 (define (wasm-exported-entries)
   (map (lambda (name) (cons name (table-ref wasm-parameter-counts name #f)))
@@ -40,10 +43,32 @@
           (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
           (map (lambda (name) (list (symbol->string name) 0 (wasm-function-index (wasm-runtime-function name)))) (wasm-runtime-names))))
 (define (wasm-program-sections)
-  (list (cons "tower" (with-output-to-string
-                       (lambda () (write (list 'tower-base (wasm-interface-hash) wasm-program-assigned wasm-program-libraries wasm-program-own-names
-                                      (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (wasm-exported-entries))
-                                      (and (pair? names-to-keep) (map symbol->string names-to-keep)))))))))
+  (define interface
+    (with-output-to-string
+     (lambda () (write (append (list 'tower-base (wasm-interface-hash) wasm-program-assigned wasm-program-libraries wasm-program-own-names
+                                     (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (wasm-exported-entries))
+                                     (and (pair? names-to-keep) (map symbol->string names-to-keep)))
+                               ;; --eval-on-demand: the variables, and the procedures without one that are objects.
+                               (if wasm-eval-file (list (map symbol->string wasm-eval-has) (map symbol->string wasm-eval-procedures)) '()))))))
+  ;; With --eval-on-demand the program is for the web: what only the compiler of the second file reads is in a file beside it.
+  (if wasm-eval-file
+      (begin (let ((out (open-output-file (string-append wasm-output-name ".interface"))))
+               (write-string interface out)
+               (close-output-port out))
+             (list (cons "tower" (string-append "(tower-base " (number->string (wasm-interface-hash)) " )"))))
+      (list (cons "tower" interface))))
+
+;; The second file of --eval-on-demand does not compile again what the program has as code: it takes the program's procedure objects, which are
+;; all in one vector, so that they cost a few words each and no names. Those that the program only calls directly get their object here. Where
+;; the program uses one as a value, it has the object already, and it is the same one under the name in both files.
+(define (wasm-note-eval-procedures!)
+  (define (worth-taking? name)          ; a body of a few bytes costs less in the second file than an object here
+    (let ((f (and (table-ref wasm-eval-code name #f) (table-ref wasm-entries name #f))))
+      (and f (wasm-function-code f) (>= (wasm-bytes-fill (wasm-function-code f)) 50))))
+  (set! wasm-eval-procedures (filter (lambda (name) (or (table-ref (image-closures c-image) name #f) (worth-taking? name))) wasm-eval-procedures))
+  (let ((vector (image-object! (image-data c-image) 2 (map (lambda (name) (image-closure! c-image name)) wasm-eval-procedures)))
+        (symbol (image-symbol! c-image '%eval-closures)))
+    (array-put! (image-symbols-array c-image) (+ (cadr symbol) 1) vector)))
 
 ;; The section "tower" of a program, as a datum. Names of entries are strings: one may start with ##.
 (define (wasm-read-interface path)
@@ -55,7 +80,8 @@
     (if (>= position (string-length bytes)) (error "not a program that modules can be loaded into (--with-modules):" path))
     (let* ((id (byte!)) (size (number!)) (end (+ position size)))
       (if (and (= id 0) (let ((n (number!))) (let ((name (substring bytes position (+ position n)))) (set! position (+ position n)) (string=? name "tower"))))
-          (cdr (read (open-input-string (substring bytes position end))))
+          (let ((l (cdr (read (open-input-string (substring bytes position end))))))
+            (if (pair? (cdr l)) l (cdr (read (open-input-string (read-file (string-append path ".interface")))))))
           (begin (set! position end) (loop))))))
 
 ;; ---- A module ------------------------------------------------------------------------------------------------------------
@@ -144,9 +170,12 @@
            (codes-offset (+ pointers-offset (* 4 (length pointers))))
            (uses-offset (+ codes-offset (* 4 (length codes))))
            (linked-offset (+ uses-offset (* 8 (length symbol-uses))))
-           (words (append (reverse pointers) (reverse codes)
-                          (append-map (lambda (u) (list (car u) (+ linked-offset (* 4 (table-ref numbers (cdr u) #f))))) (reverse symbol-uses))
-                          (map (lambda (index) (* 8 index)) symbols))))       ; where the symbols are; then their addresses
+           (words (append (wasm-differences (reverse pointers) 0) (wasm-differences (reverse codes) 0)
+                          (let ((uses (reverse symbol-uses)))     ; where a symbol is used, and which: the two in turns
+                            (let both ((at (wasm-differences (map car uses) 0))
+                                       (of (wasm-differences (map (lambda (u) (+ linked-offset (* 4 (table-ref numbers (cdr u) #f)))) uses) 0)))
+                              (if (null? at) '() (cons (car at) (cons (car of) (both (cdr at) (cdr of)))))))
+                          (wasm-differences (map (lambda (index) (* 8 index)) symbols) 0))))       ; where the symbols are; then their addresses
       (let loop ((l words))
         (when (pair? l)
           (wasm-put-word! data (if (pair? (cdr l)) (cadr l) 0) (car l))
@@ -155,6 +184,10 @@
                      (list (length entries) (vector-length rows) code-table-offset (+ (* 8 (cadr main)) 2) info-offset
                            pointers-offset (length pointers) codes-offset (length codes) uses-offset (length symbol-uses) linked-offset
                            (length symbols))))))
+
+;; Each number less the one before it, as 32 bits.
+(define (wasm-differences l before)
+  (if (null? l) '() (cons (bitwise-and (- (car l) before) #xffffffff) (wasm-differences (cdr l) (car l)))))
 
 ;; The function `_load', and all the rest of the module. layout: the list above.
 (define (wasm-write-module! port data layout)
@@ -183,24 +216,29 @@
           (set i (i32.add i (i ,size)))
           (br ,again))))))
   (define (add-to offset count what)    ; to each u32 whose position is in the list
-    (over offset count 4 `((set p (i32.add (global.get data-base) (i32.load 0 i)))
-                           (i32.store 0 p (i32.add (i32.load 0 p) ,what)))))
+    (cons '(set p (global.get data-base))
+          (over offset count 4 `((set p (i32.add p (i32.load 0 i)))
+                                 (i32.store 0 p (i32.add (i32.load 0 p) ,what))))))
   (define statements
     `((global.set blame (i64.add (i64.shl (i64.extend_i32_u (i32.shr_u (i32.sub ,(data-at info-offset) (global.get descriptions)) (i 3))) (l 8)) (l #xB5)))
       ,@(add-to pointers-offset pointer-count '(global.get data-base))
       ,@(add-to codes-offset code-count '(i32.shl (global.get table-base) (i 3)))
       ;; The symbols; then what points to them. A global can only be set by its number, so that is one instruction for each.
+      (set q (global.get data-base))
       ,@(over linked-offset symbol-count 4
-              `((set p (call $link-symbol (i32.add (global.get data-base) (i32.load 0 i))))
-                (i32.store 0 i p)))
+              `((set q (i32.add q (i32.load 0 i)))
+                (i32.store 0 i (call $link-symbol q))))
       ,@(map (lambda (k) `(global.set ,(+ (length wasm-globals) k) (i32.load ,(+ linked-offset (* 4 k)) (global.get data-base))))
              (iota symbol-count))
+      (set p (global.get data-base))
+      (set q (global.get data-base))
       ,@(over uses-offset use-count 8
-              `((set p (i32.add (global.get data-base) (i32.load 0 i)))
-                (i32.store 0 p (i32.add (i32.load 0 (i32.add (global.get data-base) (i32.load 4 i))) (i 2)))))
+              `((set p (i32.add p (i32.load 0 i)))
+                (set q (i32.add q (i32.load 4 i)))
+                (i32.store 0 p (i32.add (i32.load 0 q) (i 2)))))
       (call $register-module (global.get data-base) ,(data-at (* 8 data-words)) (global.get table-base) (i ,slot-count) ,(data-at code-table-offset))
       (return (i64.extend_i32_u ,(data-at main-offset)))))
-  (wasm-define-function! load '(i i i) '(i end p) statements)
+  (wasm-define-function! load '(i i i i) '(i end p q) statements)
   (let ((imported (reverse wasm-module-imports)) (defined (reverse wasm-functions))
         (given (list-tail wasm-globals (- (length wasm-globals) 5))) (runtime (list-head wasm-globals (- (length wasm-globals) 5))))
     (wasm-number-functions! imported defined)
@@ -208,7 +246,10 @@
       (append (list (list "base" "memory" 2 #f) (list "base" "funcref" 1 #f))
               (map (lambda (g) (list "base" (symbol->string (car g)) 3 (list (cadr g) #t))) runtime)
               (map (lambda (g) (list "module" (symbol->string (car g)) 3 (list (cadr g) #f))) (list-head given 4))
-              (map (lambda (f) (list "base" (wasm-function-name f) 0 (wasm-function-signature f))) imported))
+              (map (lambda (f)
+                     (let ((place (wasm-import-place (string->symbol (wasm-function-name f)))))    ; a js body: from where the program has it
+                       (list (if place (car place) "base") (if place (cdr place) (wasm-function-name f)) 0 (wasm-function-signature f))))
+                   imported))
       defined #f #f
       (cons (list 'blame 'L 0 #t) (map (lambda (k) (list #f 'i 0 #t)) (iota symbol-count)))
       (list (list "_load" 0 (wasm-function-index load)))

@@ -161,8 +161,10 @@
       ((set) (wasm-asm (caddr x)) (wasm-byte! 33) (wasm-unsigned! (wasm-local-index (cadr x))))
       ((global.get) (wasm-byte! 35) (wasm-unsigned! (wasm-global-index (cadr x))))
       ((global.set) (wasm-asm (caddr x)) (wasm-byte! 36) (wasm-unsigned! (wasm-global-index (cadr x))))
-      ((i) (wasm-byte! 65) (wasm-put-signed! wasm-asm-code (cadr x)))
-      ((l) (wasm-byte! 66) (wasm-put-literal! wasm-asm-code (cadr x)))
+      ((i) (wasm-byte! 65) (wasm-put-signed! wasm-asm-code (cadr x))
+       (if (and wasm-note-calls (> (cadr x) 0)) (set! wasm-asm-refs (cons (cadr x) wasm-asm-refs))))
+      ((l) (wasm-byte! 66) (wasm-put-literal! wasm-asm-code (cadr x))
+       (if wasm-note-calls (wasm-note-literal! (cadr x))))
       ((d) (wasm-byte! 68) (wasm-put-word! wasm-asm-code (flonum-high (cadr x)) (flonum-low (cadr x))))
       ((block) (wasm-byte! 2) (wasm-byte! 64) (wasm-asm-inside (cadr x) (cddr x)) (wasm-byte! 11))
       ((loop) (wasm-byte! 3) (wasm-byte! 64) (wasm-asm-inside (cadr x) (cddr x)) (wasm-byte! 11))
@@ -193,6 +195,14 @@
       (else (let ((f (table-ref wasm-asm-special (car x) #f)))
               (if f (wasm-asm (f x)) (error "no such operation in WebAssembly:" x))))))))
 
+;; --cold: what a function's code may refer to: an address of static data, as a number, or a slot of the table, as -1 - its number. A word
+;; that has a slot in it then says so: (fix n slot), (raw high low slot). Of other numbers we take those that could be a pointer.
+(define wasm-asm-refs '())
+(define (wasm-note-literal! n)
+  (cond ((fixnum? n) (if (and (> n 0) (not (= (remainder n 8) 0))) (set! wasm-asm-refs (cons n wasm-asm-refs))))
+        ((eq? (car n) 'fix) (if (pair? (cddr n)) (set! wasm-asm-refs (cons (- -1 (caddr n)) wasm-asm-refs))))
+        ((pair? (cdddr n)) (set! wasm-asm-refs (cons (- -1 (cadddr n)) wasm-asm-refs)))))
+
 (define (wasm-put-literal! b n)
   (cond ((fixnum? n) (wasm-put-signed! b n))
         ((eq? (car n) 'fix) (wasm-put-signed-fix! b (cadr n)))
@@ -220,7 +230,7 @@
   (define calls-before wasm-late-calls)
   (wasm-put-unsigned! code (length locals))
   (for-each (lambda (t) (wasm-put-byte! code 1) (wasm-put-byte! code (wasm-value-type t))) locals)
-  (set! wasm-asm-code code) (set! wasm-asm-labels '())
+  (set! wasm-asm-code code) (set! wasm-asm-labels '()) (set! wasm-asm-refs '())
   (set! wasm-asm-locals (map cons names (iota (length names))))
   (if wasm-prologue (wasm-asm-all (wasm-prologue f)))
   (wasm-asm-all statements)
@@ -292,9 +302,13 @@
   (section 10 (lambda (b)
                 (many b functions
                       (lambda (f) (wasm-put-unsigned! b (wasm-bytes-fill (wasm-function-code f))) (wasm-put-bytes! b (wasm-function-code f))))))
-  (if data (section 11 (lambda (b)
-                         (wasm-put-byte! b 1) (wasm-put-byte! b 0) (put-at! b data-at)
-                         (wasm-put-unsigned! b (wasm-bytes-fill data)) (wasm-put-bytes! b data))))
+  (cond ((eq? data-at 'segments)          ; data: ((address . string of bytes) ...)
+         (if (pair? data)
+             (section 11 (lambda (b)
+                           (many b data (lambda (s) (wasm-put-byte! b 0) (put-at! b (list 'i (car s))) (wasm-put-name! b (cdr s))))))))
+        (data (section 11 (lambda (b)
+                            (wasm-put-byte! b 1) (wasm-put-byte! b 0) (put-at! b data-at)
+                            (wasm-put-unsigned! b (wasm-bytes-fill data)) (wasm-put-bytes! b data)))))
   (for-each (lambda (c) (section 0 (lambda (b) (wasm-put-name! b (car c)) (wasm-put-string! b (cdr c))))) custom)
   (if wasm-function-names?
       (section 0 (lambda (b)

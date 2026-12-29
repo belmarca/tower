@@ -42,6 +42,10 @@
 ;; What the runtime does not have yet ends the program when it is called, and not when it is compiled: the library mentions more than a program uses.
 (define (wasm-runtime-function name)
   (or (table-ref wasm-named name #f)
+      (and wasm-side-module (assq name (js-imports))          ; a body in the program's .js, which a module's code asks for as the program does
+           (let ((f (wasm-new-import (symbol->string name) (cdr (assq name (js-imports))))))
+             (table-set! wasm-named name f)
+             f))
       (let* ((e (assq name wasm-runtime)) (label (string->symbol (substring (symbol->string name) 1 (string-length (symbol->string name))))) (known (assq label runtime-procedures))
              (f ((if wasm-side-module wasm-new-import wasm-new-function) (symbol->string name)
                               (cond (e (string-append (list->string (map (lambda (p) (string-ref (symbol->string (cadr p)) 0)) (cadr e))) ">" (caddr e)))
@@ -64,7 +68,7 @@
           ,(cond ((equal? parameters '(sp hp x)) `(return_call $retry-return sp hp x ,bytes))
                  ((equal? parameters '(sp hp self)) (if (assq (string->symbol (substring (wasm-function-name f) 1 (string-length (wasm-function-name f)))) runtime-procedures)
                                                         (wasm-retry-tree f 'sp 'hp parameters bytes)
-                                                        `(return_call $retry-general sp hp self (l (fix ,(wasm-slot-of f))) ,bytes)))
+                                                        `(return_call $retry-general sp hp self ,(wasm-slot-literal (wasm-slot-of f)) ,bytes)))
                  (else (wasm-retry-tree f 'sp 'hp parameters bytes)))))))
 
 ;; For each signature two functions. One saves the arguments, and the number of the function that got them, in a frame
@@ -73,7 +77,7 @@
 (define wasm-retries (make-table))       ; signature -> function
 (define wasm-restarts (make-table))      ; signature -> the other one
 (define (wasm-retry-tree f sp hp parameters bytes)      ; parameters: trees, the first two are sp and hp
-  `(return_call ,(wasm-retry-function (wasm-function-signature f)) ,sp ,hp ,@(cddr parameters) ,(wasm-code-word `(l (fix ,(wasm-slot-of f))) (* 8 (wasm-slot-of f))) ,bytes))
+  `(return_call ,(wasm-retry-function (wasm-function-signature f)) ,sp ,hp ,@(cddr parameters) ,(wasm-code-word (wasm-slot-literal (wasm-slot-of f)) (* 8 (wasm-slot-of f))) ,bytes))
 (define (wasm-retry-function signature)
   (or (table-ref wasm-retries signature #f)
       (let* ((n (string-length signature)) (types (list-tail (string->list (substring signature 0 (- n 1))) 2)) (k (length types)) (size (* 8 (+ k 2)))
@@ -134,10 +138,13 @@
   (match w
     (('raw high low) `(l (raw ,high ,low)))
     (('pointer index tag array) (if wasm-side-module (wasm-module-pointer index tag array) `(l ,(+ (if (eq? array wasm-info) wasm-info-place wasm-base) (* 8 index) tag))))
-    (('code label) (let ((n (wasm-closure-code-slot label))) (wasm-code-word `(l (fix ,n)) (* 8 n))))
-    (('other-code label) (let ((n (wasm-slot-of (wasm-general-function label)))) (wasm-code-word `(l (fix ,n)) (* 8 n))))))
+    (('code label) (let ((n (wasm-closure-code-slot label))) (wasm-code-word (wasm-slot-literal n) (* 8 n))))
+    (('other-code label) (let ((n (wasm-slot-of (wasm-general-function label)))) (wasm-code-word (wasm-slot-literal n) (* 8 n))))))
+;; The number of a slot, as code has it. With --cold it says that it is one (see wasm-note-literal!).
+(define (wasm-slot-literal n) (if wasm-note-calls `(l (fix ,n ,n)) `(l (fix ,n))))
 ;; The word of a slot, as frames have it.
-(define (wasm-frame-word f) (wasm-code-word `(l ,(+ 4 (* 8 (wasm-slot-of f)))) (+ 4 (* 8 (wasm-slot-of f)))))
+(define (wasm-frame-word f) (let ((n (wasm-slot-of f))) (wasm-code-word (wasm-frame-literal n) (+ 4 (* 8 n)))))
+(define (wasm-frame-literal n) (let ((word (+ 4 (* 8 n)))) (if wasm-note-calls `(l (raw 0 ,word ,n)) `(l ,word))))
 ;; Under --no-eval, a global variable that the program assigns and that it names in no other way needs no name (see image-names-later? in
 ;; image.scm). One that it never assigns keeps it, for the message that says it is unbound.
 (define wasm-assigned (make-table))
@@ -178,8 +185,8 @@
   (table-set! wasm-asm-special 'test-space (lambda (x) (wasm-asm-test (cadr x) #f)))
   (table-set! wasm-asm-special 'test-space-quiet (lambda (x) (wasm-asm-test (cadr x) #t)))
   (table-set! wasm-asm-special 'start-over (lambda (x) (car (caddr (wasm-asm-test (cadr x) #f)))))        ; without a test: see $pause
-  (table-set! wasm-asm-special 'code (lambda (x) `(l ,(+ 4 (* 8 (wasm-slot-of (named (cadr x))))))))
-  (table-set! wasm-asm-special 'entry (lambda (x) `(l (fix ,(wasm-slot-of (named (cadr x))))))))
+  (table-set! wasm-asm-special 'code (lambda (x) (wasm-frame-literal (wasm-slot-of (named (cadr x))))))
+  (table-set! wasm-asm-special 'entry (lambda (x) (wasm-slot-literal (wasm-slot-of (named (cadr x)))))))
 
 ;; ---- For debuggers ----------------------------------------------------------------------------------------------
 
@@ -883,6 +890,7 @@
   (reset-backend!)
   (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
+  (set! image-noted-array (and (wasm-splitting?) wasm-cold-names (image-data c-image))) (set! image-starts '())
   (forget-inlined!)
   (set! image-names-later? (and no-eval? (not wasm-with-modules?) (not wasm-side-module) (not (wasm-splitting?))))
   (set! image-mentioned (make-table)) (set! image-unnamed '()) (set! wasm-assigned (make-table))
@@ -927,6 +935,7 @@
   (set! wasm-function-named (lambda (name) (if (pair? name) (wasm-entry-function (cadr name)) (wasm-runtime-function name))))
   (for-each wasm-write-procedure! procs)
   (for-each (lambda (s) (image-constant! c-image (image-data c-image) (car s))) (cadr program))      ; a program may ask for these by a name that it computes
+  (if wasm-eval-file (wasm-note-eval-procedures!))
   (if wasm-side-module (wasm-finish-side-module! port)
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
         (back (and (pair? js-signatures) (wasm-runtime-function '_back)))
@@ -945,7 +954,9 @@
                               (again now))))
                         (wasm-make-stubs! (wasm-cold-procedures candidates procs (reverse wasm-functions)
                                             (lambda (f) (or (table-ref wasm-named (string->symbol (wasm-function-name f)) #f)
-                                                            (string-prefix? "retry " (wasm-function-name f)) (string-prefix? "restart " (wasm-function-name f)))))))
+                                                            (string-prefix? "retry " (wasm-function-name f)) (string-prefix? "restart " (wasm-function-name f)))))
+                                          ;; what modules import by name
+                                          (if wasm-with-modules? (map (lambda (e) (wasm-entry-function (car e))) (wasm-exported-entries)) '())))
                       #f))
            (array (image-data c-image)) (data (wasm-new-bytes)))
       ;; Closures in the data can be the only ones to mention a function; so words are made until there is nothing new.
@@ -970,6 +981,8 @@
         (match (cadr t)
           (('raw high low) (wasm-put-word! data high low))
           (('fix n) (wasm-put-word! data 0 (* 8 n)))
+          (('fix n slot) (wasm-put-word! data 0 (* 8 n)))
+          (('raw high low slot) (wasm-put-word! data high low))
           (n (wasm-put-word! data 0 n))))
       (for-each put-tree! trees)
       (let ((end (+ wasm-base (* 8 (length trees)))) (n (length all-symbols)))
@@ -986,11 +999,13 @@
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
                                              (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())))))
       (if split
-          (wasm-write-split split port data pages entry-points)
+          (wasm-write-split split port data pages (if wasm-with-modules? wasm-program-exports entry-points) (if wasm-with-modules? (wasm-program-sections) '()))
       (wasm-write port wasm-base data pages
-                  (cond (wasm-with-modules? (wasm-program-exports))
-                        (wasm-cold-record? (cons (list "wasm-profile" 3 (wasm-global-index 'wasm-profile)) (entry-points)))
-                        (else (entry-points)))
-                  (cond (wasm-with-modules? (wasm-program-sections))
-                        (wasm-cold-record? (list (cons "profile" (string-append* (map (lambda (name) (string-append name "\n")) (reverse wasm-recorded))))))
-                        (else '())))))))))
+                  (let ((l (if wasm-with-modules? (wasm-program-exports) (entry-points))))
+                    (if wasm-cold-record?
+                        (wasm-distinct-exports (cons (list "wasm-profile" 3 (wasm-global-index 'wasm-profile)) l))
+                        l))
+                  (append (if wasm-with-modules? (wasm-program-sections) '())
+                          (if wasm-cold-record?
+                              (list (cons "profile" (string-append* (map (lambda (name) (string-append name "\n")) (reverse wasm-recorded)))))
+                              '())))))))))

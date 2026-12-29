@@ -721,7 +721,9 @@
         const coming = expect(Promise.resolve()
             .then(() => (host.fetch || host.load)(modulePath(path)))
             .then(bytes => WebAssembly.compile(bytes))
-            .then(module => { f.module = module; }, error => { f.error = error; })
+            // Instantiated here: a page refuses to do that at once for more than 8 MB. What it needs of the program is at hand while the program waits.
+            .then(async module => { f.instance = await WebAssembly.instantiate(module, moduleImports(module)); })
+            .catch(error => { f.error = error; })
             .then(() => { f.id = 0; promises.delete(coming.id); }));           // whoever waits finds no such promise, and goes on
         return f.id = coming.id;
     }
@@ -813,27 +815,35 @@
         bytesAt(buffer, bytes.length).set(bytes);
         return bytes.length;
     }
+    // What a module is instantiated with: a place for its data and slots for its functions, both of the sizes that it names. Those of a module that does
+    // not fit this program are not looked for.
+    function moduleImports(module) {
+        const wanted = interfaceOf();
+        if (!wanted) throw new Error("this program was not made for modules: see --with-modules");
+        const sizes = /^\(tower-module (-?\d+) (\d+) (\d+)\)/.exec(about(module));
+        if (!sizes || sizes[1] !== wanted[1]) throw new Error("not a module for this program");
+        const data = program.exports.$place(Number(sizes[2])) >>> 0, table = takeSlots(Number(sizes[3]));
+        return { ...imported, base: program.exports,                        // imported: the js bodies are the program's
+            module: { "data-base": data, data64: BigInt(data), "table-base": table, code64: BigInt(8 * table) } };
+    }
     function loadModule(p, n, buffer, size) {
         const path = text(bytesAt(p, n));
-        let module, sizes;
+        let instance;
         if (loaded.has(path)) { view().setBigInt64(buffer >>> 0, 0n, true); return 0; }
         try {
-            const wanted = interfaceOf();
-            if (!wanted) throw new Error("this program was not made for modules: see --with-modules");
             const f = fetched.get(path);
             if (f && !f.id) fetched.delete(path);
             if (f && f.error) throw f.error;
-            module = f && f.module || new WebAssembly.Module(host.load(modulePath(path)));
-            sizes = /^\(tower-module (-?\d+) (\d+) (\d+)\)/.exec(about(module));
-            if (!sizes || sizes[1] !== wanted[1]) throw new Error("not a module for this program");
+            instance = f && f.instance;
+            if (!instance) {                        // not fetched in a promise: it is read and instantiated at once
+                const module = new WebAssembly.Module(host.load(modulePath(path)));
+                instance = new WebAssembly.Instance(module, moduleImports(module));
+            }
         } catch (e) {
             const message = utf8(path + ": " + String(e && (e.code || e.message) || e)).subarray(0, size);
             bytesAt(buffer, message.length).set(message);
             return message.length;
         }
-        const data = program.exports.$place(Number(sizes[2])) >>> 0, table = takeSlots(Number(sizes[3]));
-        const instance = new WebAssembly.Instance(module, { base: program.exports,
-            module: { "data-base": data, data64: BigInt(data), "table-base": table, code64: BigInt(8 * table) } });
         loaded.add(path);                           // before it runs: modules may load each other
         const run = instance.exports._load();
         view().setBigInt64(buffer >>> 0, run, true);

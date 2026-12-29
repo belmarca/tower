@@ -86,6 +86,39 @@ In the benchmark (a Gerbil app of ours, 293 names, its 70 modules), with the swi
 (1.19 MB with brotli) to 6.18 MB (0.77 MB); without the switches from 15.17 MB (1.96 MB) to 14.46 MB (1.86 MB), because `eval` keeps the library.
 - No memory for a module is given back. What is loaded stays.
 
+## eval on demand
+
+    tower-r7rs --wasm --eval-on-demand program.eval.wasm program.scm -o program.wasm
+    tower-r7rs --wasm --base program.wasm program.scm -o program.eval.wasm     # the same program again
+
+The first file is about what `--no-eval` makes: in place of `eval`, `load` and the environments are small procedures, which fetch the second file, run it once and call
+what it has then defined under their names. The second file is a side module with the evaluator, what the program consists of, and the definitions of the library and
+the program that the first file has no variable for. The second command reads `program.wasm.interface`, which the first one writes; it is not for the server.
+
+- A variable that the first file reads or writes is the same one in both: symbols are linked by name, and the second file does not define it again. So parameters,
+  tables and ports exist once, and a `set!` from before the load stays.
+- A procedure that the program uses as a value is the same object in both (they are in one vector, by number), so `eq?` tables work.
+- A procedure that the first file only calls directly is in the same vector, and the second file takes it from there instead of compiling it again;
+  only small ones are copied. A copy cannot be told apart, as such a procedure has no state and no one holds it.
+- The second file fits the one program it was made with: the hash of the interface covers the program.
+- A thread that evaluates while another one loads waits. A fetch that failed is made again by the next call. In a call from JavaScript, where nothing can
+  wait, `eval` raises an error that can be caught if the file is not there yet.
+- `js` bodies are all in the program's `.js`, also those that only evaluated code calls: the second file asks for them there.
+
+The second file can be two, by what a few typical evals need:
+
+    tower-r7rs --wasm --base program.wasm program.scm --eval-record -o program.eval.wasm    # then run the program, and let it evaluate
+    tower-r7rs --wasm --base program.wasm program.scm --eval-profile evals -o program.eval.wasm
+    tower-r7rs --wasm --base program.wasm program.scm --eval-profile evals --eval-rest -o program.eval.rest.wasm
+
+While the recording runs, `(symbol-value '%eval-ran)` (of `(tower core)`) is the list of names that have been called; write them to `evals`, one to a line, as
+`tests/wasm/eval-parts.scm` does. In the second file then, a procedure that is not listed is a small one that fetches `program.eval.rest.wasm` and calls
+again. Only procedures that no code assigns and that setting up the file does not mention can move. What reports errors in evaluated code stays, so that
+a rest that cannot be had is an error like others: it can be caught, and the next call fetches again. An `eval` that was in the middle of its work then
+may have left something half done.
+
+Not yet: the second file is large (the calls in it go through variables).
+
 ## Order
 
 1. A program and one side module by hand: memory, table, globals, data, symbols, one procedure called each way, an error in it with a backtrace, many collections while its constants are in use.
@@ -183,6 +216,11 @@ One program in two files. `--cold-record` makes a program that notes which proce
 `--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
 that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran; a name that the program does not
 have means a stale list, and is an error.
+
+The first file has what its own procedures lead to. A procedure of the second file has a stub only if something in the first one calls it or
+holds its slot; the second file fills the other slots when it comes, and its "any arguments" function goes with the procedure. Static data that
+only the second file's code leads to is in its data segment, at the address it has anyway: nobody can see it before the file is there. The symbols
+all stay in the first file (`string->symbol` must find them), and so do the descriptions of all procedures and what they refer to: a later step.
 
 Both files carry a digest of the two, so that a second file of another build is refused ("the cold part is of another build"): an open or cached
 page would else link a new second file to an old first. With `--cold-digest-name` the second is `p.cold.DIGEST.wasm`, so a deploy can keep both

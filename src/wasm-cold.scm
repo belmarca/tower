@@ -42,6 +42,7 @@
   (table-keys seen))
 
 (define wasm-calls-of (make-table))       ; index of a function -> its calls, as wasm-late-calls
+(define wasm-refs-of (make-table))        ; and what it may refer to, as wasm-asm-refs
 (define wasm-rooted '())                  ; labels that trees of the runtime take the slot of
 (define wasm-recorded '())                ; --cold-record: names of procedures, the last one first
 (define wasm-recorded-number (make-table))
@@ -51,10 +52,11 @@
     (if space (substring function-name 0 space) function-name)))
 
 (define (wasm-cold-reset!)
-  (set! wasm-calls-of (make-table)) (set! wasm-rooted '()) (set! wasm-recorded '()) (set! wasm-recorded-number (make-table)))
+  (set! wasm-calls-of (make-table)) (set! wasm-refs-of (make-table)) (set! wasm-rooted '()) (set! wasm-recorded '()) (set! wasm-recorded-number (make-table)))
 
 ;; Called by wasm-define-function!: what was added to wasm-late-calls while f was assembled.
 (define (wasm-note-calls! f before)
+  (table-set! wasm-refs-of (wasm-function-index f) wasm-asm-refs)
   (table-set! wasm-calls-of (wasm-function-index f)
               (let loop ((l wasm-late-calls)) (if (eq? l before) '() (cons (car l) (loop (cdr l)))))))
 (define (wasm-calls f) (table-ref wasm-calls-of (wasm-function-index f) '()))
@@ -183,39 +185,108 @@
 (define (wasm-run-todo!)
   (let loop () (when (pair? wasm-todo) (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop)))))
 
-;; Which functions move, and the stubs for them. Before the data and the table of descriptions are made: a stub may take a slot. Returns what
-;; wasm-write-split needs: the functions that move, with their code and calls, and which of them have a stub.
-(define (wasm-make-stubs! cold)
-  (define (cold? f)
-    (and (table-ref cold (wasm-procedure-name-of (wasm-function-name f)) #f)
-         (not (string-suffix? " (any arguments)" (wasm-function-name f)))))
+;; What of the second file the first one has to know: the functions that need a stub, and the static data that nothing in the first file refers
+;; to, which can then wait. The first file has: the functions that stay, the symbols, the descriptions, and what these lead to. A function that
+;; moves needs a stub if something there calls it or holds its slot; the second file fills the slots of the others when it comes.
+;; forced: functions that need a stub in any case. Returns (needs-stub . ((first . end) ...)), the ranges of words of the data that move.
+(define (wasm-cold-reach functions in-cold forced)
+  (define data (image-data c-image))
+  (define size (array-size data))
+  (define starts (list->vector (reverse image-starts)))        ; where the objects begin, ascending
+  (define count (vector-length starts))
+  (define reached (make-vector count #f))
+  (define needs-stub (make-table))        ; index of a function -> #t
+  (define by-slot (make-vector wasm-slot-count #f))
+  (define todo '())                       ; objects whose words are to be looked at
+  (define (object-of i)                   ; the last one that begins at or before word i
+    (let loop ((low 0) (high (- count 1)))
+      (if (= low high) low
+          (let ((middle (quotient (+ low high 1) 2)))
+            (if (<= (vector-ref starts middle) i) (loop middle high) (loop low (- middle 1)))))))
+  (define (word-of! i)
+    (if (< i size)
+        (let ((k (object-of i)))
+          (if (not (vector-ref reached k)) (begin (vector-set! reached k #t) (set! todo (cons k todo)))))))
+  (define (function! f) (if (table-ref in-cold (wasm-function-index f) #f) (table-set! needs-stub (wasm-function-index f) #t)))
+  (define (slot! n) (if (< n (vector-length by-slot)) (let ((f (vector-ref by-slot n))) (if f (function! f)))))
+  (define (look! w)                       ; a word of the image
+    (match w
+      (('pointer index tag array) (if (eq? array data) (word-of! index)))
+      (('code label) (slot! (wasm-closure-code-slot label)))
+      (('other-code label) (slot! (wasm-slot-of (wasm-general-function label))))
+      (_ #f)))
+  (for-each (lambda (f) (if (wasm-function-slot f) (vector-set! by-slot (wasm-function-slot f) f))) functions)
+  (for-each (lambda (f)
+              (if (not (table-ref in-cold (wasm-function-index f) #f))
+                  (begin
+                    (for-each (lambda (call) (function! (cddr call))) (wasm-calls f))
+                    (for-each (lambda (r)
+                                (cond ((< r 0) (slot! (- -1 r)))
+                                      ((and (>= r wasm-base) (< r (+ wasm-base (* 8 size)))) (word-of! (quotient (- r wasm-base) 8)))))
+                              (table-ref wasm-refs-of (wasm-function-index f) '())))))
+            functions)
+  (for-each function! forced)
+  (for-each (lambda (e) (look! (cdr e))) (table->list (image-symbols c-image)))   ; all of them: string->symbol has to find them
+  (let loop ((i 0)) (when (< i (array-size wasm-info)) (look! (vector-ref (array-words wasm-info) i)) (loop (+ i 1))))
+  (let visit ()
+    (when (pair? todo)
+      (let* ((k (car todo)) (end (if (< (+ k 1) count) (vector-ref starts (+ k 1)) size)))
+        (set! todo (cdr todo))
+        (let loop ((i (vector-ref starts k))) (when (< i end) (look! (vector-ref (array-words data) i)) (loop (+ i 1))))
+        (visit))))
+  (cons needs-stub
+        (let loop ((k (- count 1)) (ranges '()))
+          (if (< k 0) ranges
+              (let ((start (vector-ref starts k)) (end (if (< (+ k 1) count) (vector-ref starts (+ k 1)) size)))
+                (loop (- k 1) (cond ((vector-ref reached k) ranges)
+                                    ((and (pair? ranges) (= (car (car ranges)) end)) (cons (cons start (cdr (car ranges))) (cdr ranges)))
+                                    (else (cons (cons start end) ranges)))))))))
+
+;; The segments for the bytes of s from `from' to `to', which belong at wasm-base + that: without the longer runs of zeros, as memory starts so.
+(define (wasm-data-segments s from to)
+  (define (zero? i) (char=? (string-ref s i) #\nul))
+  (let loop ((i from) (segments '()))
+    (cond ((= i to) (reverse segments))
+          ((zero? i) (loop (+ i 1) segments))
+          (else (let run ((j (+ i 1)) (end (+ i 1)))           ; end: after the last byte that is not zero
+                  (if (and (< j to) (< (- j end) 16))
+                      (run (+ j 1) (if (zero? j) end (+ j 1)))
+                      (loop end (cons (cons (+ wasm-base i) (substring s i end)) segments))))))))
+
+;; Which functions and data move, and the stubs for them. Before the data and the table of descriptions are made: a stub may take a slot.
+;; Returns what wasm-write-split needs: the functions that move, with their code and calls, which of them have a stub, and the data that moves.
+(define (wasm-make-stubs! cold forced)
+  (define (cold? f) (table-ref cold (wasm-procedure-name-of (wasm-function-name f)) #f))
   (define all (reverse wasm-functions))
   (define moved (filter cold? all))
   (define in-cold (make-table))           ; index of a function -> #t
-  (define needs-stub (make-table))
   (for-each (lambda (f) (table-set! in-cold (wasm-function-index f) #t)) moved)
-  (for-each (lambda (f)
-              (if (not (table-ref in-cold (wasm-function-index f) #f))
-                  (for-each (lambda (call)
-                              (if (table-ref in-cold (wasm-function-index (cddr call)) #f)
-                                  (table-set! needs-stub (wasm-function-index (cddr call)) #t)))
-                            (wasm-calls f))))
-            all)
-  (for-each (lambda (f)                   ; a procedure whose slot others may hold, not only itself
-              (if (and (wasm-function-slot f) (string=? (wasm-function-name f) (wasm-procedure-name-of (wasm-function-name f))))
-                  (table-set! needs-stub (wasm-function-index f) #t)))
-            moved)
-  (let ((bodies (map (lambda (f) (list f (wasm-function-code f) (wasm-calls f))) moved)))
+  (let* ((reach (wasm-cold-reach all in-cold forced))
+         (needs-stub (car reach))
+         (bodies (map (lambda (f) (list f (wasm-function-code f) (wasm-calls f))) moved)))
     (for-each (lambda (f) (if (table-ref needs-stub (wasm-function-index f) #f) (wasm-make-stub! f))) moved)
     (wasm-run-todo!)
-    (list bodies in-cold needs-stub)))
+    (list bodies in-cold needs-stub (cdr reach))))
+
+;; (name kind index) ...: the first of each name.
+(define (wasm-distinct-exports l)
+  (define seen (make-table))
+  (filter (lambda (e) (and (not (table-ref seen (car e) #f)) (begin (table-set! seen (car e) #t) #t))) l))
 
 ;; Writes the first file to port and the second beside it. exports: of the first, but functions, given when it is numbered.
-(define (wasm-write-split split port data pages exports)
+(define (wasm-write-split split port data pages exports custom)
   (define first-bytes #f)
   (define bodies (car split))
   (define in-cold (cadr split))
   (define needs-stub (caddr split))
+  (define cold-ranges (cadddr split))     ; words of the data
+  (define all-data (substring (wasm-bytes-string data) 0 (wasm-bytes-fill data)))
+  (define first-data                      ; all but those words
+    (let loop ((from 0) (ranges cold-ranges) (segments '()))
+      (if (null? ranges)
+          (apply append (reverse (cons (wasm-data-segments all-data from (string-length all-data)) segments)))
+          (loop (* 8 (cdr (car ranges))) (cdr ranges) (cons (wasm-data-segments all-data from (* 8 (car (car ranges)))) segments)))))
+  (define second-data (apply append (map (lambda (r) (wasm-data-segments all-data (* 8 (car r)) (* 8 (cdr r)))) cold-ranges)))
   (define wasi (map (lambda (e) (let ((place (or (wasm-import-place (car e)) (cons "wasi_snapshot_preview1" (symbol->string (car e))))))
                                   (list (car place) (cdr place) 0 (cdr e))))
                     wasm-imports))
@@ -249,11 +320,12 @@
       (for-each (lambda (f) (if (wasm-function-slot f) (vector-set! slots (wasm-function-slot f) f))) main)
       (set! first-bytes (wasm-written (lambda (port) (wasm-write-sections port wasi (append main (list absent)) wasm-slot-count pages
         (map (lambda (g) (list (car g) (cadr g) (caddr g) #t)) wasm-globals)
-        (append (exports)
-                (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
-                (list (list "funcref" 1 0))
-                (map (lambda (f) (list (string-append "f:" (wasm-function-name f)) 0 (wasm-function-index f))) wanted))
-        '(i 1) (cdr (vector->list slots)) (list 'i wasm-base) data '())))))
+        (wasm-distinct-exports     ; what a program with modules exports names the globals and the table, too
+         (append (exports)
+                 (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
+                 (list (list "funcref" 1 0))
+                 (map (lambda (f) (list (string-append "f:" (wasm-function-name f)) 0 (wasm-function-index f))) wanted)))
+        '(i 1) (cdr (vector->list slots)) 'segments first-data custom)))))
     ;; The second file
     (let* ((imports (append wasi
                             (list (list "main" "memory" 2 #f) (list "main" "funcref" 1 #f))
@@ -273,7 +345,7 @@
                       (loop (cdr calls) (cdr olds)))))
                 bodies targets)
       (let* ((second-bytes (wasm-written (lambda (port)
-                                           (wasm-write-sections port imports defined #f #f '() '() #f (wasm-segments defined) #f #f '()))))
+                                           (wasm-write-sections port imports defined #f #f '() '() #f (wasm-segments defined) 'segments second-data '()))))
              (digest (wasm-cold-digest first-bytes second-bytes))
              (out (open-output-file (wasm-cold-file-name wasm-output-name digest))))
         (write-string first-bytes port)
