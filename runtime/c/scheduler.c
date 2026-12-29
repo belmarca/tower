@@ -481,18 +481,78 @@ static void wake_watchman(void)
     if (watching && !alarmed) alarmed = 1, poll_alarm(1);
 }
 
-/* Call after adding a thread to a queue. */
-void wake_somebody(void)
+/*
+** The processors are started one after the other, when there is work for them: a program with a few threads that mostly wait
+** needs one or two of 16, and each costs an OS thread and a region.
+*/
+static int wanted;                                      /* how many there may be; 0 as long as there are no threads */
+static int starting;                                    /* one is on its way; it will look for work */
+static void *run_processor(void *);
+
+static int start_another(void)
+{
+    pthread_t t;
+    int most = __atomic_load_n(&wanted, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&processor_count, __ATOMIC_RELAXED) >= most || __atomic_exchange_n(&starting, 1, __ATOMIC_SEQ_CST)) return 0;
+    /* Now nobody else starts one; and processor_count is right, as it changes before `starting'. */
+    if (__atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) >= most) { __atomic_store_n(&starting, 0, __ATOMIC_RELEASE); return 0; }
+    if (pthread_create(&t, NULL, run_processor, NULL)) {
+        __atomic_store_n(&wanted, 0, __ATOMIC_RELAXED); /* the system allows no more: then we do with these */
+        __atomic_store_n(&starting, 0, __ATOMIC_RELEASE);
+        return 0;
+    }
+    pthread_detach(t);
+    return 1;
+}
+
+/* Call after adding a thread to a queue. Returns true if somebody had to be woken for it. */
+int wake_somebody(void)
 {
     /* Either we see that a processor is idle or searching, or it sees the thread
     ** we added when it looks at the queues one last time: hence this fence, and
     ** its counterparts in search() and next_thread(). */
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    if (__atomic_load_n(&searching, __ATOMIC_RELAXED) || !__atomic_load_n(&idle, __ATOMIC_RELAXED)) return;
+    if (__atomic_load_n(&searching, __ATOMIC_RELAXED)) return 0;
+    if (!__atomic_load_n(&idle, __ATOMIC_RELAXED)) return start_another();
     pthread_mutex_lock(&idle_lock);
     if (idle > watching) pthread_cond_signal(&work);
     else wake_watchman();
     pthread_mutex_unlock(&idle_lock);
+    return 1;
+}
+
+/*
+** Is it worth it? To wake a processor takes some microseconds, here and there. If all it finds is a thread that passes on a message and
+** waits again, that was a waste; worse, two threads that talk to each other are now on two processors, and have to wake one for each word. Nobody
+** knows beforehand what a thread will do. So we learn it: a processor may wake others for its threads only WAKES times, until one that
+** has taken some of them was busy for longer than that costs; then WAKES times again. If it may not, its threads wait for their turn
+** here, or for the ticker: at each tick it wakes somebody as long as there is a thread that waits anywhere, and each
+** processor may try once more. So threads that have something to do are on all processors at once; those that only talk to each other stay on
+** one, and are as fast as if there were no others.
+*/
+#define WAKES  4
+#if defined(__x86_64__)
+# define CYCLES()  __builtin_ia32_rdtsc()               /* only compared with others of the same processor */
+# define WORTH     50000                                /* 10 to 20 microseconds */
+#else
+# define CYCLES()  clock_ns()
+# define WORTH     15000
+#endif
+
+static inline void wake_for_ours(struct processor *P)
+{
+#ifndef NO_SECOND_LOOK
+    if (__atomic_load_n(&P->wakes, __ATOMIC_RELAXED) <= 0) return;
+#endif
+    if (wake_somebody()) __atomic_fetch_sub(&P->wakes, 1, __ATOMIC_RELAXED);       /* one that helped may write it, too */
+}
+
+/* P has taken threads from another one, and has nothing to do any more. Did it pay? */
+static inline void note_help(struct processor *P)
+{
+    if (!P->helped) return;
+    if (CYCLES() - P->helping_since > WORTH) __atomic_store_n(&P->helped->wakes, WAKES, __ATOMIC_RELAXED);
+    P->helped = NULL;
 }
 
 /* We hold idle_lock. */
@@ -611,6 +671,7 @@ static void new_tick(struct processor *P, unsigned now, int some_fresh, int some
     __atomic_store_n(&P->owes, P->debt >= SLICE || (P->owes && P->debt > 0), __ATOMIC_RELAXED);
     P->owes_shared = P->shared_debt >= SLICE || (P->owes_shared && P->shared_debt > 0);
     if (now / SLICE != P->now / SLICE) balance(P, now);
+    if (__atomic_load_n(&P->wakes, __ATOMIC_RELAXED) < 1) __atomic_store_n(&P->wakes, 1, __ATOMIC_RELAXED);
     P->now = now;
 }
 
@@ -727,7 +788,10 @@ static word search(struct processor *P)
                 int v = (P->id + i) % n;
                 struct queue *q = &queues[v][class];
                 size_t head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
-                if (round && seen[v][class] == head && occupied(q) && (thread = steal_from(P, q, class))) begin_turn(P, class);
+                if (round && seen[v][class] == head && occupied(q) && (thread = steal_from(P, q, class))) {
+                    begin_turn(P, class);
+                    P->helped = processors[v], P->helping_since = CYCLES();
+                }
                 seen[v][class] = head;
             }
         if (!thread) {
@@ -737,7 +801,7 @@ static word search(struct processor *P)
         }
     }
     int others = __atomic_sub_fetch(&searching, 1, __ATOMIC_SEQ_CST);
-    if (thread && !others) wake_somebody();             /* there may be more where this came from */
+    if (thread && !others) wake_for_ours(P);            /* there may be more where this came from */
     return thread;
 }
 
@@ -790,6 +854,7 @@ static word next_thread(struct processor *P)
             poll_now();
             thread = own_thread(P);
         }
+        if (!thread) note_help(P);
         if (!thread && __atomic_load_n(&processor_count, __ATOMIC_RELAXED) > 1 && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2)
             thread = search(P);
         if (thread) return thread;
@@ -946,6 +1011,7 @@ static void *run_processor(void *unused)
     P->dynamic = NIL;
     P->thread = FALSE;
     start_processor(P);
+    __atomic_store_n(&starting, 0, __ATOMIC_SEQ_CST);   /* we are going to search; or to look one last time, like all that become idle */
     host_start_processor();
     rt_schedule(P->sp, P->hp, FALSE, FALSE, FALSE, FALSE);
     return unused;
@@ -998,7 +1064,6 @@ void start_scheduler(void)
 {
     if (queues) return;
     int n = cores();
-    pthread_t t;
     queues = aligned_alloc(64, n * sizeof *queues);
     if (!queues) fatal("out of memory");
     memset(queues, 0, n * sizeof *queues);
@@ -1015,10 +1080,10 @@ void start_scheduler(void)
     pthread_condattr_setclock(&monotonic, CLOCK_MONOTONIC);
     pthread_cond_init(&busy, &monotonic);
 #ifndef EXPLORE                                          /* there, threads run until they wait */
+    pthread_t t;
     if (pthread_create(&t, NULL, ticker, NULL)) fatal("cannot start an OS thread");
 #endif
-    for (int i = 1; i < n; i++)
-        if (pthread_create(&t, NULL, run_processor, NULL)) fatal("cannot start an OS thread");
+    __atomic_store_n(&wanted, n, __ATOMIC_RELAXED);
 }
 
 
@@ -1166,7 +1231,7 @@ SEGMENT(rt_readyX)
         wake_watchman();
         pthread_mutex_unlock(&idle_lock);
     } else
-        wake_somebody();
+        wake_for_ours(&vm);
     RETURN(VOID);
 }
 
@@ -1248,7 +1313,8 @@ SEGMENT(rt_rankX)
                 insert(e);
                 break;
             }
-        for (int i = 0; i < processor_count; i++)
+        /* One that starts just now has chosen nobody, or did so before we had the lock, and then we see it. */
+        for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
             if (processors[i]->chosen == a1) set_rank(processors[i], number(new), number(new) + processors[i]->boosted - processors[i]->rank);
         note_highest();
         make_room();

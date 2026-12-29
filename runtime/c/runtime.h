@@ -103,7 +103,7 @@ void  sleep_until(word when, word thread, int fd);      /* fd: the file it waits
 int   cancel_sleep(word thread);                        /* was it asleep? */
 int   stop_waiting(int fd, word thread);                /* was it waiting for fd? */
 int   file_ready(int fd, word thread);                  /* is there what it waits for? */
-void  wake_somebody(void);
+int   wake_somebody(void);
 
 int   threads_poll(void);                               /* how many threads wait for files? */
 void  start_polling(void);
