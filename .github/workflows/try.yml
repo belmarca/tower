@@ -42,7 +42,7 @@ jobs:
           - part: compiler
             run: make -k -j4 check-compiler
           - part: rest
-            run: make -k -j4 check-library check-seed check-threads check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
+            run: make -k -j4 check-library check-seed check-threads check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-schedules check-replay
           - part: wasm
             run: make check-wasm
     steps:

@@ -33,6 +33,7 @@
 
 ;; accessor -> (operation . number of the field)
 (define step-accessors (make-table))
+(table-set! step-accessors '%state (cons step:read 1))     ; lib/threads.scm: the same field of a record of any type, without the check
 (define (register-accessors! form)       ; (define-record name field ...)
   (let ((name (symbol->string (cadr form))))
     (let loop ((l (cddr form)) (i 1))
