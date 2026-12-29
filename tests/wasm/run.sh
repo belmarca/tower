@@ -61,6 +61,7 @@ bench/sha256.scm 1000
 bench/sieve.scm 10000
 bench/spectral-norm.scm 30
 bench/word-count.scm 1000
+tests/compiler/calls.scm
 tests/compiler/exits.scm
 tests/compiler/facts.scm
 tests/compiler/macro-names.scm

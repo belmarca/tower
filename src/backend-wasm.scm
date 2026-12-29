@@ -811,7 +811,8 @@
 (define (wasm-generate checked port)
   (define program (believed checked))    ; src/improve.scm: promises have served
   (define all (cddr program)) (define procs (remove low? all))
-  (set! wasm-threaded? (any (lambda (p) (eq? (cadr p) '%new-thread)) procs))
+  ;; %new-thread itself may be put in place where it is called, but not the procedure that a new thread starts with
+  (set! wasm-threaded? (any (lambda (p) (memq (cadr p) '(%new-thread %new-thread/start-1))) procs))
   (reset-backend!)
   (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
