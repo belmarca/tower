@@ -1,0 +1,208 @@
+# Side modules: a program in WebAssembly loads more of itself
+
+**A design of 29 December 2026. Built so far: steps 1 to 3 of *Order* (but `js` bodies in a module), for programs in R7RS (and `--gambit`).**
+
+    tower-r7rs --wasm --with-modules program.scm -o program.wasm            # modules can be loaded into it
+    tower-r7rs --wasm --base program.wasm module.scm -o module.wasm        # a module for it
+    (import (only (tower core) %load-module))
+    (for-each (lambda (run) (run)) (%load-module (string->utf8 "module.wasm")))
+
+Today all is one file. A Gerbil program that uses HTML carries 51 modules of `:std`, on every page, whether it needs them or not. The aim:
+
+    base.wasm            Tower's runtime, the library (gambit), Gerbil's runtime. Nothing of :std
+    std/io/bio/reader.wasm, std/text/markup/html.wasm ...      one for each module, fetched when it is imported, and only once
+    app.wasm             the program, a side module like the others
+
+## What they share
+
+| | who owns it | how a side module gets it |
+|:--|:--|:--|
+| memory, function table (export `funcref`) | the program, which exports them | imports |
+| `limit`, `argc` and the other globals of the runtime | the program | imports of mutable globals |
+| functions of the runtime (`$pause`, `$call-other`, `make-vector` ...) | the program, which exports all | imports; only those that it calls |
+| static data | each module | the loader asks the program for a place (`$place`), and passes the address as imported globals |
+| slots of the table | each module | `grow`; the first one is an imported global |
+| symbols | the program's symbol table | the module's data has symbols of its own; `_load` looks each name up (`$link-symbol`) and takes the one that is there, else its own becomes the one for all. As `runtime/c/module.c` does. The address is kept in a global of the module |
+| variables, so also the procedures of other modules and of the program | the symbol, as everywhere | a load from the symbol, and a call that knows nothing |
+
+So a module does not depend on the addresses of any other, and is the same file for every program with the same interface: it can be compiled once, and cached by its hash.
+
+A module that exports nothing to JavaScript but `_load` returns from it the closure of its top-level forms; the program calls that. So loading needs no
+entry point of its own into the program.
+
+**What an address that is not known when compiling costs.** Measured in node 22: a load through an imported immutable global, or through a
+mutable global of one's own, takes the same time as one from a constant address (0.53 ns). A direct call of a function of another instance takes about
+1 ns more than one of the own instance (which V8 could inline here).
+
+**What a call through a variable costs.** `fib 32` in a module, a program in one file, both in node: direct 46 to 50 ms, through a variable 84 ms in one file
+and 100 ms in a module. A loop that calls a small procedure through a variable: 11 ns a turn in one file, 15 ns into another instance.
+
+## What a module may assume
+
+The library is the program's, and the program keeps all of it: a module's compiler reads the same library and may inline its procedures. Those it does
+not inline it calls as imports of the program (`entry:NAME`), if neither the program nor the module assigns them: a direct call, and WebAssembly checks that both
+sides take as many arguments. All else of the program and of other modules is a variable, and so the program may change it. Direct calls are into the library and
+inside of a module only.
+
+## Which pairs fit, and names
+
+A module's compiler reads the interface in the program (`--base program.wasm`, a custom section) and writes its hash into the module; the loader refuses a module
+with another one. The hash is of the compiler and Tower's library, the globals and functions of the runtime, the program's libraries, the variables that it assigns
+and the names that it defines. A library that a module imports must be in the program, the same.
+
+A module's definitions are variables for all, as with `load`. A symbol in a constant of the module is the program's symbol of that name. A module may not define a
+name that the program defines, unless it has a `#` (Gerbil's full names say whose they are): the compiler refuses. Two modules that define the same name share the
+variable; nothing checks that yet. Loading a file a second time does nothing.
+
+A thread that waits for a file waits as for a promise of JavaScript. A file that cannot be fetched is an error of who asked, and the next one tries again. A
+thread that asks while another one runs the module's top level waits for that. A thread that only calls `thread-yield!` keeps promises from being settled, with
+or without modules; one that waits or sleeps does not.
+
+## What the collector must know
+
+The static data of a side module are roots, as those of the base are. The runtime keeps a table of them, `[address][bytes]`, and goes through it where it now goes through its own. Descriptions for backtraces stay outside of it. Each module
+brings its own table of code, for backtraces and `$note` of functions; to find a function, the runtime looks for the module whose slots contain it.
+
+## Loading
+
+1. The program imports a module: `(load-module "std/text/markup/html")` in what Gerbil's compiler writes. (Not yet: today it is `(%import-modules (list file ...))` of `(tower core)`, lib/modules.scm.)
+2. If it is there already, nothing happens. If not, the loader fetches the file *and those it imports, which the build has written into a list*, all at once. The thread waits as for a promise; others run.
+3. Each is instantiated, in the order of imports: place for data, slots, symbols, roots. Then its top-level forms run, as those of any program.
+4. A module's top level registers it with Gerbil; Gerbil's own loader is not needed.
+
+In a synchronous call from JavaScript nothing can wait: importing there is an error that says so. `tower --wasm --modules` can preload a list.
+
+## What must hold
+
+- **Direct calls inside of a module only.** A module that is loaded later can give a variable a new value, so no code may assume what a variable of another module holds. The base's own procedures are the exception, if they are in its list of constants.
+- **The base and the modules belong together**: same version of the runtime, same options. The base has a hash of its interface; a module names the one it was compiled for, and is refused if they differ.
+- **The base keeps what modules may ask for.** Without a list that is everything the library exports. A build that knows all modules gives the union of what they name (`--keep`), and the rest goes. Something missing is an error of the
+  build, not of the running program.
+
+How it is built: a module says in its section `needs` which names of the library its code mentions, after all passes (they add calls of their own); a
+few of them may not be used. The files are built twice: the modules against a whole base, then the base with `--keep` and the union of the sections,
+then the modules again. A base made with `--keep` writes the list into its interface, and a module that needs a name outside it does not compile.
+In the ECM benchmark (293 names, its 70 modules), with the switches that take out `eval`, names and backtraces, the base goes from 9.97 MB
+(1.19 MB with brotli) to 6.18 MB (0.77 MB); without the switches from 15.17 MB (1.96 MB) to 14.46 MB (1.86 MB), because `eval` keeps the library.
+- No memory for a module is given back. What is loaded stays.
+
+## Order
+
+1. A program and one side module by hand: memory, table, globals, data, symbols, one procedure called each way, an error in it with a backtrace, many collections while its constants are in use.
+2. The compiler writes a module: `tower --wasm --module FILE --base base.wasm`; the base writes its interface.
+3. Threads wait for a file that is fetched; lists of imports; node and the browser.
+4. Gerbil: base with its runtime, each `:std` module by itself, `load-module`. The benchmark of the ECM as the test: the same output, sizes, times.
+5. The union of names, `--keep`.
+6. **On demand**: the reader, the evaluator and Gerbil's expander as a second set of files, loaded only when used.
+
+## Minimal transfer: nothing unused, and nothing maybe used but unknown; both on demand
+
+The rule for the program and for each module (Drew, 29 December):
+
+| | where it is |
+|:--|:--|
+| known to be used | in the file that loads |
+| maybe used: reachable, but never seen to run, or reachable only by name, as from `eval` | not in it: a small body in its place, which loads the rest and calls again |
+| never reachable | not in the first file either, but findable on demand by name, as evaluated code may ask for it |
+
+This makes one mechanism of steps 5 and 6. Calls into other files go through variables anyway, so a variable can hold a stub until its piece is loaded; reader,
+evaluator, expander and the rest of a module are all such pieces. `--keep` then names what must be in the first file, and a missing name is no error if a piece on
+demand has it. What tells used from maybe is a coverage profile, a list of names; without one, all that is reachable counts as used. Never stubs: threads,
+the scheduler, the paths of errors. A module's initialisation stays whole.
+
+**Step 6, the second set of files.** (a) The reader (`read`, `##read`, `string->object`); (b) Tower's evaluator, what `--no-eval` leaves out, with the names and
+tables that it needs; (c) Gerbil's expander, and the macro files (`~1`, `~types`, `.ssi`) of the modules that evaluated code imports, each when asked for, cached
+by path and kind.
+
+- Seamless: the program calls `eval`, `read`, `load` or Gerbil's `import` as ever. The program's file has these names with a small body that loads the file, which
+  gives the variables their values, and calls again. The thread waits as for a promise; others run. Two at once load it once. `--no-eval` stays for who wants none.
+- What `eval` needs of the program itself (names of variables, libraries, source texts; 2.7 MB in the application measured) comes with the files on demand, made by
+  the same build. A name that the build has dropped from the program's file is in them, too.
+- In a synchronous call from JavaScript nothing can wait: an error that says what to do, and a way to load ahead (`(load-expander!)`, or a list in the loader's options).
+- A file that cannot be fetched is an error where the call was; the next call tries again.
+- Test: a program that never evaluates fetches none of it (the test counts the files); one that does answers as the program in one file does.
+
+Which files of Gerbil a module is made of, when it runs: `foo~0` or `foo` is code; `foo~1`, `~2`, `foo~bar~1` and `foo~0~types` are for the expander only, as `.ssi`
+and `.ssxi` are. What a module needs are the `(load-module "X")` forms of its code at phase 0 only; a module with only macros needs no file.
+
+## The balance: load time and fast actions
+
+Transfers and loads are as small as they can be, **as long as loading on demand does not hurt the use** (Drew, 29 December). For a web application:
+
+- **No waterfalls.** When something is asked for, it and all that it needs are fetched at once, from the lists of imports: one round trip.
+- **Not too many small files.** Pieces that are always used together are one file: the build groups them, by the graph of imports and by the profile if there is
+  one. To measure: many small files against few grouped ones, in bytes after brotli and in the time to start.
+- **Load ahead.** `(preload-module ...)` fetches and compiles but runs nothing, with low priority, so that a program can do it when the page is drawn, when it is
+  idle or when the pointer is over a link. Never by itself for everything.
+- **Compile while it comes** (`WebAssembly.compileStreaming`), and let the engine keep the compiled code: a file has a stable address, its name has its hash, and
+  the server gives it the type `application/wasm`. A second visit does not compile again.
+- What runs in an event handler or while the page is drawn is no stub: the profile has it.
+
+Numbers to give: the bytes and files before the first form of the program runs, and the time to it; the delay of the first use of a piece on demand, split into
+fetch, compile, instantiate and run; also with a simulated network (40 ms there and back, 20 Mbit/s), as node on a local disk hides the cost.
+
+## Split by use (design, not built)
+
+Measured on the application with one file for each module (node, local disk, the benchmark of the ECM): more bytes, a later start and a slower run than one
+file. Calls into another file go through a variable and nothing is inlined across files; and the program must keep every name of the library. So one file per
+module is not the default for an application in production, whose modules we know when we build it.
+
+**What a web application is** (Gerbil's tutorial of web applications, and `gerbil-loader`): JavaScript that imports `.ss` files, compiled by a plugin of the
+bundler. `import './counter.ss'` is there from the start; `import('./editor.ss')` is a part for later, and that is where the program says itself where to split.
+Exports are JavaScript names; a procedure that JavaScript calls returns a promise, a value is there directly. The plugin is a later step; the output is planned
+so that one can produce it:
+
+| file | holds | compiled |
+|:--|:--|:--|
+| the main one | the runtime, what is used of the library, and all that the static imports reach | as one program: direct calls and inlining across modules, trimmed |
+| one for each `import()` | what only it uses | a side module of the main file, with the list of all that it needs |
+| shared parts | what several `import()` use | in the main file, or one common file |
+| reader, evaluator, expander | see step 6 | on demand |
+
+Without a plugin, or with a profile (a list of names), the files for later are grouped by the graph of imports and by what the profile shows to be used together.
+One file for each module stays for development, and for code that is loaded at run time and shared by applications.
+
+What it needs, in this order:
+
+1. The build takes a list of the modules of the main file; else all, which is the one file of today.
+2. The names that the other files ask for are kept in the main one, and nothing else (`--keep`): the build reads them from those files before it makes the main one.
+3. Where JavaScript or the profile may ask early, the main file holds a stub, which fetches the file and calls again (*Minimal transfer*).
+4. `(preload-module ...)`.
+
+What the main file can drop or load later, besides (measured on the branch gambit-size on the trimmed base of Gerbil's runtime, raw / brotli): Gambit's
+reader with the infix syntax, about 400 KB / 38 KB, reached only by the variable `datum-reader`; its table of macros and the texts of its errors, within 47 KB /
+8 KB; in Gerbil's runtime the read table (about 58 KB of procedures, made at start) and the loader (about 18 KB). Gerbil's expander is not in the base at all.
+
+To pass before this is used: with 40 ms there and back and 20 Mbit/s, the first load of the ECM's benchmark takes fewer bytes than the one trimmed file, starts
+no later, and open+render is within 5 % of it. A second benchmark is the application of the tutorial, small and public: with Gambit's JavaScript, untrimmed, one
+file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript functions, which are being built; until then only the sizes of its modules compare.
+
+## The cold file (--cold)
+
+One program in two files. `--cold-record` makes a program that notes which procedures run (`TOWER_PROFILE=names node tower.js p.wasm ...`);
+`--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
+that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran; a name that the program does not
+have means a stale list, and is an error.
+
+Both files carry a digest of the two, so that a second file of another build is refused ("the cold part is of another build"): an open or cached
+page would else link a new second file to an old first. With `--cold-digest-name` the second is `p.cold.DIGEST.wasm`, so a deploy can keep both
+and caches can keep them for ever (the option `cold` of tower.js is the name without the digest). A fetch that fails is an error that can be caught,
+and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. An idle
+fetch (`coldAtIdle`) that fails is nobody's error.
+
+Never cold: the runtime, low-level procedures, what dispatches on the number of arguments, raising errors, and everything that the wait for the
+file refers to. A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once (node; a page that has it already)
+it is loaded then; else the call raises an error that names the procedure. So the glue of each define-host that calls back, and what takes an
+error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
+call that JavaScript is given, only the profile can tell.
+
+In a page: tower.js compiles an address with `compileStreaming` (so the server says `application/wasm`), a page preloads the first file with
+`<link rel="preload" href="app.wasm" as="fetch" crossorigin>`, and `{ coldAtIdle: true }` fetches the second file once the program has done what it
+does first and nothing else is to be done. The ECM benchmark as a page, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7: one file 1,053,240
+bytes to the first render, 1,182 ms, second visit 448 ms; split 854,554 bytes, 1,100 ms, 440 ms; the first action that needs the second file 168 ms
+without the idle fetch and 4 ms with it (3 ms in one file). The corpus is synthetic.
+
+## What the JavaScript bridge needs (with step 3)
+
+A module may have `js` bodies of its own (its own `.js` file): the loader has one table of objects and promises for all, and imports functions for each module. The
+runtime parts of the bridge (its globals and `_back`) are in the program whenever it is built for modules, whether it has `js` bodies or not.

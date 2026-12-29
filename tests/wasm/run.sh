@@ -182,6 +182,127 @@ for engine; do
     want=$(printf '("a" "b c")\nstatus 3\n49\n3\n("d")\nstatus 3\n3')
     if [ "$got" = "$want" ]; then echo "bin/tower --wasm: ok"; else echo "bin/tower --wasm: FAILED"; echo "$got"; : >"$tmp/failed"; fi
 done
+# Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
+(
+    unset TOWER_LANGUAGE
+    build/tower-r7rs tests/wasm/modules.scm --library lib/ --wasm --with-modules -o "$tmp/modules.wasm" 2>"$tmp/modules.log" || exit 1
+    for m in side second; do
+        build/tower-r7rs tests/wasm/modules/$m.scm --library lib/ --wasm --base "$tmp/modules.wasm" -o "$tmp/$m.wasm" 2>>"$tmp/modules.log" || exit 1
+    done
+    if build/tower-r7rs tests/wasm/modules/collides.scm --library lib/ --wasm --base "$tmp/modules.wasm" -o "$tmp/collides.wasm" 2>>"$tmp/modules.log"; then exit 1; fi
+    # another program, which assigns a variable: its modules do not fit
+    build/tower-r7rs tests/wasm/modules/other.scm --library lib/ --wasm --with-modules -o "$tmp/other.wasm" 2>>"$tmp/modules.log" &&
+        build/tower-r7rs tests/wasm/modules/second.scm --library lib/ --wasm --base "$tmp/other.wasm" -o "$tmp/foreign.wasm" 2>>"$tmp/modules.log" || exit 1
+    # modules that are fetched while threads run: a program of its own, so modules of its own
+    mkdir -p "$tmp/fetch" &&
+        build/tower-r7rs tests/wasm/fetch.scm --library lib/ --wasm --with-modules -o "$tmp/fetch.wasm" 2>>"$tmp/modules.log" || exit 1
+    for m in side second; do
+        build/tower-r7rs tests/wasm/modules/$m.scm --library lib/ --wasm --base "$tmp/fetch.wasm" -o "$tmp/fetch/$m.wasm" 2>>"$tmp/modules.log" || exit 1
+    done
+    cp "$tmp/foreign.wasm" "$tmp/fetch/foreign.wasm"
+    # --keep: the program again, with what its modules say that they need of its libraries and nothing more
+    command -v node >/dev/null || exit 0
+    mkdir -p "$tmp/kept" && cp "$tmp/foreign.wasm" "$tmp/kept/" || exit 1
+    node -e 'for (const f of process.argv.slice(1)) for (const s of WebAssembly.Module.customSections(new WebAssembly.Module(require("fs").readFileSync(f)), "needs")) process.stdout.write(Buffer.from(s))' \
+        "$tmp/side.wasm" "$tmp/second.wasm" | sort -u >"$tmp/kept.list" &&
+        build/tower-r7rs tests/wasm/modules.scm --library lib/ --wasm --with-modules --keep "$tmp/kept.list" -o "$tmp/kept.wasm" 2>>"$tmp/modules.log" || exit 1
+    for m in side second; do
+        build/tower-r7rs tests/wasm/modules/$m.scm --library lib/ --wasm --base "$tmp/kept.wasm" -o "$tmp/kept/$m.wasm" 2>>"$tmp/modules.log" || exit 1
+    done
+    # a list that lacks what a module needs stops the build of the module
+    head -n 1 "$tmp/kept.list" >"$tmp/short.list" &&
+        build/tower-r7rs tests/wasm/modules.scm --library lib/ --wasm --with-modules --keep "$tmp/short.list" -o "$tmp/short.wasm" 2>>"$tmp/modules.log" || exit 1
+    if build/tower-r7rs tests/wasm/modules/side.scm --library lib/ --wasm --base "$tmp/short.wasm" -o "$tmp/lacks.wasm" 2>>"$tmp/modules.log"; then exit 1; fi
+) || { echo "tests/wasm/modules.scm: does not compile"; tail -n 5 "$tmp/modules.log"; : >"$tmp/failed"; }
+for engine; do
+    case $engine in *jsc|*browser.py*) continue ;; esac                  # those cannot read the files of the modules yet
+    if timeout 60 $engine "$loader" "$tmp/modules.wasm" "$tmp" 2>&1 | cmp -s - tests/wasm/modules.out; then echo "tests/wasm/modules.scm, $engine: ok"
+    else echo "tests/wasm/modules.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+    if [ -f "$tmp/kept.wasm" ]; then
+        if timeout 60 $engine "$loader" "$tmp/kept.wasm" "$tmp/kept" 2>&1 | cmp -s - tests/wasm/modules.out; then echo "tests/wasm/modules.scm with --keep, $engine: ok"
+        else echo "tests/wasm/modules.scm with --keep, $engine: FAILED"; : >"$tmp/failed"; fi
+    fi
+    if timeout 60 $engine "$loader" "$tmp/fetch.wasm" "$tmp/fetch" 2>&1 | { cat; echo "status 0"; } | cmp -s - tests/wasm/fetch.out; then echo "tests/wasm/fetch.scm, $engine: ok"
+    else echo "tests/wasm/fetch.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+    [ "$engine" = node ] || continue
+    if timeout 60 node tests/wasm/page.js "$loader" "$tmp/fetch.wasm" "$tmp/fetch" 2>&1 | { cat; echo "status 0"; } | cmp -s - tests/wasm/fetch.out; then echo "tests/wasm/fetch.scm, as in a page: ok"
+    else echo "tests/wasm/fetch.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
+done
+
+# The cold file (--cold): recorded from a run that does little, then what was not run is called. The same output as in one file, when the second
+# file can be had at once, and when it has to be waited for.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    mkdir -p "$tmp/cold" &&
+        build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm -o "$tmp/cold/one.wasm" 2>"$tmp/cold.log" &&
+        build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold-record -o "$tmp/cold/record.wasm" 2>>"$tmp/cold.log" &&
+        TOWER_PROFILE="$tmp/cold/profile" node "$loader" "$tmp/cold/record.wasm" >/dev/null &&
+        build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/profile" -o "$tmp/cold/split.wasm" 2>>"$tmp/cold.log" || exit 1
+    printf 'no-such-procedure\n' >"$tmp/cold/stale"
+    if build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/stale" -o "$tmp/cold/stale.wasm" 2>>"$tmp/cold.log"; then exit 1; fi
+    node "$loader" "$tmp/cold/one.wasm" all >"$tmp/cold/want" 2>&1; want=$?
+    for how in "node $loader" "env TOWER_COLD_ASYNC=1 node $loader" "node tests/wasm/page.js $loader"; do
+        timeout 60 $how "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
+        [ $? = $want ] && cmp -s "$tmp/cold/want" "$tmp/cold/got" || exit 1
+    done
+    # the second file is not there: the program ends and says why
+    mv "$tmp/cold/split.cold.wasm" "$tmp/cold/hidden" || exit 1
+    timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
+    [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
+) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+# The two files say what build they are: a second file of another build is refused, though it would link. With the digest in its name too.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-build; mkdir -p "$d" && sed 's/(+ x n)/(+ x n 1)/' tests/wasm/cold.scm >"$d/changed.scm" && ! cmp -s tests/wasm/cold.scm "$d/changed.scm" &&
+        build/tower-r7rs "$d/changed.scm" --library lib/ --wasm --cold "$tmp/cold/profile" -o "$d/changed.wasm" 2>"$d/log" &&
+        cp "$tmp/cold/split.wasm" "$d/split.wasm" && cp "$d/changed.cold.wasm" "$d/split.cold.wasm" || exit 1
+    for how in "node $loader" "node tests/wasm/page.js $loader"; do
+        timeout 60 $how "$d/split.wasm" all >"$d/got" 2>&1
+        [ $? = 70 ] && grep -q "cold part is of another build" "$d/got" || exit 1
+    done
+    build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/profile" --cold-digest-name -o "$d/named.wasm" 2>>"$d/log" &&
+        [ "$(ls "$d" | grep -c '^named\.cold\.[0-9a-f]*\.wasm$')" = 1 ] || exit 1
+    node "$loader" "$tmp/cold/one.wasm" all >"$d/want" 2>&1; want=$?
+    for how in "node $loader" "node tests/wasm/page.js $loader"; do
+        timeout 60 $how "$d/named.wasm" all >"$d/got" 2>&1
+        [ $? = $want ] && cmp -s "$d/want" "$d/got" || exit 1
+    done
+) && echo "tests/wasm/cold.scm, builds of the two files: ok" || { echo "tests/wasm/cold.scm, builds of the two files: FAILED"; : >"$tmp/failed"; }
+# A fetch of the second file that fails once: an error, and the next call fetches again. With coldAtIdle, the idle fetch that fails is no error.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-retry; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" record >/dev/null &&
+        build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    [ "$(TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
+8" ] || exit 1
+    [ "$(TOWER_IDLE=1 TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" idle 2>&1)" = "42
+8" ] || exit 1
+    # the second file of a changed build, with the same procedures: an error that can be caught, each time
+    sed 's/(+ a 2)/(+ a 3)/' tests/wasm/cold-retry.scm >"$d/changed.scm" && ! cmp -s tests/wasm/cold-retry.scm "$d/changed.scm" &&
+        build/tower-r7rs "$d/changed.scm" --library lib/ --wasm --cold "$d/profile" -o "$d/changed.wasm" 2>>"$d/log" &&
+        cp "$d/changed.cold.wasm" "$d/split.cold.wasm" || exit 1
+    for how in "node $loader" "node tests/wasm/page.js $loader"; do
+        [ "$(timeout 60 $how "$d/split.wasm" go 2>&1)" = "the cold part is of another build
+the cold part is of another build" ] || exit 1
+    done
+) && echo "tests/wasm/cold-retry.scm: ok" || { echo "tests/wasm/cold-retry.scm: FAILED"; : >"$tmp/failed"; }
+# A call from JavaScript cannot wait for the second file: loaded at once it gives what one file gives, else an error that names what is needed.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-callback; mkdir -p "$d" &&
+        build/tower-compiler tests/wasm/cold-callback.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" r >/dev/null &&
+        build/tower-compiler tests/wasm/cold-callback.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    [ "$(timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1)" = "80
+300
+80" ] || exit 1
+    TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial >"$d/got" 2>&1 && grep -q 'needed by: .*cold-one' "$d/got" &&
+        [ "$(tail -n 2 "$d/got")" = "300
+80" ] || exit 1
+) && echo "tests/wasm/cold-callback.scm, split: ok" || { echo "tests/wasm/cold-callback.scm, split: FAILED"; : >"$tmp/failed"; }
+
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?
 build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"
 for engine; do
