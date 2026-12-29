@@ -405,9 +405,10 @@
         ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record)))))
 
 ;; What `if` tests: for a variable whose value is a test, that test. Then the
-;; branches know what it tells, and most often the variable is not needed.
+;; branches know what it tells, and most often the variable is not needed. And what has a type that #f has not is true: a procedure, say, that
+;; places.scm has found in a captured variable.
 (define (tested s)
-  (let ((value (if (record? s) (var-value s) (and (eq? (car s) 'proc) ''#t))))
+  (let ((value (cond ((and (atom? s) (not (memq (basic (fact-of s)) '(any bool)))) ''#t) ((record? s) (var-value s)) (else #f))))
     (if (and (pair? value) (or (eq? (car value) 'quote) (and (op-flag? (car value) 'test) (op-flag? (car value) 'pure))))
         value
         s)))
