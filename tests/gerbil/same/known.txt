@@ -78,6 +78,13 @@
 (##structure-ref s1 1 t2 #f) => exception: (Argument 1) Instance of #<type #N t2> expected | (#f '#<t1 #N a: 1 b: 2>)
 (list->table 5) => exception: (Argument 1) LIST expected | (for-each 5)
 (char-set-contains? char-set:punctuation 5) => exception: (Argument 1) CHARACTER expected | (char->integer 5)
+(assoc 1 5) => exception: (Argument 2) LIST expected | (assoc 1 5)
+(assoc 1 '(1)) => exception: (Argument 1) PAIR expected | (assoc 1)
+(member 1 5) => exception: (Argument 2) LIST expected | (member 1 5)
+(call-with-values 5 list) => exception: Operator is not a PROCEDURE | (5)
+(call-with-values (lambda () 1) 5) => exception: Operator is not a PROCEDURE | (5)
+(atan 'a 1) => exception: (Argument 1) NUMBER expected | (atan 'a)
+(cell-a (values 1 2)) => exception: (Argument 1) Instance of #<type #N cell> expected | (cell-a #<values 1 2))
 (car (lambda (x) x)) => exception: (Argument 1) PAIR expected | (car '#<procedure #N>)
 ((lambda (x) x)) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 0)
 ((lambda (x) x) 1 2) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 2)
@@ -99,8 +106,6 @@
 (rename-file "/no/a" "/no/b") => exception: No such file or directory | (rename-file "/no/a")
 (copy-file "/no/a" "/no/b") => exception: No such file or directory | (open "/no/a" '(No such file or directory))
 (random-real 5) => exception: Wrong number of arguments passed to procedure | (random-real 1)
-(thread-terminate! 5) => exception: (Argument 1) Instance of #<type #N thread> expected | (thread-end 5)
-(thread-join! 5) => exception: (Argument 1) Instance of #<type #N thread> expected | (thread-running 5)
 
 ; Hashes are other numbers. Nobody may count on them; equal things have equal ones
 (equal?-hash 5) => 96797810

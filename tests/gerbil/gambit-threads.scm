@@ -16,6 +16,8 @@
         ((real? x) (s:seconds->time (+ (current-second) x)))
         (else (raise-type-error 'absrel-time-or-false 'timeout (list x) 1))))
 (define (absent? x) (eq? x absent))
+(define (check-limit type who arguments i x)
+  (if (and x (not (real? x)) (not (time? x)) (not (absent? x))) (raise-type-error type who arguments i)))
 (define (given l default) (if (and (pair? l) (not (absent? (car l)))) (car l) default))
 (define (but-first l) (if (pair? l) (cdr l) '()))
 
@@ -37,7 +39,9 @@
     (if parent (with-groups (lambda () (set-group-groups! parent (cons g (group-groups parent))))))
     g))
 (define (thread-group->thread-group-list g) (reverse (group-groups g)))
-(define (thread-group->thread-list g) (ring->list (group-threads g)))
+(define (thread-group->thread-list g)
+  (if (not (thread-group? g)) (raise-type-error (macro-type-tgroup) thread-group->thread-list (list g) 1))
+  (ring->list (group-threads g)))
 (define (thread-group->thread-group-vector g) (list->vector (thread-group->thread-group-list g)))
 (define (thread-group->thread-vector g) (list->vector (thread-group->thread-list g)))
 
@@ -57,11 +61,22 @@
   (if (not several?)
       (begin (s:thread-specific-set! (s:current-thread) |##primordial-thread|) (set-thread-running! |##primordial-thread| (s:current-thread)) (set! several? #t))))
 (define (current-thread) (or (and several? (s:thread-specific (s:current-thread))) |##primordial-thread|))
-(define (make-thread thunk . l) (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE 'make-thread (cons thunk l) 1)) (make-thread-of thunk (given l #f) (given (but-first l) (thread-thread-group (current-thread))) #f 'ready))
+(define (make-thread thunk . l)
+  (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE 'make-thread (cons thunk l) 1))
+  (let ((t (make-thread-of thunk (given l (|##void|)) (given (but-first l) (thread-thread-group (current-thread))) #f 'ready)))
+    (join-group! t)                       ; as in Gambit, from now on it is in its group
+    (tower-thread! t)                     ; now: it inherits the parameters of this moment, and may be given a mutex before it starts
+    t))
+(define (join-group! t)
+  (with-groups (lambda () (set-thread-link! t (ring-add! (group-threads (thread-thread-group t)) t)))))
+(define (tower-thread! t)                 ; no name: Tower keeps a list of those that have one, and each new one looks through it
+  (or (thread-running t)
+      (begin (primordial!)
+             (let ((s (s:make-thread (lambda () (run-thread t))))) (s:thread-specific-set! s t) (set-thread-running! t s) s))))
 (define (make-root-thread thunk . l) (apply make-thread thunk l))
 (define (construct-actor-thread state locals) (make-thread-of #f #f primordial-group (vector state locals) 'new))
 (define (thread-init! t thunk . l)
-  (set-thread-thunk! t thunk) (set-thread-name! t (given l #f)) (set-thread-group! t (given (but-first l) (thread-thread-group (current-thread)))) (set-thread-end! t 'ready)
+  (set-thread-thunk! t thunk) (set-thread-name! t (given l (|##void|))) (set-thread-group! t (given (but-first l) (thread-thread-group (current-thread)))) (set-thread-end! t 'ready)
   t)
 (define (over? t) (memq (thread-end t) '(normal raised terminated)))
 (define (macro-thread-end-condvar t)     ; #f when it is over. Whoever joins a thread waits for this, says `thread-state'
@@ -72,29 +87,34 @@
         (set-thread-result! t result) (set-thread-waiting! t #f) (set-thread-end! t end) (set-thread-leave! t #f)
         (if (thread-link t) (with-groups (lambda () (ring-remove! (thread-link t)) (set-thread-link! t #f)))))))
 
+(define (thread-type-name) 'THREAD)
+(define-syntax check
+  (syntax-rules () ((_ test? type who x i arguments ...) (if (not (test? x)) (raise-type-error (type) who (list x arguments ...) i)))))
 (define (thread-start! t)
+  (check thread? thread-type-name thread-start! t 1)
   (if (not (eq? (thread-end t) 'ready))
       (raise (make-gambit-exception (if (eq? (thread-end t) 'new) 'uninitialized-thread-exception 'started-thread-exception) 'procedure thread-start! 'arguments (list t))))
-  (primordial!)
-  (let ((g (thread-thread-group t)) (s (s:make-thread (lambda () (run-thread t)))))   ; no name: Tower keeps a list of those that have one, and each new one looks through it
-    (s:thread-specific-set! s t) (set-thread-running! t s) (set-thread-end! t 'running)
-    (with-groups (lambda () (set-thread-link! t (ring-add! (group-threads g) t))))
+  (let ((s (tower-thread! t)))
+    (if (not (thread-link t)) (join-group! t))       ; made otherwise than by `make-thread'
+    (set-thread-end! t 'running)
     (s:thread-start! s)
     t))
-;; It ends by returning, or by calling (thread-leave t) from anywhere in it.
+;; It ends by returning, or by calling (thread-leave t) from anywhere in it. Like Gambit, we run no `after' of `dynamic-wind' on the way out: we
+;; take the winds away first (those of Tower are bound to #t, see lib/r7rs/threads.scm).
+(define (leave! t how) (%with-binding #t '() (lambda () ((thread-leave t) how))))
 (define (run-thread t)
   (let ((how (r7:call/cc (lambda (k)
                (set-thread-leave! t k)
                (cons 'normal (with-exception-handler (lambda (x) (|##primordial-exception-handler| x)) (thread-thunk t)))))))
     (finish! t (car how) (cdr how))))
 (define (|##thread-end-with-uncaught-exception!| x)
-  (let* ((t (current-thread)) (leave (thread-leave t))) (if leave (leave (cons 'raised x)) (|##repl-exception-handler-hook| x #f))))
+  (let* ((t (current-thread)) (leave (thread-leave t))) (if leave (leave! t (cons 'raised x)) (|##repl-exception-handler-hook| x #f))))
 (define (|##primordial-exception-handler| x) (if primordial-hook (primordial-hook x |##thread-end-with-uncaught-exception!|) (|##thread-end-with-uncaught-exception!| x)))
 
 (define (interrupt! t thunk) (if (not (over? t)) (t:thread-interrupt! (thread-running t) thunk)))
 (define (thread-interrupt! t . thunk)     ; -> what the thunk returns there; #f if t ends before that
   (let ((thunk (given thunk (lambda () #f))) (m (s:make-mutex)) (c (s:make-condition-variable)) (answer #f))
-    (if (eq? t (current-thread)) (thunk)
+    (if (eq? t (current-thread)) (begin (thunk) (|##void|))
         (begin
           (interrupt! t (lambda () (let ((x (thunk))) (s:mutex-lock! m) (set! answer (list x)) (s:mutex-unlock! m) (s:condition-variable-signal! c))))
           (let loop ()
@@ -104,10 +124,11 @@
                   (else (s:mutex-unlock! m c .1) (loop))))))))
 ;; Tower ends a thread by calling its handler, and those of Gerbil would take that for an error. So it leaves by itself.
 (define (thread-terminate! t)
+  (check thread? thread-type-name thread-terminate! t 1)
   (cond ((over? t) #f)
-        ((eq? t (current-thread)) (if (thread-leave t) ((thread-leave t) (cons 'terminated #f)) (exit 0)))
+        ((eq? t (current-thread)) (if (thread-leave t) (leave! t (cons 'terminated #f)) (exit 0)))
         ((not (eq? (thread-end t) 'running)) (finish! t 'terminated #f))
-        (else (interrupt! t (lambda () (let ((leave (thread-leave t))) (if leave (leave (cons 'terminated #f)))))) (wait-for-end t #f)))
+        (else (interrupt! t (lambda () (if (thread-leave t) (leave! t (cons 'terminated #f))))) (wait-for-end t #f)))
   (|##void|))
 
 ;; While it waits, a thread says for what.
@@ -117,18 +138,22 @@
      (let ((t (current-thread))) (set-thread-limit! t limit) (set-thread-waiting! t what) (let ((r form)) (set-thread-waiting! t #f) (set-thread-limit! t #f) r)))))
 (define late (list 'late))
 (define (wait-for-end t limit)            ; #f if it was too late
-  (cond ((thread-running t)
-         => (lambda (s) (not (eq? late (waiting t limit (guard (x (#t #f)) (s:thread-join! s limit late)))))))
-        ((over? t) #t)
+  (cond ((over? t) #t)
+        ((eq? (thread-end t) 'running)
+         (not (eq? late (waiting t limit (guard (x (#t #f)) (s:thread-join! (thread-running t) limit late))))))
         ((and limit (>= (current-second) (s:time->seconds limit))) #f)
         (else (s:thread-sleep! .01) (wait-for-end t limit))))         ; it has not been started yet
 (define (thread-join! t . l)
   (define (fail kind . fields) (raise (apply make-gambit-exception kind 'procedure thread-join! 'arguments (cons t l) fields)))
+  (if (not (thread? t)) (raise-type-error 'THREAD thread-join! (cons t l) 1))
+  (if (pair? l) (check-limit '|#f or REAL or TIME object| thread-join! (cons t l) 2 (car l)))
   (cond ((not (wait-for-end t (limit-of (given l #f)))) (if (and (pair? l) (pair? (cdr l)) (not (absent? (cadr l)))) (cadr l) (fail 'join-timeout-exception)))
         ((eq? (thread-end t) 'normal) (thread-result t))
         ((eq? (thread-end t) 'raised) (fail 'uncaught-exception 'reason (thread-result t)))
         (else (fail 'terminated-thread-exception))))
-(define (thread-sleep! x) (let ((limit (limit-of x))) (waiting #f limit (s:thread-sleep! limit)) (|##void|)))
+(define (thread-sleep! x)
+  (if (not (or (real? x) (time? x))) (raise-type-error '|REAL or TIME object| thread-sleep! (list x) 1))
+  (let ((limit (limit-of x))) (waiting #f limit (s:thread-sleep! limit)) (|##void|)))
 (define (thread-yield!) (t:thread-yield) (|##void|))
 (define (|##thread-yield!|) (t:thread-yield))
 (define (|##thread-deadlock-action!|) (error "deadlock"))
@@ -143,6 +168,7 @@
 
 (define-record-type thread-state (new-state kind value limit) thread-state? (kind state-kind) (value state-value) (limit state-limit))
 (define (thread-state t)
+  (if (not (thread? t)) (raise-type-error 'THREAD thread-state (list t) 1))
   (let ((end (thread-end t)) (what (thread-waiting t)) (limit (thread-limit t)))
     (cond ((not (eq? end 'running)) (new-state end (thread-result t) #f))
           ((or what limit) (new-state 'waiting (if (thread? what) (macro-thread-end-condvar what) what) limit))
@@ -168,27 +194,34 @@
 (define-own-structure macro-type-condvar (new-condition-variable of name specific waiters) condition-variable? (1 condvar-of set-condvar-of!)
   (2 condition-variable-name set-condition-variable-name!) (3 condition-variable-specific condition-variable-specific-set!)
   (4 waiters set-waiters!))
-(define (make-mutex . name) (new-mutex (s:make-mutex) (given name #f) #f))
+(define (make-mutex . name) (new-mutex (s:make-mutex) (given name (|##void|)) #f))
 (define mutex-lock!                       ; m [timeout [owner]]
   (case-lambda
-    ((m) (let ((s (mutex-of m))) (if (eq? (s:mutex-state s) 'not-abandoned) (s:mutex-lock! s) (waiting m #f (s:mutex-lock! s)))))
-    ((m . l) (primordial!) (let ((limit (limit-of (car l))) (owner (given (cdr l) (current-thread))))
+    ((m) (check mutex? macro-type-mutex mutex-lock! m 1) (let ((s (mutex-of m))) (if (eq? (s:mutex-state s) 'not-abandoned) (s:mutex-lock! s) (waiting m #f (s:mutex-lock! s)))))
+    ((m . l) (check mutex? macro-type-mutex mutex-lock! m 1 (car l))
+             (check-limit '|#f or REAL or TIME object| mutex-lock! (cons m l) 2 (car l))
+             (primordial!)
+             (let ((limit (limit-of (car l))) (owner (given (cdr l) (current-thread))))
                (waiting m limit (s:mutex-lock! (mutex-of m) limit (and owner (thread-running owner))))))))
 (define mutex-unlock!                     ; m [condition variable [timeout]]
   (case-lambda
-    ((m) (s:mutex-unlock! (mutex-of m)) (|##void|))
-    ((m . l) (let ((c (car l)))
+    ((m) (check mutex? macro-type-mutex mutex-unlock! m 1) (s:mutex-unlock! (mutex-of m)) (|##void|))
+    ((m . l) (check mutex? macro-type-mutex mutex-unlock! m 1 (car l))
+             (let ((c (car l)))
                (if c (let ((limit (limit-of (given (cdr l) #f))) (t (current-thread)))
+                       (if (not (condition-variable? c)) (raise-type-error (macro-type-condvar) mutex-unlock! (cons m l) 2))
                        (set-waiters! c (append (waiters c) (list t)))
                        (let ((r (waiting c limit (s:mutex-unlock! (mutex-of m) (condvar-of c) limit)))) (set-waiters! c (remq t (waiters c))) r))
                    (begin (s:mutex-unlock! (mutex-of m)) (|##void|)))))))
-(define (mutex-state m) (let ((s (s:mutex-state (mutex-of m)))) (if (symbol? s) s (or (s:thread-specific s) |##primordial-thread|))))     ; who has not been told is the first
-(define (make-condition-variable . name) (new-condition-variable (s:make-condition-variable) (given name #f) #f '()))
+(define (mutex-state m) (check mutex? macro-type-mutex mutex-state m 1) (let ((s (s:mutex-state (mutex-of m)))) (if (symbol? s) s (or (s:thread-specific s) |##primordial-thread|))))     ; who has not been told is the first
+(define (make-condition-variable . name) (new-condition-variable (s:make-condition-variable) (given name (|##void|)) #f '()))
 ;; Who is woken does not wait any more, also before it runs: `thread-state' tells that. All have the same priority here, so it is the first.
 (define (condition-variable-signal! c)
+  (check condition-variable? macro-type-condvar condition-variable-signal! c 1)
   (if (pair? (waiters c)) (let ((t (car (waiters c)))) (set-waiters! c (cdr (waiters c))) (set-thread-waiting! t #f) (set-thread-limit! t #f)))
   (s:condition-variable-signal! (condvar-of c)) (|##void|))
 (define (condition-variable-broadcast! c)
+  (check condition-variable? macro-type-condvar condition-variable-broadcast! c 1)
   (for-each (lambda (t) (set-thread-waiting! t #f) (set-thread-limit! t #f)) (waiters c))
   (set-waiters! c '())
   (s:condition-variable-broadcast! (condvar-of c)) (|##void|))
@@ -211,7 +244,7 @@
         (t:mutex-unlock! mailboxes-lock)
         (macro-thread-mailbox t))))
 (define (thread-send t message)
-  (if (not (thread? t)) (raise-type-error 'thread 'thread-send (list t message) 1))
+  (if (not (thread? t)) (raise-type-error 'THREAD thread-send (list t message) 1))
   (let ((m (|##thread-mailbox-get!| t)))
     (mutex-lock! (macro-mailbox-mutex m))
     (macro-fifo-insert-at-tail! (macro-mailbox-fifo m) message)

@@ -253,8 +253,11 @@
     (same? a b)))
 (define (|##equal?| a b) (equal? a b))
 ;; Those that compare with it
-(define member (case-lambda ((x l) (r7:member x l equal?)) ((x l same) (r7:member x l same))))
-(define assoc (case-lambda ((x l) (r7:assoc x l equal?)) ((x l same) (r7:assoc x l same))))
+;; R7RS's answer #f for what is no list
+(define (check-list who name x l i)
+  (if (not (or (pair? l) (null? l))) (raise-type-error name who (list x l) i)))
+(define member (case-lambda ((x l) (check-list member 'LIST x l 2) (r7:member x l equal?)) ((x l same) (r7:member x l same))))
+(define assoc (case-lambda ((x l) (check-list assoc 'LIST x l 2) (r7:assoc x l equal?)) ((x l same) (r7:assoc x l same))))
 (define (delete x l . same) (let ((same? (if (pair? same) (car same) equal?))) (remove (lambda (y) (same? x y)) l)))
 (define delete! delete)
 (define (all-fields t)                    ; ((name flags) ...), those of the supertypes first
@@ -273,13 +276,14 @@
 (include "gambit-types.scm")
 
 ;; Tables, threads and mutexes are structures of these types, as programs ask for their class. (define-own-structure type (make field ...) test? (field index get set) ...)
+(define (shown type) (if (eq? type (macro-type-thread)) 'THREAD type))     ; Gambit's words for a thread that is none
 (define-syntax define-own-structure
   (syntax-rules ()
     ((_ type (make field ...) test? (index get set) ...)
      (begin (define (make field ...) (%record (type) field ...))
             (define (test? x) (and (tower:record? x) (eq? (|##vector-ref| x 0) (type))))     ; with this type it is a structure: no need to ask
-            (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-ref| x index) (raise-type-error (type) 'get (list x) 1))) ...
-            (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-set!| x index v) (raise-type-error (type) 'set (list x v) 1))) ...))))
+            (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-ref| x index) (raise-type-error (shown (type)) 'get (list x) 1))) ...
+            (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-set!| x index v) (raise-type-error (shown (type)) 'set (list x v) 1))) ...))))
 
 ;; ---- Tables: those of SRFI 69, with an `equal?' and a hash of our own, as boxes and structures are equal if what they contain is.
 (define (content-hash x . bound)
@@ -332,7 +336,7 @@
 (define table-set!
   (case-lambda ((t k v) (if (table? t) (hash-table-set! (hash-table-of t) k v) (raise-type-error (macro-type-table) 'table-set! (list t k v) 1)))
     ((t k) (if (table? t) (hash-table-delete! (hash-table-of t) k) (raise-type-error (macro-type-table) 'table-set! (list t k) 1)))))
-(define (table-length t) (hash-table-size (hash-table-of t)))
+(define (table-length t) (if (not (table? t)) (raise-type-error (macro-type-table) 'table-length (list t) 1)) (hash-table-size (hash-table-of t)))
 (define (table-for-each f t) (hash-table-walk (hash-table-of t) f) (|##void|))
 (define (table-search f t)                ; the first result that is true
   (r7:call/cc (lambda (return) (hash-table-walk (hash-table-of t) (lambda (k v) (let ((x (f k v))) (if x (return x))))) #f)))
