@@ -79,7 +79,7 @@
          (result (with-temporary-directory
                   (lambda (directory)
                     (shared-object program units directory "module"
-                      (lambda parts (if (not (= 0 (%run-command (string-append* parts)))) (error "cannot load native code: gcc failed"))) #f)
+                      (lambda parts (if (not (= 0 (%run-command (string-append* parts)))) (error "cannot load native code: gcc failed"))) (shared-parts-directory))
                     (load-shared (string-append directory "module.so"))))))
     (set! loaded-units (append (map unit-version units) loaded-units))
     result))

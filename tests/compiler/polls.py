@@ -17,6 +17,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 RESTART = re.compile(r'\b(?:LABEL_)?POLL(?:_MORE|_POPPED)?\((\w+),')
 POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT|HEAP_LEFT)\b')
 LABEL = re.compile(r'\s*(\w+):(?!:)')
+MATTERS = re.compile(r'[{}:]|goto|return|RETURN|JUMP|TAIL|NO_INTERRUPT|SPACE_FOR|POLL|_LEFT')     # four lines of five do not: that saves half of the time
+LEAVES = re.compile(r'(goto|return|RETURN\w*|JUMP\w*|TAIL\w*)\b')
 GOTO = re.compile(r'\bgoto (\w+);')
 
 
@@ -34,28 +36,31 @@ def allocating():
 SPACE = re.compile(r'\b(' + '|'.join(sorted(allocating())) + r')\(')
 
 
-def functions(text):
-    """(name, lines) of each; ours start in the first column and end with a } there."""
-    name, lines = None, []
-    for line in text.split('\n'):
-        if name is None:
-            m = re.match(r'(?:SEGMENT\((\w+)\)|[a-z][\w ]*?\b(\w+)\(.*\)) \{$', line)
-            if m: name, lines = m[1] or m[2], []
-        elif line.startswith('}'):
-            yield name, lines
-            name = None
-        else: lines.append(line)
+FUNCTION = re.compile(r'^(?:SEGMENT\((\w+)\)|[a-z][\w ]*?\b(\w+)\([^\n]*\)) \{\n(.*?)^\}', re.M | re.S)
 
+def functions(text):
+    """(name, body) of each; ours start in the first column and end with a } there."""
+    for m in FUNCTION.finditer(text): yield m[1] or m[2], m[3]
+
+
+seen = {}                                  # function -> how many labels, if nothing was wrong: both compilers have most of them
 
 def check(text):
     """(mistakes, functions, labels)"""
     wrong, count, labels = [], 0, 0
-    for name, lines in functions(text):
+    for name, text_of in functions(text):
         if name.startswith('p_'): continue       # low-level procedures (docs/LOWLEVEL.md) cannot be interrupted, and are not meant to be
         count += 1
+        function = (name, text_of)
+        if function in seen:
+            labels += seen[function]
+            continue
+        lines = text_of.split('\n')
+        labels_before, wrong_before = labels, len(wrong)
         free = {}                              # label -> labels that can be reached from it without a test
         here, blocks = set(), []               # the labels from which one gets here without a test; those before each open block, and its kind
         for line in lines:
+            if not MATTERS.search(line): continue
             s = line.strip()
             for other in RESTART.findall(s):
                 if other != name: wrong.append(f'{name}: its test restarts {other}')
@@ -81,9 +86,9 @@ def check(text):
             for g in GOTO.finditer(s):
                 if not (tested and tested.start() < g.start()):
                     for l in here: free[l].add(g[1])
-            if tested and re.match(r'if \(!|POLL', s): here = set()
+            if tested and s.startswith(('if (!', 'POLL')): here = set()
             if s.endswith('{'): blocks.append(('block' if s == '{' else 'if', set(here)))
-            elif re.match(r'(goto|return|RETURN\w*|JUMP\w*|TAIL\w*)\b', s): here = set()
+            elif LEAVES.match(s): here = set()
         if blocks: wrong.append(f'{name}: blocks that this test does not understand')
         state = {}
         def visit(l):
@@ -94,12 +99,13 @@ def check(text):
             state[l] = 2
         for l in free:
             if l not in state: visit(l)
-        rounds = [i for i, line in enumerate(lines) if re.match(r'\s*\w+_\d+_[234]:;$', line)]
+        rounds = [i for i, line in enumerate(lines if ':;' in text_of else ()) if re.match(r'\s*\w+_\d+_[234]:;$', line)]
         for i in rounds:
             loop = re.match(r'\s*(\w+_\d+)_[234]:;$', lines[i])[1]
             start = i
             while start and not re.match(rf'\s*{loop}(_entered)?:', lines[start]): start -= 1
             if SPACE.search('\n'.join(lines[start:i])): wrong.append(f'{name}: space is taken in a round that is repeated')
+        if len(wrong) == wrong_before: seen[function] = labels - labels_before
     return wrong, count, labels
 
 
@@ -111,7 +117,7 @@ def compiled(source, directory, *options):
 
 
 def body(text, name):
-    return next('\n'.join(lines) for n, lines in functions(text) if re.search(name + r'_\d+$', n))
+    return next(lines for n, lines in functions(text) if re.search(name + r'_\d+$', n))
 
 
 def main():

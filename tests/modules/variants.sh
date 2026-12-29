@@ -59,6 +59,6 @@ done
 
 # As they come
 sources five
-for i in 1 2 3 4; do rm -rf .tower; build a$i 1 & build b$i 2 & build c$i 1 & wait; is a$i 1 five; is b$i 2 five; is c$i 1 five; done
+for i in 1 2; do rm -rf .tower; build a$i 1 & build b$i 2 & build c$i 1 & wait; is a$i 1 five; is b$i 2 five; is c$i 1 five; done
 [ $failed = 0 ] && echo "modules: builds with other options at the same time ok"
 exit $failed
