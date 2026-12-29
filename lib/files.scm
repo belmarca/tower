@@ -135,7 +135,7 @@
 ;; Only when it has ended do we make the system wait for it, so other threads can go on.
 (define (%finish-program started)
   (let ((ended (cadr started)))
-    (if (and (%thread) (>= ended 0)) (wait-for-input ended))
+    (if (and (%js-may-suspend?) (>= ended 0)) (wait-for-input ended))
     (let ((status (%wait-for-program (car started))))
       (if (>= ended 0) (%close ended))
       status)))

@@ -82,12 +82,18 @@
 (define %js-thrown '())
 (define %js-throws 0)
 (define (%js-back id)
-  (let ((call (%js-frame)))
+  (let ((call (%js-frame))
+        (outer %js-callbacks))
+    (set! %js-callbacks (+ outer 1))
     (try (lambda () (((%js-invoker id) (%js-held id) call)))
          (lambda (c)
+           (set! %js-callbacks outer)
            (set! %js-throws (+ %js-throws 1))
            (set! %js-thrown (cons (cons %js-throws c) (if (> (length %js-thrown) 15) (list-head %js-thrown 15) %js-thrown)))
-           (%js-threw %js-throws (condition->string c))))))
+           (%js-threw %js-throws (%js-text c))))
+    (set! %js-callbacks outer)))
+;; What JavaScript is told of an error. An error in making that text would be one outside of the callback.
+(define (%js-text c) (try (lambda () (condition->string c)) (lambda (e) "an error that cannot be printed")))
 
 ;; Events, and promises to be given: each in a new thread. -1: JavaScript holds nothing of ours anymore.
 (define (%js-pump)
@@ -103,7 +109,7 @@
                (%js-run-event invoker procedure call))
              (next))))))
 (define (%js-run-event invoker procedure call)
-  (let* ((failed (lambda (c) (if (not (%js-rejected call (condition->string c))) (raise c)))))
+  (let* ((failed (lambda (c) (if (not (%js-rejected call (%js-text c))) (raise c)))))
     (try (lambda ()                       ; the arguments are converted here, the procedure runs in its thread
            (let ((run (invoker procedure call)))
              (spawn (lambda () (try run failed)))))

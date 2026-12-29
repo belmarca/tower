@@ -391,8 +391,8 @@
 
 ;; A procedure of ours that runs for JavaScript, during a call: it must come back the way it was called. So it must not wait; and a continuation
 ;; from outside of it must not be called inside, where `base' says how deep its frame is from the top of the stack.
-(define (js-error-operation text) (wasm-trap text 'self '(l 5)))
-(define (js-no-waiting) `((if (global.get depth) (,(js-error-operation "a procedure that JavaScript calls during a call cannot wait")))))
+(define (js-error-operation text . self) (wasm-trap text (if (pair? self) (car self) 'self) '(l 5)))
+(define (js-no-waiting . self) `((if (global.get depth) (,(apply js-error-operation "a procedure that JavaScript calls during a call cannot wait" self)))))
 (define (js-staying to) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i32.lt_u (i32.sub (global.get high) ,to) (global.get base)))
                            (,(js-error-operation "a callback cannot be left by a continuation")))))
 (define (js-no-continuing) `((if (global.get depth) (,(js-error-operation "a continuation cannot be called inside a callback")))))
