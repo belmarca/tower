@@ -204,6 +204,7 @@
 
 ;; ---- The module -------------------------------------------------------------------------------------
 
+(define wasm-function-names? #t)         ; --no-function-names: without the section "name"
 ;; data: bytes for the memory, from address `base'. exports: ((name kind index) ...), kind 0: function, 2: memory.
 (define (write-wasm port base data pages exports)
   (define out (new-bytes))
@@ -242,9 +243,10 @@
   (section 11 (lambda (b)
                 (put-byte! b 1) (put-byte! b 0) (put-byte! b 65) (put-signed! b base) (put-byte! b 11)
                 (put-unsigned! b (bytes-fill data)) (put-bytes! b data)))
-  (section 0 (lambda (b)
-               (put-name! b "name")
-               (let ((names (new-bytes)))
-                 (many names functions (lambda (f) (put-unsigned! names (function-index f)) (put-name! names (function-name f))))
-                 (put-byte! b 1) (put-unsigned! b (bytes-fill names)) (put-bytes! b names))))
+  (if wasm-function-names?
+      (section 0 (lambda (b)
+                   (put-name! b "name")
+                   (let ((names (new-bytes)))
+                     (many names functions (lambda (f) (put-unsigned! names (function-index f)) (put-name! names (function-name f))))
+                     (put-byte! b 1) (put-unsigned! b (bytes-fill names)) (put-bytes! b names)))))
   (write-string (substring (bytes-string out) 0 (bytes-fill out)) port))

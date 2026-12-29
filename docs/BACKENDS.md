@@ -114,6 +114,9 @@ left (*Promises*, below), and the page goes on. While it computes, the page stan
 
     tests/wasm/run.sh "tests/wasm/browser.py chromium" "tests/wasm/browser.py -w firefox"          # -w: in a worker
 
+*Size.* A module has what the program reaches, the whole Scheme front end if it mentions `eval`, and the names of its functions for the engine's
+profiler. For a program that is sent to a browser: `--no-eval` ([R7RS.md](R7RS.md)) and `--no-function-names`.
+
 *Itself.* The compiler can be such a program, and then needs nothing but an engine:
 
     build/tower-compiler src/main.scm --library lib/ --wasm -o tower.wasm
