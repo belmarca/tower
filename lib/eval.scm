@@ -256,6 +256,9 @@
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))
         ((symbol-bound? op) (%gen-global-call op args))      ; made with define-primitive: also a procedure
+        ;; C of (tower host), in a library that the compiler runs for a transformer. Constants, and what tells the back end of types, are #f.
+        ((string-prefix? "%host" (symbol-name op))
+         (if (null? args) (lambda (e) #f) (lambda (e) (if (memq op '(%host-set-type %host-set-export %host-watch)) #f (error "C can be called only in the compiled program:" op)))))
         (else (error "eval-core: unknown primitive:" op))))
 
 ;;; ---------------------------------------------------------------- For debuggers

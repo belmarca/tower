@@ -116,6 +116,12 @@
 
 ;; Gambit's keywords, such as foo: in programs that are read in its way: not symbols. Equal names give the same object.
 (define-record %keyword text)           ; a constant text
+;; Gambit's other vectors of numbers, #s16(...) and so on, for programs that are read in its way. The kind is Gambit's subtype; the elements
+;; are an ordinary vector here, until the library (gambit) makes the bytes that it wants of them.
+(define-record %number-vector kind elements)
+(define %number-vector-kinds            ; name, kind, lowest, highest; none for flonums and for 64 bits, which are more than a fixnum
+  '(("#s8" 20 -128 127) ("#s16" 22 -32768 32767) ("#u16" 23 0 65535) ("#s32" 24 -2147483648 2147483647) ("#u32" 25 0 4294967295) ("#f32" 26 #f #f)
+    ("#s64" 27 #f #f) ("#u64" 28 #f #f)))
 (define %keywords (make-table))         ; the bytes of a name -> keyword
 (define %keywords-lock (new-mutex))
 (define (%string->keyword t)

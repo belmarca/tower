@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """run.py: does Tower, with --gambit, read source text and treat its special objects and lambda lists as Gambit does?
 read.scm asks about how Gambit reads (##names, keywords, #! objects, characters, strings, comments, numbers,
-labels, vectors) and lambda.scm about #!optional, #!rest and #!key. Gambit's answers are in read.txt and lambda.txt,
+labels, vectors) and lambda.scm about #!optional, #!rest and #!key, values.scm about several values, c.scm about C (with cpart.scm; Gambit compiles these). Gambit's answers are in the .txt files,
 so Gambit is not needed; a question that Gambit refuses (a syntax error stops the whole file) is not in these files.
-vectors.scm asks the vectors that Tower does not read yet, and only with --all.
+vectors.scm asks the vectors of other numbers than bytes and flonums.
 Each question file is put in a temporary directory with the Gambit library (tests/gerbil/gambit*.s*) and program.scm,
 and the programs are compiled by Tower --gambit at the same time, with OPT=-O0.
 Accepted differences are in known.txt, as "read N answer" or "lambda N answer": the answer of ours for question N that differs from Gambit's and is accepted.
 A difference that is not there is a failure, and so is one that is there and gone. Several seconds.
   run.py                           TOWER: another bin/tower (default ../../bin/tower)
-  run.py --all                     also vectors.scm
-  GAMBIT=directory run.py --ask    asks the Gambit there, with bin/gsc, and writes read.txt and lambda.txt: after a change (--all: vectors.txt too)"""
+  run.py --wasm                    in WebAssembly, with ENGINE (default node)
+  GAMBIT=directory run.py --ask    asks the Gambit there, with bin/gsc, and writes read.txt and lambda.txt: after a change"""
 import contextlib
 import glob
 import os
@@ -24,7 +24,10 @@ import tempfile
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.abspath(here + "/../..")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-programs = ("read", "lambda") + (("vectors",) if "--all" in sys.argv else ())
+programs = ("read", "lambda", "values", "c", "vectors")
+wasm = "--wasm" in sys.argv
+if wasm:
+    programs = tuple(p for p in programs if p != "c")     # there is no C
 scratch = os.environ.get("TMPDIR") or os.path.expanduser("~/.cache/tower-scratch/tmp")
 os.makedirs(scratch, exist_ok=True)
 
@@ -42,7 +45,14 @@ def ask(gambit):
     for name in programs:
         with tempfile.TemporaryDirectory(prefix="gambit-mode.", dir=scratch) as tmp:
             open(tmp + "/" + name + ".scm", "w").write(open(here + "/" + name + ".scm").read())
-            p = subprocess.run([gambit + "/bin/gsc", "-:i8,f8,-8,~~=" + gambit, "-i", name + ".scm"], cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+            gsc = [gambit + "/bin/gsc", "-:i8,f8,-8,~~=" + gambit]
+            if name == "c":                  # C is not for the interpreter: an executable that does the same
+                shutil.copy(here + "/cpart.scm", tmp)
+                subprocess.run(gsc + ["-exe", "-o", "asked", "cpart.scm", name + ".scm"], cwd=tmp, stdin=subprocess.DEVNULL, check=True, timeout=300)
+                gsc = [tmp + "/asked"]
+            else:
+                gsc += ["-i", name + ".scm"]
+            p = subprocess.run(gsc, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
             if p.returncode:
                 sys.exit("run.py: Gambit stopped on %s.scm, exit %d: %s" % (name, p.returncode, p.stdout[-2000:].decode(errors="replace")))
             out = answers_of(p.stdout.decode(errors="replace"))
@@ -64,6 +74,10 @@ def build(name, tmp):                           # the library, the questions as 
     for lib in glob.glob(here + "/../gerbil/gambit*.s*"):
         shutil.copy(lib, tmp)
     shutil.copy(here + "/" + name + ".scm", tmp + "/q" + name + ".scm")
+    if name == "c":                          # Gambit has linked the other module; here it is included
+        shutil.copy(here + "/cpart.scm", tmp)
+        shutil.copy(here + "/c.scm", tmp)
+        open(tmp + "/qc.scm", "w").write('(include "cpart.scm")\n(include "c.scm")\n')
     text = open(here + "/program.scm").read().replace('"QUESTIONS"', '"q%s.scm"' % name)
     open(tmp + "/p" + name + ".scm", "w").write(text)
 
@@ -72,7 +86,7 @@ def check(tower):
     known = {}                                      # (program, number): accepted answer of ours
     if os.path.exists(here + "/known.txt"):
         for line in open(here + "/known.txt"):
-            m = re.match(r"^(read|lambda|vectors) (\d+) (.*?)(?: ; .*)?$", line.rstrip("\n"))
+            m = re.match(r"^(read|lambda|values|c|vectors) (\d+) (.*?)(?: ; .*)?$", line.rstrip("\n"))
             if m:
                 known[m[1], int(m[2])] = m[3]
     total, bad, accepted, lines = 0, 0, 0, []
@@ -85,7 +99,8 @@ def check(tower):
         try:
             for name in programs:                   # all compiled at the same time
                 env = dict(os.environ, OPT="-O0")
-                procs[name] = subprocess.Popen([tower, "--gambit", "p" + name + ".scm", "-o", "program"], cwd=dirs[name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                command = [root + "/build/tower-r7rs", "--gambit", "p" + name + ".scm", "--library", root + "/lib/", "--wasm", "-o", "program.wasm"] if wasm else [tower, "--gambit", "p" + name + ".scm", "-o", "program"]
+                procs[name] = subprocess.Popen(command, cwd=dirs[name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         except OSError as e:
             for p in procs.values():
                 p.kill()
@@ -101,7 +116,7 @@ def check(tower):
                     tail = out[-2000:].decode(errors="replace")
                     return ["%s.scm: tower --gambit: %s" % (name, tail), "Gambit mode: FAILED, tower --gambit could not compile %s.scm" % name], 1
                 try:
-                    r = subprocess.run(["./program"], cwd=dirs[name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+                    r = subprocess.run([os.environ.get("ENGINE", "node"), root + "/runtime/wasm/tower.js", "program.wasm"] if wasm else ["./program"], cwd=dirs[name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
                     ours[name] = answers_of(r.stdout.decode(errors="replace"))
                 except (OSError, subprocess.TimeoutExpired) as e:
                     ours[name] = {}
@@ -130,7 +145,7 @@ def check(tower):
     if bad:
         lines.append("Gambit mode: FAILED, %d of %d differ" % (bad, total))
         return lines, 1
-    return ["Gambit mode: ok, %d answers, %d known differences" % (total, accepted)], 0
+    return ["Gambit mode%s: ok, %d answers, %d known differences" % (", WebAssembly" if wasm else "", total, accepted)], 0
 
 
 if "--ask" in sys.argv:

@@ -200,9 +200,7 @@
                          (meaning (and x (lookup x (module-scopes module)))))
                     (if (and (pair? meaning) (eq? (cdr meaning) name)) (list (cons x name)) '())))
                 (delete-duplicates (defined-names items))))
-  (define (contents imports syntax forms) ; there is no C compiler at run time, and nothing of (tower host) is needed
-    (define (host? set) (if (and (memq (car set) '(only except prefix rename)) (pair? (cadr set))) (host? (cadr set)) (equal? set '(tower host))))
-    (text (cons (remove host? imports) (or (if syntax (reverse syntax) #f) forms))))
+  (define (contents imports syntax forms) (text (cons imports (or (if syntax (reverse syntax) #f) forms))))
   (define (declarations name x) (append-map cdr (filter (lambda (d) (and (pair? d) (eq? (car d) name))) x)))
   (define (describe name)
     (let* ((l (table-ref library-forms name #f)) (definition (cddr l)) (prefix (library-prefix name))
@@ -263,7 +261,7 @@
 
 ;; All the globals that code made at run time by `eval` may refer to.
 (define (standard-globals)
-  (append r7rs-internal-names
+  (append r7rs-internal-names (delete-duplicates names-of-core)
           (map cdr r7rs-binary-versions) (map cadr exact-operations) '(r7:sqrt r7:inexact)
           (map car (filter fixed-wrapper? primitive-list))      ; libraries of the program may export these: lib/eval.scm calls what it has no code for
           (delete-duplicates

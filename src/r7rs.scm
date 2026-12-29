@@ -449,14 +449,15 @@
 
 (define (define-special name expander) (bind! name base-scopes 0 (make-special name expander) '()))
 ;; transformer: form -> form. All parts of the form have their scopes.
-(define (define-r7rs-macro name transformer)
+(define (define-r7rs-macro name transformer) (bind! name base-scopes 0 (r7rs-macro transformer) '()))
+(define (r7rs-macro transformer)         ; its meaning, for one that not every program sees
   (define (transform x set)
     (let ((outside inserted-scopes))
       (set! inserted-scopes (add-scope (new-expansion-scope) base-scopes))
       (let ((new (transformer (plain (wrap x set)))))
         (set! inserted-scopes outside)
         new)))
-  (bind! name base-scopes 0 (make-macro transform #f #f) '()))
+  (make-macro transform #f #f))
 (define (temporary id)                   ; a new identifier that looks like id
   (make-stx (bare id) (add-scope (new-expansion-scope) (scopes-of id '()))))
 
@@ -648,13 +649,18 @@
 (define (there? path)                    ; that there is no such file is something to depend on, too
   (or (r7:file-exists? (utf8->text path)) (begin (note-file path #f) #f)))
 (define gambit-paths '())                ; the files that were read as Gambit reads: the program, and what it includes
-;; Where a file says (declare (not safe)), its for-each is Gambit's that checks nothing: it ends at whatever is not a pair. Renamed in place,
-;; which keeps the positions.
-(define (unchecked-for-each! forms)
+;; What a file written for Gambit says as a whole. Where it has (declare (not safe)), its for-each is Gambit's that checks nothing: it ends at
+;; whatever is not a pair. Renamed in place, which keeps the positions.
+(define (gambit-file forms)
   (define (walk x f) (if (pair? x) (begin (f x) (walk (car x) f) (walk (cdr x) f))))
   (define unsafe? #f)
-  (walk forms (lambda (x) (if (and (eq? (car x) 'declare) (pair? (cdr x)) (member '(not safe) (cdr x))) (set! unsafe? #t))))
-  (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each")))))))
+  (define c? #f)
+  (walk forms (lambda (x)
+                (cond ((and (eq? (car x) 'declare) (pair? (cdr x)) (member '(not safe) (cdr x))) (set! unsafe? #t))
+                      ((memq (car x) '(c-declare c-lambda c-define-type c-initialize)) (set! c? #t)))))
+  (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each"))))))
+  ;; A file with C: what its static functions and macros are called holds only in it, see tests/gerbil/gambit-c.scm.
+  (if c? (cons (list (string->symbol "##c-module")) forms) forms))
 (define (read-source-file path fold? . gambit)
   (let* ((gambit? (and (pair? gambit) (car gambit) #t))
          (port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
@@ -666,7 +672,7 @@
     (let loop ((forms '()))
       (if (%r7-more? reader)
           (loop (cons (%read-next reader) forms))
-          (begin (close-input-port port) (if gambit? (unchecked-for-each! forms)) (reverse forms))))))
+          (begin (close-input-port port) (let ((forms (reverse forms))) (if gambit? (gambit-file forms) forms)))))))
 
 (define-r7rs-macro 'syntax-error
   (lambda (x)
@@ -1036,6 +1042,7 @@
 (define (refused-extension? name)
   (and pure-r7rs? (pair? name) (eq? (car name) 'tower) (not (and source-file (string-prefix? (installed-libraries) source-file)))))
 
+(define names-of-core '())               ; what was imported from (tower core): macros may bring these names into code for `eval'
 ;; An import set -> ((name . meaning) ...)
 (define (import-set x)
   (define (modifier? name) (and (eq? (car x) name) (pair? (cdr x)) (pair? (cadr x))))
@@ -1043,6 +1050,7 @@
   (check-form (and (list? x) (pair? x)) x)
   (cond ((refused-extension? (if (modifier? 'only) (cadr x) x)) (r7rs-error "an extension of Tower, which programs in pure R7RS (--r7rs) do not have:" x))
         ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
+         (set! names-of-core (append (cddr x) names-of-core))
          (map (lambda (name) (cons name (cons 'global name))) (cddr x)))
         ((modifier? 'only)
          (let ((l (import-set (cadr x)))) (map (lambda (name) (entry name l)) (cddr x))))
@@ -1145,7 +1153,8 @@
 (define (numbered symbol module)
   (let ((name (module-global symbol module)))
     (table-update! (module-counts module) name (lambda (n) (+ n 1)) 0)
-    (symbol-append symbol "~" (number->string (table-ref (module-counts module) name 0)))))
+    ;; `eval' counts on its own, from 1: it must not come to the names that the compiled program has.
+    (symbol-append symbol "~" instance (number->string (table-ref (module-counts module) name 0)))))
 
 ;; A program written for Gambit (tower --gambit), where what is loaded later replaces what was there: docs/R7RS.md.
 (define gambit-program? #f)

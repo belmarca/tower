@@ -2,9 +2,9 @@
 ;;; Parameters after #!optional and #!rest, declarations, calls marked ##fast-call. What they mean is in Gambit's manual; the macros are ours.
 ;;; The reader of (gambit) gives objects for #!optional and the like; like keywords, they are constants for `eval'.
 (define-library (gambit-syntax)
-  (export lambda define declare include |##fast-call| |##meta-info| |##namespace| namespace c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread)
+  (export lambda define declare include |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define)
   (import (except (scheme base) define lambda include) (rename (only (scheme base) define lambda include) (define r7:define) (lambda r7:lambda) (include r7:include))
-          (scheme case-lambda) (scheme cxr) (tower syntax) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
+          (scheme case-lambda) (scheme char) (scheme cxr) (tower host) (tower syntax) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
   (begin
 ;; What a list of parameters says: #(required optional keys rest early?). optional and keys: (name default) ...; rest: a name or #f;
     ;; early?: it stands before #!key, and gets the keywords, too.
@@ -86,7 +86,7 @@
     ;; macro makes up: `eval' numbers those, and would take that of the compiled program.
     (define-syntax define
       (r7:lambda (x)
-        (syntax-case x (lambda)
+        (syntax-case x (lambda c-lambda)
           ((_ (name . parameters) . body) #'(define name (lambda parameters . body)))
           ((_ name (lambda parameters . body))
            (and (marked? #'parameters) (not (only-rest? #'parameters)))
@@ -94,6 +94,7 @@
                   (p (optional-clauses #'parameters worker)))
              (with-syntax ((worker worker) ((all ...) (vector-ref p 0)) ((clause ...) (vector-ref p 1)))
                #'(begin (r7:define worker (r7:lambda (all ...) . body)) (r7:define name (case-lambda clause ...))))))
+          ((_ name (c-lambda parameters result code)) #'(c-define name parameters result code))
           ((_ name) #'(r7:define name #f))
           ((_ name value) #'(r7:define name value)))))
     (define-syntax declare (syntax-rules () ((_ . any) (begin))))
@@ -105,12 +106,29 @@
           ((_ file ...) #'(r7:include file ...)))))
     (define-syntax |##namespace| (syntax-rules () ((_ . any) (begin))))
     (define-syntax namespace (syntax-rules () ((_ . any) (begin))))
-    ;; C cannot be compiled while a program runs. As in Gambit for JavaScript, what is made of it only fails when it is called.
-    (define-syntax c-declare (syntax-rules () ((_ . any) (begin))))
-    (define-syntax c-initialize (syntax-rules () ((_ . any) (begin))))
-    (define-syntax c-define-type (syntax-rules () ((_ . any) (begin))))
+    ;; The C interface. In what `eval' gets, (tower host) makes procedures that fail when called, as Gambit for JavaScript does.
+    (r7:include "gambit-c.scm")
     (define-syntax define-cond-expand-feature (syntax-rules () ((_ . any) (begin))))
-    (define-syntax c-lambda (syntax-rules () ((_ parameters result code) (r7:lambda l (error "a procedure in C, from a module that was loaded:" code)))))
     (define-syntax define-type-of-thread (syntax-rules () ((_ . any) (begin))))       ; (gambit) has what it would define
     (define-syntax |##meta-info| (syntax-rules () ((_ . any) (begin))))
-    (define-syntax |##fast-call| (syntax-rules () ((_ f x ...) (f x ...))))))
+    (define-syntax |##fast-call| (syntax-rules () ((_ f x ...) (f x ...))))
+    ;; (define-structure name field ...): make-name, name?, name-field and name-field-set!. The type is made as those of (gambit) are; its names are the user's.
+    (define-syntax define-structure
+      (r7:lambda (x)
+        (syntax-case x ()
+          ((k name field ...)
+           (let* ((named (r7:lambda parts (datum->syntax #'name (string->symbol (apply string-append (map (r7:lambda (p) (if (string? p) p (symbol->string (syntax->datum p)))) parts))))))
+                  (fields (syntax->list #'(field ...))))
+             (with-syntax ((type (named "##type-" #'name)) (make (named "make-" #'name)) (test (named #'name "?"))
+                           ((get ...) (map (r7:lambda (f) (named #'name "-" f)) fields))
+                           ((set ...) (map (r7:lambda (f) (named #'name "-" f "-set!")) fields))
+                           ((i ...) (let loop ((l fields) (i 1)) (if (null? l) '() (cons i (loop (cdr l) (+ i 1))))))
+                           ((described ...) (apply append (map (r7:lambda (f) (list f 0 #f)) fields)))
+                           (make-type (datum->syntax #'k '|##structure|)) (of-type (datum->syntax #'k '|##structure-instance-of?|)) (type-type (datum->syntax #'k '|##type-type|))
+                           (ref (datum->syntax #'k '|##structure-ref|)) (put (datum->syntax #'k '|##structure-set!|)) (new-id (datum->syntax #'k 'gensym)) (type-id (datum->syntax #'k '|##type-id|)))
+               #'(begin
+                   (define type (let ((id (new-id 'name))) (make-type type-type id 'name 8 #f '#(described ...))))
+                   (define (make field ...) (make-type type field ...))
+                   (define (test x) (of-type x (type-id type)))
+                   (define (get x) (ref x i type get)) ...
+                   (define (set x v) (put x v i type set)) ...)))))))))
