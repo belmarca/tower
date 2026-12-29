@@ -6,11 +6,36 @@
 (define literal-count 0)
 (define literal-prefix "literal:")       ; a module's are its own: see compile-r7rs-module
 
+;; WebAssembly: there are thousands of strings and keywords in a large program, and a variable and a call for each would be some 150 bytes. So
+;; all of a kind are in one vector, static data with their bytes until one loop has made them (lib/r7rs/data.scm); a use takes it from there.
+;; kind: #(name maker count bytes-the-last-first values-while-we-expand).
+(define (%literal-table name maker) (vector name maker 0 '() (make-vector 64 #f)))
+(define literal-texts (%literal-table "texts" '%literal-texts!))
+(define literal-keywords (%literal-table "keywords" '%literal-keywords!))
+(define (%literal-table-name table) (string->symbol (string-append literal-prefix (vector-ref table 0))))
+(define (%literal-in-table table x bytes)
+  (let ((k (vector-ref table 2)) (values (vector-ref table 4)))
+    (if (= k (vector-length values))
+        (let ((more (make-vector (* 2 k) #f)))
+          (do ((i 0 (+ i 1))) ((= i k)) (vector-set! more i (vector-ref values i)))
+          (vector-set! table 4 more)))
+    (vector-set! (vector-ref table 4) k x)
+    (vector-set! table 2 (+ k 1))
+    (vector-set! table 3 (cons bytes (vector-ref table 3)))
+    (set-symbol-value! (%literal-table-name table) (vector-ref table 4))
+    (list 'prim 'vector-ref (list 'global (%literal-table-name table)) (list 'quote k))))
+(define (%literal-table-items table)
+  (if (= (vector-ref table 2) 0) '()
+      (list (list 'define (%literal-table-name table)
+                  (list 'call (list 'global (vector-ref table 1)) (list 'quote (list->vector (reverse (vector-ref table 3)))))))))
+
 (set! literal
   (lambda (x)
     (cond
       ((and (not (circular? x)) (static? x)) (list 'quote x))
       ((and gambit-program? (%gambit-holds-box? x)) (%gambit-late-literal x))
+      ((and wasm? (text? x)) (%literal-in-table literal-texts x (text->utf8 x)))
+      ((and wasm? (%keyword? x)) (%literal-in-table literal-keywords x (text->utf8 (%keyword-text x))))
       (else
         (let ((name (string->symbol (string-append literal-prefix (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
@@ -447,7 +472,7 @@
         (when wasm-side-module
           (set! module-items (split-clauses (at-run-time items))))
         (f library
-           (reverse literal-items)
+           (append (%literal-table-items literal-texts) (%literal-table-items literal-keywords) (reverse literal-items))
            (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
                    (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '())
                    (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
