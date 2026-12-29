@@ -37,7 +37,7 @@ cat > "$work/imports/compile.ss" <<END
           '("say.ss" "pages/shared.ss" "pages/one.ss" "pages/two.ss" "pages/bad.ss" "main.ss"))
 END
 (cd "$work/imports" && unset GERBIL_BUILD_PREFIX && GERBIL_HOME="$work/js-home" GERBIL_LOADPATH="$work/out" "$GERBIL/build/bin/gxi" compile.ss)
-cd "$work"; cp "$here"/../gambit*.s* .
+cd "$work"
 runtime=""
 for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do runtime="$runtime $GERBIL/src/bootstrap/gerbil/runtime/$m~0.scm"; done
 runtime="$runtime $(python3 -I "$here/../link.py" "$work/std/lib" std/js)"
