@@ -1,0 +1,11 @@
+;; In the debugger one can replace what the program has defined, procedures and other values, from `eval' too.
+(import (scheme base) (scheme eval) (scheme repl) (scheme write))
+(define x 2)
+(define other car)
+(define (f a) (+ a 1))
+(define (show) (write (list x (other '(1 2)) (f 1))) (newline))
+(define (stop) (car 'stop))
+(show)
+(eval '(begin (define x 3) (define other cdr) (define (f a) (* a 100))) (interaction-environment))
+(show)
+(stop)

@@ -102,7 +102,7 @@ A program in a file is compiled and starts at once, so tell it before where to s
 
     $ tower debug -b main -b prog.scm:12 -t helper prog.scm argument ...
 
-Once it has stopped, you can also define a procedure again, and go on: the rest of the
+Once it has stopped, you can also define a procedure or another variable again, and go on: the rest of the
 program calls the new one.
 
 A thread can stop too. It waits until the main thread waits for something, then gets the REPL. `,q` ends the thread.
