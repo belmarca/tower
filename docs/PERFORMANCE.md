@@ -411,16 +411,17 @@ What src/inline.scm does is in [PIPELINE.md](PIPELINE.md). Instructions of the p
 
 | | | | | | |
 |:--|--:|:--|--:|:--|--:|
-| ray | -10.1% | query | -1.5% | rsa, squeeze, pratt | 0 |
-| matrix | -6.8% | sheet | -1.3% | earley, graphs, nqueens, browse, puzzle | 0 |
-| lattice | -4.6% | infer | -0.7% | dynamic | -0.1% |
-| maze | -3.7% | kdtree, minilang | -0.5% | markdown | -0.2% |
-| nboyer | -3.2% | events | -0.4% | json | +0.2% |
-| conform | -1.8% | diff | -0.3% | peval | +0.3% |
+| ray | -10.1% | query | -1.5% | rsa, squeeze, json, dynamic | 0 |
+| matrix | -4.6% | sheet | -1.1% | earley, graphs, nqueens, browse, puzzle | 0 |
+| maze | -3.8% | pratt | -0.9% | peval | +0.3% |
+| nboyer | -2.5% | infer | -0.7% | lattice | +0.7% |
+| conform | -2.4% | diff | -0.4% | | |
+| kdtree | -0.3% | events, markdown, minilang | -0.2% | | |
 
-The mean of the 25 programs is -1.4%. The compiler compiles itself to 1.0% more C with it, 0.4% fewer lines, 2.6% fewer segments, 8.7% fewer procedures.
+The mean of the 25 programs is -1.2%, and the C of the compiler, for the same source, is 2.5% shorter: 31.8 instead of 32.6 MB. With the back end from before, which copied what follows a join, it was -1.4% (lattice -4.6%, matrix -6.8%),
+and 1.0% more C.
 
-What was tried on the way, each counted on the same 25 programs:
+What was tried on the way, each counted on the same 25 programs, with the back end from before:
 
 - **Larger copies.** At most 12 operations instead of 5: -1.5% instead of -1.4%, and the compiler's C is 4% larger. 20 is larger again.
 - **A loop into the middle of another procedure**: sheet +19%, squeeze +8%, puzzle +5%. A loop in a procedure of its own can be a leaf, a function of C with all in registers; and variables that live across it do not take
