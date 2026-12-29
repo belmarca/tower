@@ -29,20 +29,29 @@ cat > "$work/src/compile.ss" <<END
           '("element.ss" "counter.ss" "todo.ss" "forms.ss" "sync.ss"))
 END
 (cd "$work/src" && unset GERBIL_BUILD_PREFIX && GERBIL_HOME="$work/js-home" GERBIL_LOADPATH="$work/out" "$GERBIL/build/bin/gxi" compile.ss)
+# A second app, of the package app: what js-import and import-js ask of it (imports/)
+rm -rf "$work/imports"; cp -r "$here/imports" "$work/imports"
+cat > "$work/imports/compile.ss" <<END
+(import :gerbil/compiler)
+(for-each (lambda (m) (compile-module m [output-dir: "$work/out" optimize: #t target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f gsc-options: []]))
+          '("say.ss" "pages/shared.ss" "pages/one.ss" "pages/two.ss" "pages/bad.ss" "main.ss"))
+END
+(cd "$work/imports" && unset GERBIL_BUILD_PREFIX && GERBIL_HOME="$work/js-home" GERBIL_LOADPATH="$work/out" "$GERBIL/build/bin/gxi" compile.ss)
 cd "$work"
 runtime=""
 for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do runtime="$runtime $GERBIL/src/bootstrap/gerbil/runtime/$m~0.scm"; done
 runtime="$runtime $(python3 -I "$here/../link.py" "$work/std/lib" std/js)"
 inside=$(printf '%s\n' $runtime | sed -n -e 's|\(~0\)\{0,1\}\.scm$||' -e 's|^.*/\(std/.*\)$|"\1"|p' -e 's|^.*/\(gerbil/runtime/[^/]*\)$|"\1"|p' | tr '\n' ' ')
-program() {             # name module ...: the runtime and std/js, which start, and then the modules, as a main.js imports them
-    name=$1; shift
+program() {             # name source module ...: the runtime and std/js, which start, and then the modules of the app, as a main.js imports them;
+    name=$1 source=$2; shift 2      # source: where their files are, for the paths that they import
     {
         for f in $runtime; do echo "(include \"$f\")"; done
         echo "(gerbil-runtime-init! '($inside\"gerbil/runtime\"))"
-        for m; do echo "(include \"$work/out/$m~0.scm\")"; done
+        python3 -I "$here/../modules.py" "$work/out" "$source" "$work" "$@"
     } > $name.scm
     "$root/build/tower-r7rs" --gambit $name.scm --library "$root/lib/" --wasm -o $name.wasm 2> warnings || { grep -v ': warning' warnings | head; exit 1; }
-    ls -l $name.wasm $name.js
+    ls -l $name.wasm $name.js $(ls $name.imports.js 2>/dev/null)
 }
-program app element counter todo sync
-program forms forms
+program app "$work/src" element counter todo sync
+program forms "$work/src" forms
+program imports "$work/imports" app/main

@@ -114,23 +114,42 @@ is compiled has three kinds of these:
 also deep in lists; `(js-sync p)` is one that runs at once. `(scheme x)` passes `x` as it is, and in JavaScript `foreign(x)` gives `x` as it is. An object of
 JavaScript is a `js` value of `(tower host)`, the same object the same value, and the collector releases it. Functions are released as well, both ways: as
 in Gambit, a function from JavaScript is a new procedure each time. Values are converted as Gambit does it: a character is its code, a vector of numbers
-a typed array (not those of 64 bits, which pass as they are), and an error of JavaScript is raised with its name and message. The limits:
+a typed array (not those of 64 bits, which pass as they are), and an error of JavaScript is raised with its name and message. A promise that such a
+function returns is waited for. The limits:
 
 - A `(js-sync p)` procedure can only be called during a call that the program makes, not from an event while it waits.
-- Nor during a call that has a bytevector among its arguments, which JavaScript gets without a copy: the error says that a define-host needs the flag
+- Nor during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
   `calls-back`. Pass a copy made in JavaScript, or call the procedure afterwards.
 - A program that JavaScript holds a procedure of does not end by itself.
 - Under `eval`, and for functions with `await` or `...`, each call is some microseconds.
-- `import-js` needs a bundler, and there is none here.
 - A table is not made into an object of JavaScript, as Gambit does; it passes as it is.
-- A typed array from JavaScript is a copy, and so is one that JavaScript gets, except that of a `u8vector`.
+- A bytevector (`u8vector`) goes to JavaScript as an array of its own, never a view of the program's memory, so JavaScript may keep it. What it writes
+  during the call is in the bytevector when the call returns; what it writes until a promise that the call gave has settled is there when the program
+  goes on, byte by byte, so that what Scheme wrote elsewhere in it meanwhile stays. The copy costs some 7 us at 64 KB and 200 us at 1 MB. Gambit
+  shares the memory instead, so we differ: what is written later, without such a promise, is lost; each call gives a new array; and a bytevector
+  inside a list or a vector is not written back. Typed arrays of the other kinds, both ways, are copies too, and what is written into them is lost.
 - The modules are compiled by `gxc` for its target `js`, with `std/js` and `six-expand` built for it (`tests/gerbil/webapp/build.sh`).
 - `tower --gambit` reads `#&x`, which is in what `gxc` leaves.
+**`(js-import "./x.ss")`** imports a module of the program. `tests/gerbil/modules.py` puts an app's modules into the program, with `gambit-modules.scm` of lib/gambit/
+where they use `js-import` or `import-js`: it follows what they load and what
+they `js-import`, so the build names only the first modules. A module that is reached only by `js-import` does nothing until its first import; then those it
+needs run, then it, each once. The promise resolves when that is done. If a top level raises, every import of that module rejects with the error. A module
+that was not compiled rejects with its name.
+
+**`import-js`** is a static import. It needs the module's place among the sources, which `modules.py` knows: `tower` writes the declarations into
+`program.imports.js`, beside `program.js`, which imports it, with paths from there to the source files. A `.js` file works in node and in a page as it is.
+What needs a bundler in Gerbil's `js` target needs one here: a `?inline` style sheet, a virtual module or the name of a package. A bundler such as Vite
+builds `program.js` and `program.imports.js` like any other files; `tower.js`, a plain script, and the `.wasm` file are copied beside them. Neither form
+needs `eval` or `new Function`: a page with `script-src 'self' 'wasm-unsafe-eval'` runs them. A program without these forms has no such file.
+
+What differs from the `js` target: all modules are in the one `.wasm` file, also those not yet run; `js-import` gives no namespace object; its paths are
+resolved by module id (the package of `gerbil.pkg` and the path), not by file; an `import(` of JavaScript in a text is still found from `tower.js`.
+
 Gambit's forms for strings of JavaScript are there too: `##host-eval`, `##host-exec`, `##host-decl` (also without `##`) and the procedures behind them. A
 string written in the program is part of `prog.js`, except that of a declaration, which is run when the program comes to it, as is a string made at run time:
 a page whose policy forbids code from strings refuses those two.
 
-`tests/gerbil/webapp/test.sh` compiles the web app of Gerbil's tutorial and uses it in a browser.
+`tests/gerbil/webapp/test.sh` compiles the web app of Gerbil's tutorial and uses it in a browser, and the app of `imports/`, which has both forms above.
 
 `tests/gerbil/known-texts.sh` asks the old way and the new the same questions.
 

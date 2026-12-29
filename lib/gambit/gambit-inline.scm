@@ -88,6 +88,7 @@
                  ((js-foreign? x) (text-object f x))
                  (else (set! bytes? #t) (text-int f 0)))))   ; bytes, below: their place is taken
        (run-frame (if (and js-sync-used (not bytes?)) call-back call) f (if bytes? arguments '()))))
+   (define (keep-bytevectors l) (cond ((null? l) '()) ((bytevector? (car l)) (cons (car l) (keep-bytevectors (cdr l)))) (else (keep-bytevectors (cdr l)))))
    ;; Addresses of bytes last, and then nothing may be allocated, by any thread, until the text has run: the collector moves objects
    (define (run-frame call f arguments)
      (declare (not interrupts-enabled))
@@ -102,7 +103,8 @@
              ((= kind 5) (|##void|))
              ((= kind 6) (text-string-result f))
              ((= kind 7) (error (text-string-result f)))
-             ((= kind 8) (js-send (vector #t 2 (text-result f))))      ; a function of (js ...) gave a promise: we wait
+             ((= kind 8)                                                ; a function of (js ...) gave a promise: we wait
+              (js-send (vector #t 2 (text-result f)) (keep-bytevectors arguments)))
              (else (js-send (vector #t 1 (text-result f))))))))
   (else (define (js-run-text call call-back . arguments) (error "there is no JavaScript here"))))
 

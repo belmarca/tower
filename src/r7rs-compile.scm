@@ -125,10 +125,16 @@
                   (identity-set! %gambit-real-paths shown path)
                   shown)
                 (elsewhere path))))))
+;; An include from the library is relative to where it really is. A --gambit program can also include a part of it that is not
+;; next to the program: gambit-modules.scm, which tests/gerbil/modules.py asks for.
 (set! source-path
       (let ((from source-path))
         (lambda (path place)
-          (from path (and place (cons (identity-ref %gambit-real-paths (car place) (car place)) (cdr place)))))))
+          (let ((found (from path (and place (cons (identity-ref %gambit-real-paths (car place) (car place)) (cdr place))))))
+            (if (and gambit-program? (string-prefix? "gambit-" path) (not (there? found)))
+                (let ((ours (string-append (%gambit-directory) path)))
+                  (if (there? ours) ours found))
+                found)))))
 (set! fetched-libraries (lambda () (fetched-projects)))
 
 (define unbound-names '())

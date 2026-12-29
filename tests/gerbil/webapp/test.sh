@@ -8,6 +8,11 @@ trap 'rm -rf "$work"' EXIT; trap 'exit 1' HUP INT TERM
 GERBIL=$(cd "$GERBIL" && pwd) sh "$here/build.sh" "$GERBIL_DOC" "$work" > "$work/log" 2>&1 || { grep -v ': warning' "$work/log" | tail -30; exit 1; }
 if timeout 60 node "$root/runtime/wasm/tower.js" "$work/forms.wasm" | cmp -s - "$here/forms.out"; then echo "the forms of std/js: ok"
 else echo "the forms of std/js: FAILED"; timeout 60 node "$root/runtime/wasm/tower.js" "$work/forms.wasm"; exit 1; fi
+if timeout 60 node "$root/runtime/wasm/tower.js" "$work/imports.wasm" | cmp -s - "$here/imports.out"; then echo "js-import and import-js: ok"
+else echo "js-import and import-js: FAILED"; timeout 60 node "$root/runtime/wasm/tower.js" "$work/imports.wasm"; exit 1; fi
 if command -v chromium > /dev/null; then
+    if python3 -I "$here/page.py" "$root/runtime/wasm/tower.js" "$work" chromium imports > "$work/page" && cmp -s "$work/page" "$here/imports.out"
+    then echo "the same in chromium, where code from strings is forbidden: ok"
+    else echo "the same in chromium: FAILED"; cat "$work/page"; exit 1; fi
     python3 -I "$here/page.py" "$root/runtime/wasm/tower.js" "$work" > "$work/page" && echo "the web app in chromium: ok" || { echo "the web app in chromium: FAILED"; cat "$work/page"; exit 1; }
 fi
