@@ -44,9 +44,13 @@
       (with-groups (let ((p (prev-of t)) (n (next-of t))) (%set-record-word! p 15 n) (%set-record-word! n 14 p) (%set-record-word! t 14 #f) (%set-record-word! t 15 #f)))))
 (define (ring->list r)                    ; with the lock: a thread that ends takes itself out
   (let ((all '())) (with-groups (let loop ((t (prev-of r))) (if (not (eq? t r)) (begin (set! all (cons t all)) (loop (prev-of t)))))) all))
+(define (group-of who arguments i x)      ; checked before the lock of the groups is taken
+  (if (not (thread-group? x)) (raise-type-error (macro-type-tgroup) who arguments i))
+  x)
 (define primordial-group (new-group 'primordial #f #f '() (new-ring)))
 (define (make-thread-group . l)
-  (let* ((parent (given (but-first l) (thread-thread-group (current-thread)))) (g (new-group (given l #f) parent #f '() (new-ring))))
+  (let* ((parent (given (but-first l) (thread-thread-group (current-thread))))
+         (parent (and parent (group-of make-thread-group l 2 parent))) (g (new-group (given l #f) parent #f '() (new-ring))))
     (if parent (with-groups (set-group-groups! parent (cons g (group-groups parent)))))
     g))
 (define (thread-group->thread-group-list g) (reverse (group-groups g)))
@@ -83,12 +87,14 @@
     (join-group! t)                       ; as in Gambit, from now on it is in its group
     (tower-thread! t)                     ; now: it inherits the parameters of this moment, and may be given a mutex before it starts
     t))
+(define (make-thread-for who thunk l)     ; l: [name group more ...]
+  (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE who (cons thunk l) 1))
+  (make-thread-in thunk (given l (|##void|)) (group-of who (cons thunk l) 3 (given (but-first l) (field (current-thread) 3)))))
 (define make-thread                       ; thunk [name group]
   (case-lambda
-    ((thunk) (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE 'make-thread (list thunk) 1))
+    ((thunk) (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE make-thread (list thunk) 1))
              (make-thread-in thunk (|##void|) (field (current-thread) 3)))
-    ((thunk . l) (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE 'make-thread (cons thunk l) 1))
-                 (make-thread-in thunk (given l (|##void|)) (given (but-first l) (thread-thread-group (current-thread)))))))
+    ((thunk . l) (make-thread-for make-thread thunk l))))
 ;; No name: Tower keeps a list of those that have one, and each new one looks through it
 (define (tower-thread! t)
   (or (running-of t)
@@ -96,13 +102,16 @@
              (let ((s (t:%new-thread (lambda () (run-thread t)) '() leave-winds t:%report-failure)))
                (t:set-thread-pending! s 'new) (t:set-thread-result! s t) (field! t 4 s) s))))
 (define (leave-winds) (t:%rewind! (t:%winds) '()))
-(define (make-root-thread thunk . l) (apply make-thread thunk l))
+(define (make-root-thread thunk . l) (make-thread-for make-root-thread thunk l))
 (define (construct-actor-thread state locals) (make-thread-of #f #f primordial-group (vector state locals) 'new))
 (define (thread-init! t thunk . l)
-  (set-thread-thunk! t thunk) (set-thread-name! t (given l (|##void|))) (set-thread-group! t (given (but-first l) (thread-thread-group (current-thread)))) (set-thread-end! t 'ready)
+  (if (not (thread? t)) (raise-type-error 'THREAD thread-init! (cons t (cons thunk l)) 1))
+  (let ((group (group-of thread-init! (cons t (cons thunk l)) 4 (given (but-first l) (field (current-thread) 3)))))
+    (set-thread-thunk! t thunk) (set-thread-name! t (given l (|##void|))) (set-thread-group! t group) (set-thread-end! t 'ready))
   t)
 (define (over? t) (let ((end (end-of t))) (or (eq? end 'normal) (eq? end 'raised) (eq? end 'terminated))))
 (define (macro-thread-end-condvar t)     ; #f when it is over. Whoever joins a thread waits for this, says `thread-state'
+  (if (not (thread? t)) (raise-type-error 'THREAD 'macro-thread-end-condvar (list t) 1))
   (and (not (over? t)) (or (thread-condvar t) (begin (set-thread-condvar! t (make-condition-variable)) (thread-condvar t)))))
 (define (finish! t end result)
   (if (not (over? t))

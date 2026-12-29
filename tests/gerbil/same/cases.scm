@@ -712,3 +712,6 @@
 (let* ((m (make-mutex)) (l '()) (x (mutex-lock! m)) (ws (map (lambda (i) (soon (run (lambda () (mutex-lock! m) (set! l (cons i l)) (mutex-unlock! m))))) '(1 2 3)))) (mutex-unlock! m) (for-each thread-join! ws) (list (reverse l) (mutex-state m)))
 (define (in-group g name seconds) (thread-start! (make-thread (lambda () (thread-sleep! seconds)) name g)))
 (let* ((g (make-thread-group 'g)) (a (in-group g 'a 10)) (b (in-group g 'b 0)) (c (in-group g 'c 20)) (d (make-thread (lambda () 1) 'd g)) (x (thread-join! b)) (l (map thread-name (thread-group->thread-list g)))) (thread-terminate! a) (thread-terminate! c) (thread-terminate! d) (list l (thread-group->thread-list g)))
+;; What is no thread group or thread where one is wanted
+(make-thread (lambda () 1) 'n #f) (make-thread car (u8vector 1 2) #\a) (make-root-thread car 'n 5) (make-thread-group 5 -1) (thread-group-name (make-thread-group 'a #f))
+(thread-init! 5 car) (thread-init! (make-thread car) car 'x 5)
