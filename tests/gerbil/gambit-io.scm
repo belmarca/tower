@@ -61,11 +61,14 @@
 (define serial-numbers (make-hash-table eq?))
 (define next-serial-number 2)             ; 1 is the first thread
 (define (object->serial-number x)
-  (or (hash-table-ref/default serial-numbers x #f)
-      (let ((n next-serial-number)) (set! next-serial-number (+ n 1)) (hash-table-set! serial-numbers x n) (hash-table-set! numbered-objects n x) n)))
+  (atomically
+    (or (hash-table-ref/default serial-numbers x #f)
+        (let ((n next-serial-number)) (set! next-serial-number (+ n 1)) (hash-table-set! serial-numbers x n) (hash-table-set! numbered-objects n x) n))))
 (define numbered-objects (make-hash-table eqv?))
 (define (serial-number->object n . default)
-  (hash-table-ref numbered-objects n (lambda () (if (pair? default) (car default) (raise (make-gambit-exception 'unbound-serial-number-exception 'procedure 'serial-number->object 'arguments (list n)))))))
+  (let ((x (atomically (hash-table-ref/default numbered-objects n numbered-objects))))        ; which is no object of the program
+    (cond ((not (eq? x numbered-objects)) x) ((pair? default) (car default))
+          (else (raise (make-gambit-exception 'unbound-serial-number-exception 'procedure 'serial-number->object 'arguments (list n)))))))
 (define wr-hook #f)
 (define (|##wr-set!| f) (set! wr-hook f))
 (define (needs-bars? s)                   ; would the reader take the symbol for something else?

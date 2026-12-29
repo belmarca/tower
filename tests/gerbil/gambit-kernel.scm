@@ -115,9 +115,9 @@
 (define-record-type gcht (make-gcht table flags) gcht? (table gcht-table) (flags macro-gc-hash-table-flags))
 (define-numbers (macro-gc-hash-table-flag-weak-keys 1) (macro-gc-hash-table-flag-weak-vals 2) (macro-gc-hash-table-flag-mem-alloc-keys 16) (macro-gc-hash-table-flag-need-rehash 32))
 (define (|##gc-hash-table-allocate| size flags loads) (make-gcht (make-hash-table eq?) flags))
-(define (|##gc-hash-table-ref| t k) (hash-table-ref/default (gcht-table t) k unused))
+(define (|##gc-hash-table-ref| t k) (atomically (hash-table-ref/default (gcht-table t) k unused)))
 (define (|##gc-hash-table-set!| t k v)    ; #f: there was room
-  (if (eq? v absent) (hash-table-delete! (gcht-table t) k) (hash-table-set! (gcht-table t) k v))
+  (atomically (if (eq? v absent) (hash-table-delete! (gcht-table t) k) (hash-table-set! (gcht-table t) k v)))
   #f)
 (define (|##gc-hash-table-for-each| f t) (hash-table-walk (gcht-table t) f))
 (define (|##gc-hash-table-resize!| t loads) t)
