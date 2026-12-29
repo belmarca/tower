@@ -895,6 +895,7 @@
   (set! wasm-function-named (lambda (name) (if (pair? name) (wasm-entry-function (cadr name)) (wasm-runtime-function name))))
   (for-each wasm-write-procedure! procs)
   (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
+  (if wasm-eval-file (wasm-note-eval-procedures!))
   (if wasm-side-module (wasm-finish-side-module! port)
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
         (back (and (pair? js-signatures) (wasm-runtime-function '_back))))
@@ -945,11 +946,13 @@
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
                                              (if back (list (list "_back" 0 (wasm-function-index back))) '())))))
       (if split
-          (wasm-write-split split port data pages entry-points)
+          (wasm-write-split split port data pages (if wasm-with-modules? wasm-program-exports entry-points) (if wasm-with-modules? (wasm-program-sections) '()))
       (wasm-write port wasm-base data pages
-                  (cond (wasm-with-modules? (wasm-program-exports))
-                        (wasm-cold-record? (cons (list "wasm-profile" 3 (wasm-global-index 'wasm-profile)) (entry-points)))
-                        (else (entry-points)))
-                  (cond (wasm-with-modules? (wasm-program-sections))
-                        (wasm-cold-record? (list (cons "profile" (string-append* (map (lambda (name) (string-append name "\n")) (reverse wasm-recorded))))))
-                        (else '())))))))))
+                  (let ((l (if wasm-with-modules? (wasm-program-exports) (entry-points))))
+                    (if wasm-cold-record?
+                        (wasm-distinct-exports (cons (list "wasm-profile" 3 (wasm-global-index 'wasm-profile)) l))
+                        l))
+                  (append (if wasm-with-modules? (wasm-program-sections) '())
+                          (if wasm-cold-record?
+                              (list (cons "profile" (string-append* (map (lambda (name) (string-append name "\n")) (reverse wasm-recorded)))))
+                              '())))))))))

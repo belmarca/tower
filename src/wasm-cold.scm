@@ -208,8 +208,13 @@
     (wasm-run-todo!)
     (list bodies in-cold needs-stub)))
 
+;; (name kind index) ...: the first of each name.
+(define (wasm-distinct-exports l)
+  (define seen (make-table))
+  (filter (lambda (e) (and (not (table-ref seen (car e) #f)) (begin (table-set! seen (car e) #t) #t))) l))
+
 ;; Writes the first file to port and the second beside it. exports: of the first, but functions, given when it is numbered.
-(define (wasm-write-split split port data pages exports)
+(define (wasm-write-split split port data pages exports custom)
   (define first-bytes #f)
   (define bodies (car split))
   (define in-cold (cadr split))
@@ -247,11 +252,12 @@
       (for-each (lambda (f) (if (wasm-function-slot f) (vector-set! slots (wasm-function-slot f) f))) main)
       (set! first-bytes (wasm-written (lambda (port) (wasm-write-sections port wasi (append main (list absent)) wasm-slot-count pages
         (map (lambda (g) (list (car g) (cadr g) (caddr g) #t)) wasm-globals)
-        (append (exports)
-                (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
-                (list (list "funcref" 1 0))
-                (map (lambda (f) (list (string-append "f:" (wasm-function-name f)) 0 (wasm-function-index f))) wanted))
-        '(i 1) (cdr (vector->list slots)) (list 'i wasm-base) data '())))))
+        (wasm-distinct-exports     ; what a program with modules exports names the globals and the table, too
+         (append (exports)
+                 (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
+                 (list (list "funcref" 1 0))
+                 (map (lambda (f) (list (string-append "f:" (wasm-function-name f)) 0 (wasm-function-index f))) wanted)))
+        '(i 1) (cdr (vector->list slots)) (list 'i wasm-base) data custom)))))
     ;; The second file
     (let* ((imports (append wasi
                             (list (list "main" "memory" 2 #f) (list "main" "funcref" 1 #f))

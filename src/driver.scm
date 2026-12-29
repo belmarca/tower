@@ -80,6 +80,8 @@
            (add-runtime-procedure! '%wasm-cold-load 2) (loop (cddr l) input output ir?))
           ((string=? (car l) "--cold-digest-name") (set! wasm-cold-digest-name? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (loop (cdr l) input output ir?))
+          ((and (string=? (car l) "--eval-on-demand") (pair? (cdr l))) (set! wasm-eval-file (cadr l)) (set! wasm-with-modules? #t)   ; the second file
+           (loop (cddr l) input output ir?))
           ((string=? (car l) "--with-modules") (set! wasm-with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))

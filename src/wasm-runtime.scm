@@ -30,6 +30,10 @@
 ;; Side modules (wasm-module.scm, docs/SIDE-MODULES.md). Both #f: the program is one file.
 (define wasm-with-modules? #f)                ; --with-modules: modules can be loaded into the program
 (define wasm-side-module #f)                  ; --base file: this is a module for that program
+(define wasm-eval-file #f)                   ; --eval-on-demand file: the evaluator is in that file, fetched when it is first used
+(define wasm-eval-digest #f)                 ; of the program as expanded, with --eval-on-demand
+(define wasm-eval-procedures '())            ; and those that it has as code; after code generation those of them that are objects too
+(define wasm-eval-has '())                   ; then: the variables of the library that the program has, which that file does not define
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
 (define wasm-cold-record? #f)            ; --cold-record: the program notes which run

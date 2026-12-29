@@ -101,6 +101,7 @@
 
 (define (compile-r7rs-file path)          ; returns the IR
   (cond (wasm-side-module (compile-r7rs-module path))
+        (wasm-eval-file (compile-r7rs-eval-base path))
         (wasm-with-modules? (compile-r7rs-base path))
         (else
          (expand-r7rs-file path #t
@@ -137,6 +138,53 @@
                             (let ((theirs (defined-names module-theirs)))
                               (append names-to-keep (remove (lambda (name) (memq name theirs)) (defined-names items)) exported)))))))))
 
+;; --eval-on-demand: a program as with --no-eval, into which a module can be loaded that brings eval and the rest of the library.
+(define (compile-r7rs-eval-base path)
+  (expand-r7rs-file path #t
+    (lambda (library literals program exported)
+      (let ((items (set-uncaught program)) (names (make-table)))
+        (define (note-assignments! x)
+          (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! names (cadr x) #t))
+          (for-each-core note-assignments! x))
+        (for-each (lambda (i) (note-assignments! (if (eq? (car i) 'define) (caddr i) i))) (append library items eval-part))
+        ;; The second file gives these their real values.
+        (if (pair? eval-part) (for-each (lambda (p) (table-set! names (car p) #t)) evaluator))
+        (set! assigned-elsewhere (table-keys names))
+        (set! wasm-program-assigned (table-keys names))
+        (set! wasm-program-own-names (filter global-name? (defined-names items)))
+        (set! wasm-library-entries '())       ; the second file calls through variables: no exports for it
+        (set! wasm-program-libraries (map (lambda (name) (cons name (library-hash name))) (table-keys library-forms)))
+        (set! wasm-eval-has (delete-duplicates (append (map car evaluator) (defined-names library) (defined-names items)))) ; narrowed by `compile-items'
+        (set! wasm-eval-digest (content-hash (with-output-to-string (lambda () (write (list library literals items eval-part))))))
+        (compile-items (append library literals) (then-exit items) exported)))))
+
+;; The second file of such a program: eval.scm, what the program consists of, and the definitions of the library that it lacks.
+(define (compile-r7rs-eval-module path)
+  (expand-r7rs-file path #t
+    (lambda (library literals program exported)
+      (let ((has (make-table)))
+        (define (there? i) (or (not (eq? (car i) 'define)) (table-ref has (cadr i) #f)))
+        ;; A module has no js bodies yet (docs/SIDE-MODULES.md): what needs one stays unbound.
+        (define (needs-js? x)
+          (core-any? (lambda (e) (and (pair? e) (memq (car e) '(prim global)) (primitive (cadr e)) (string-prefix? "%js-" (symbol->string (cadr e))))) x))
+        (define (procedure-item? i) (and (eq? (car (caddr i)) 'lambda) #t))
+        (define (lacking l) (remove (lambda (i) (or (there? i) (needs-js? (caddr i)))) l))
+        (for-each (lambda (name) (table-set! has (string->symbol name) #t))
+                  (append (list-ref wasm-module-interface 6) (list-ref wasm-module-interface 7)))
+        (set! module-items '())
+        (set! optional-names '()) (set! kept-names '()) (set! keep-all? #t)
+        (set! assigned-elsewhere (cadr wasm-module-interface))
+        (set! library-procedures '())
+        ;; What the program has run when it started is not run again: of the rest only the definitions that it lacks.
+        (let ((procedures (filter procedure-item? (lacking (append library theirs-and-items)))))
+          (define taken                 ; the program's procedure objects, see `wasm-note-eval-procedures!'
+            (let ((names (map string->symbol (list-ref wasm-module-interface 7))))
+              (map (lambda (name k) (list 'define name (list 'prim 'vector-ref '(global %eval-closures) (list 'quote k))))
+                   names (iota (length names)))))
+          (compile-module (filter there? library)
+                          ;; A literal may be made by a procedure, so these are first; and the other definitions may use both.
+                          (append taken procedures literals (remove procedure-item? (lacking library)) (remove procedure-item? (lacking theirs-and-items)) eval-part)))))))
+
 ;; A module for such a program. The library, and the libraries that the program contains, are its: we only need to know them.
 (define (compile-r7rs-module path)
   (set! wasm-module-interface (wasm-read-interface wasm-side-module))
@@ -147,6 +195,10 @@
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
   (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
   (set! literal-prefix (string-append "literal:" module-mark))
+  (if (> (length wasm-module-interface) 6)                ; of --eval-on-demand
+      (compile-r7rs-eval-module path)
+      (compile-r7rs-part path)))
+(define (compile-r7rs-part path)
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
       ;; Procedures of a library may be inlined here: so the program must have the same one.
@@ -174,6 +226,8 @@
     (filter (lambda (name) (or (table-ref once name #f) (begin (table-set! once name #t) #f))) (defined-names items))))
 (define (global-name? name)             ; of the program or a module, and not one that is namespaced
   (let ((s (symbol-name name))) (not (or (string-index s #\#) (string-prefix? "literal:" s)))))
+(define eval-part '())                   ; of the last expansion with --eval-on-demand or for its second file: eval.scm and what it is told
+(define theirs-and-items '())            ; of its second file: all that the program consists of
 (define module-theirs '())               ; of the last expansion: what its libraries define, and its own items
 (define module-items '())
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
@@ -285,9 +339,14 @@
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main)) (evaluates? (and (not wasm-side-module) (uses-eval? items)))
+      (let* ((items (expand-program forms main)) (evaluates? (and (or (not wasm-side-module) with-eval?) (uses-eval? items)))
              (stubs? (and with-eval? no-eval? evaluates?))
+             (later? (and wasm-eval-file evaluates?))                          ; --eval-on-demand: the program gets stubs
+             ;; For that we need to know what eval.scm assigns, and in the second file we need only it.
+             (real-eval (if (or later? (and wasm-side-module evaluates?)) (r7rs-library-file "eval.scm" 'in-program) '()))
              (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
+                               (later? (cons (list 'define '%eval-file (list 'quote wasm-eval-file))
+                                             (r7rs-library-file "eval-on-demand.scm" 'in-program)))
                                ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
                                (else '()))))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
@@ -295,9 +354,15 @@
         (note-program! main (append library-items items))
         ;; From here on, "evaluates" means that code made at run time may ask for anything.
         (if (and with-eval? no-eval?) (set! evaluates? #f))
-        (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
+        (when (or later? (and wasm-side-module evaluates?))
+          (set! eval-part (append real-eval
+                                  (if wasm? '((set-global! interpreter-targets (quote (js wasm)))) '())
+                                  (list (what-we-contain forms items theirs main)))))
+        (when later? (set! evaluates? #f) (set! kept-names '()))
+        (set! optional-names (if evaluates? '() (defined-names (if (or later? (and with-eval? no-eval?)) (append theirs items) theirs))))
         (set! module-theirs theirs)
+        (if (and wasm-side-module evaluates? with-eval?) (set! theirs-and-items (append theirs (split-clauses (at-run-time items)))))
         (when wasm-side-module
           (set! module-items (split-clauses (at-run-time items))))
         (f library
@@ -306,7 +371,7 @@
                    (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '())
                    (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
            (delete-duplicates (append (kept-for-others (append library theirs items))
-                                      (if (or stubs? (null? eval-items)) '() (append kept-names (standard-globals))))))))))
+                                      (cond ((or later? stubs? (null? eval-items)) '()) (else (append kept-names (standard-globals)))))))))))
 
 ;; The names of --keep, all of which there must be: what is asked for and missing stops the build, not the program that runs.
 (define (kept-for-others items)

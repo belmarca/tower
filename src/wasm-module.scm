@@ -29,7 +29,9 @@
                                 (map (lambda (g) (list (car g) (cadr g))) wasm-globals)
                                 (map (lambda (name) (wasm-function-signature (wasm-runtime-function name))) (wasm-runtime-names))
                                 (list wasm-more-base wasm-base wasm-modules-table)
-                                wasm-program-assigned wasm-program-libraries wasm-program-own-names))))))
+                                wasm-program-assigned wasm-program-libraries wasm-program-own-names))
+                   ;; The second file of --eval-on-demand has copies of the program's own procedures: it fits the one program it was made with.
+                   (if wasm-eval-file (write wasm-eval-digest))))))
 ;; (name . number of parameters) of the procedures of the library that have code here: modules call them as what they import.
 (define (wasm-exported-entries)
   (map (lambda (name) (cons name (table-ref wasm-parameter-counts name #f)))
@@ -40,10 +42,28 @@
           (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
           (map (lambda (name) (list (symbol->string name) 0 (wasm-function-index (wasm-runtime-function name)))) (wasm-runtime-names))))
 (define (wasm-program-sections)
-  (list (cons "tower" (with-output-to-string
-                       (lambda () (write (list 'tower-base (wasm-interface-hash) wasm-program-assigned wasm-program-libraries wasm-program-own-names
-                                      (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (wasm-exported-entries))
-                                      (and (pair? names-to-keep) (map symbol->string names-to-keep)))))))))
+  (define interface
+    (with-output-to-string
+     (lambda () (write (append (list 'tower-base (wasm-interface-hash) wasm-program-assigned wasm-program-libraries wasm-program-own-names
+                                     (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (wasm-exported-entries))
+                                     (and (pair? names-to-keep) (map symbol->string names-to-keep)))
+                               ;; --eval-on-demand: the variables, and the procedures without one that are objects.
+                               (if wasm-eval-file (list (map symbol->string wasm-eval-has) (map symbol->string wasm-eval-procedures)) '()))))))
+  ;; With --eval-on-demand the program is for the web: what only the compiler of the second file reads is in a file beside it.
+  (if wasm-eval-file
+      (begin (let ((out (open-output-file (string-append wasm-output-name ".interface"))))
+               (write-string interface out)
+               (close-output-port out))
+             (list (cons "tower" (string-append "(tower-base " (number->string (wasm-interface-hash)) " )"))))
+      (list (cons "tower" interface))))
+
+;; A procedure that the program uses as a value is an object in its data, and the second file of --eval-on-demand has to have the same one
+;; under its name. It has no variable: so they are all in one vector, which costs a word each, and no names.
+(define (wasm-note-eval-procedures!)
+  (set! wasm-eval-procedures (filter (lambda (name) (table-ref (image-closures c-image) name #f)) wasm-eval-procedures))
+  (let ((vector (image-object! (image-data c-image) 2 (map (lambda (name) (table-ref (image-closures c-image) name #f)) wasm-eval-procedures)))
+        (symbol (image-symbol! c-image '%eval-closures)))
+    (array-put! (image-symbols-array c-image) (+ (cadr symbol) 1) vector)))
 
 ;; The section "tower" of a program, as a datum. Names of entries are strings: one may start with ##.
 (define (wasm-read-interface path)
@@ -55,7 +75,8 @@
     (if (>= position (string-length bytes)) (error "not a program that modules can be loaded into (--with-modules):" path))
     (let* ((id (byte!)) (size (number!)) (end (+ position size)))
       (if (and (= id 0) (let ((n (number!))) (let ((name (substring bytes position (+ position n)))) (set! position (+ position n)) (string=? name "tower"))))
-          (cdr (read (open-input-string (substring bytes position end))))
+          (let ((l (cdr (read (open-input-string (substring bytes position end))))))
+            (if (pair? (cdr l)) l (cdr (read (open-input-string (read-file (string-append path ".interface")))))))
           (begin (set! position end) (loop))))))
 
 ;; ---- A module ------------------------------------------------------------------------------------------------------------

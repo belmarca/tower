@@ -210,6 +210,32 @@ for engine; do
     else echo "tests/wasm/fetch.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
 
+# eval when it is first used (--eval-on-demand): the second file is made of the same program, and brought in by the run itself. In one file and
+# split (--cold, from a run that evaluates), then a call of eval inside a call from JavaScript, and a second file of another build.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    program() {         # $1: source, $2: directory, $3: the name of the second file as built, then switches
+        source=$1; to=$2; second=$3; shift 3
+        build/tower-r7rs "$source" --library lib/ --wasm --eval-on-demand eval-demand.eval.wasm "$@" -o "$to/eval-demand.wasm" 2>>"$tmp/eval.log" &&
+            build/tower-r7rs "$source" --library lib/ --wasm --base "$to/eval-demand.wasm" -o "$to/$second" 2>>"$tmp/eval.log"
+    }
+    same() { rm -f "$1/eval-demand.eval.wasm"; (timeout 60 node "$loader" "$1/eval-demand.wasm" "$1" 2>&1) | cmp -s - tests/wasm/eval-demand.out; }
+    d=$tmp/eval-demand; mkdir -p "$d/record" "$d/split" "$d/callback" "$d/other" || exit 1
+    program tests/wasm/eval-demand.scm "$d" eval-demand.hold && same "$d" || exit 1
+    program tests/wasm/eval-demand.scm "$d/record" eval-demand.hold --cold-record &&
+        TOWER_PROFILE="$d/profile" timeout 60 node "$loader" "$d/record/eval-demand.wasm" "$d/record" >/dev/null 2>&1
+    program tests/wasm/eval-demand.scm "$d/split" eval-demand.hold --cold "$d/profile" && same "$d/split" || exit 1
+    c=$d/callback
+    build/tower-r7rs tests/wasm/eval-demand-callback.scm --library lib/ --wasm --eval-on-demand c.eval.wasm -o "$c/c.wasm" 2>>"$tmp/eval.log" &&
+        build/tower-r7rs tests/wasm/eval-demand-callback.scm --library lib/ --wasm --base "$c/c.wasm" -o "$c/c.eval.wasm" 2>>"$tmp/eval.log" || exit 1
+    timeout 60 node "$loader" "$c/c.wasm" 2>&1 | cmp -s - tests/wasm/eval-demand-callback.out || exit 1
+    sed 's/(\* n n)/(+ n n)/g' tests/wasm/eval-demand-callback.scm >"$d/other/c.scm"
+    build/tower-r7rs "$d/other/c.scm" --library lib/ --wasm --eval-on-demand c.eval.wasm -o "$d/other/c.wasm" 2>>"$tmp/eval.log" &&
+        build/tower-r7rs "$d/other/c.scm" --library lib/ --wasm --base "$d/other/c.wasm" -o "$c/c.eval.wasm" 2>>"$tmp/eval.log" || exit 1
+    timeout 60 node "$loader" "$c/c.wasm" 2>&1 >"$c/refused" 2>&1
+    grep -q "a module cannot be loaded" "$c/refused"
+) && echo "tests/wasm/eval-demand.scm: ok" || { echo "tests/wasm/eval-demand.scm: FAILED"; tail -n 5 "$tmp/eval.log"; : >"$tmp/failed"; }
+
 # The cold file (--cold): recorded from a run that does little, then what was not run is called. The same output as in one file, when the second
 # file can be had at once, and when it has to be waited for.
 command -v node >/dev/null && (

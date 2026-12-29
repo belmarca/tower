@@ -86,6 +86,26 @@ In the ECM benchmark (293 names, its 70 modules), with the switches that take ou
 (1.19 MB with brotli) to 6.18 MB (0.77 MB); without the switches from 15.17 MB (1.96 MB) to 14.46 MB (1.86 MB), because `eval` keeps the library.
 - No memory for a module is given back. What is loaded stays.
 
+## eval on demand
+
+    tower-r7rs --wasm --eval-on-demand program.eval.wasm program.scm -o program.wasm
+    tower-r7rs --wasm --base program.wasm program.scm -o program.eval.wasm     # the same program again
+
+The first file is about what `--no-eval` makes: in place of `eval`, `load` and the environments are small procedures, which fetch the second file, run it once and call
+what it has then defined under their names. The second file is a side module with the evaluator, what the program consists of, and the definitions of the library and
+the program that the first file has no variable for. The second command reads `program.wasm.interface`, which the first one writes; it is not for the server.
+
+- A variable that the first file reads or writes is the same one in both: symbols are linked by name, and the second file does not define it again. So parameters,
+  tables and ports exist once, and a `set!` from before the load stays.
+- A procedure that the program uses as a value is the same object in both (they are in one vector, by number), so `eq?` tables work.
+- A procedure that the first file only calls directly has a copy in the second. Nothing can tell, as it has no state and no one holds it.
+- The second file fits the one program it was made with: the hash of the interface covers the program.
+- A thread that evaluates while another one loads waits. A fetch that failed is made again by the next call. In a call from JavaScript, where nothing can
+  wait, `eval` raises an error that can be caught if the file is not there yet.
+- `js` bodies that only evaluated code would need are not there: a module has none yet.
+
+Not yet: the second file is large (the calls in it go through variables, and about two thousand procedures of a large program are in both files).
+
 ## Order
 
 1. A program and one side module by hand: memory, table, globals, data, symbols, one procedure called each way, an error in it with a backtrace, many collections while its constants are in use.
