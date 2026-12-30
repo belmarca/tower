@@ -18,6 +18,12 @@ of its own, and the goto pushes what it needs.
 A flonum is a box; `flo-vars` is ignored. A string of the core language is a `Uint8Array`; a character an object, one
 for each code point.
 
-**Missing** (the program says so when it needs one): threads, exact numbers, R7RS, modules, host code, the REPL and
+**Low-level procedures** that use only numbers (`lib/elementary.scm`) become plain functions; a word of a fixnum is 8 times
+its value, as in C. The descriptions that `procedure-name` and `procedure-parameters` read are on the functions; frames
+are not described, so a backtrace shows none.
+
+**Tests.** `tests/lib/run.sh tools/compile-and-run-js`: all pass but `test-files`, which starts other programs.
+
+**Missing** (the program says so when it needs one): starting other programs, directories, signals, threads, exact numbers, R7RS, modules, host code, the REPL and
 `eval` of modules, the debugger's view of frames and names, `lib/low.scm` for anything but `string=?`, `string-hash`,
 `string-copy!` and `%find-byte`. Node only.

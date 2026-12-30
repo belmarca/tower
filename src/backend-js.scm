@@ -10,9 +10,13 @@
 (define js-closures (make-table))        ; label -> name of its static closure
 (define js-symbols (make-table))         ; symbol -> name of its constant
 (define js-constants (make-table))       ; expression -> name of the constant that has its value
+(define js-closure-labels (make-table))  ; label -> #t: closures of it are made
 (define js-symbol-list '())              ; the last one first
 (define js-constant-list '())            ; ((name . expression) ...), the last one first
 (define js-runtime-used '())             ; labels of procedures of the runtime that the program mentions
+(define js-low (make-table))             ; name of a low-level procedure -> (name of its function, parameter types, result type)
+(define js-low-mode? #f)                 ; writing one: doubles and words are numbers, and nothing is boxed
+(define js-described '())                ; ((label . name of the constant) ...): what `%closure-parts' says
 (define js-todo '())                     ; functions still to be written: procedures without arguments
 (define js-count 0)
 (define js-out #f)                       ; the port that functions are written to
@@ -95,6 +99,9 @@
         name)))
 (define (js-atom a)
   (cond ((record? a) (js-var a))
+        ((and js-low-mode? (eq? (car a) 'quote))
+         (let* ((d (cadr a)) (text (cond ((flonum? d) (js-double d)) ((fixnum? d) (number->string d)) (else (js-datum d)))))
+           (if (string-prefix? "-" text) (string-append "(" text ")") text)))
         ((eq? (car a) 'quote) (js-datum (cadr a)))
         ((eq? (car a) 'proc) (js-static-closure (cadr a)))
         (else (error "JavaScript back end: not an atom:" a))))
@@ -128,6 +135,7 @@
 (define (js-code label)
   (define (same g) (string-append g ",-1," g))
   (define (fixed f n) (string-append f "," (number->string n) ",$arity"))
+  (table-set! js-closure-labels label #t)
   (let ((entries (table-ref clause-entries label #f)) (proc (table-ref js-procs label #f)))
     (cond (entries
            (let ((g (js-general-function label entries)) (usual (usual-clause label)))
@@ -174,7 +182,7 @@
    (%fl= "$num($1)===$num($2)") (%fl< "$num($1)<$num($2)") (%fl> "$num($1)>$num($2)") (%fl<= "$num($1)<=$num($2)") (%fl>= "$num($1)>=$num($2)")
    (%root? "$num($1)===$num($1)")
    (%flonum "$flonum($1)") (%promised-flonum "$flonum($1)") (%fixnum->flonum "new $F(Number($1))") (%need-flonum "$needfl($1,$2)")
-   (%flsqrt "new $F(Math.sqrt($num($1)))") (%flfloor "new $F(Math.floor($num($1)))")
+   (%fl*alone "new $F($num($1)*$num($2))") (%flsqrt "new $F(Math.sqrt($num($1)))") (%flfloor "new $F(Math.floor($num($1)))")
    (fixnum->flonum "$tofl($1)") (flonum->fixnum "$tofix($1)")
    (flsqrt "new $F(Math.sqrt($fl(\"flsqrt\",$1)))") (flfloor "new $F(Math.floor($fl(\"flfloor\",$1)))")
    (flonum-high "$high($1)") (flonum-low "$low($1)") (make-flonum "$mkfl($1,$2)")
@@ -194,6 +202,16 @@
    (%thread "$thread") (%set-thread! "$thread=$1") (%record-cas! "$cas($1,$2,$3,$4)") (%record-word-cas! "$cas($1,$2,$3,$4)")
    (cell "new $B($1)") (cell-ref "$1.v") (cell-set! "$1.v=$2")))
 
+;; In a low-level procedure doubles and words are numbers. A word of a fixnum is 8 times its value, as with C.
+(define js-low-templates (make-table))
+(for-each
+ (lambda (e) (table-set! js-low-templates (car e) (cadr e)))
+ '((%fl+ "$1+$2") (%fl- "$1-$2") (%fl* "$1*$2") (%fl*alone "$1*$2") (%fl/ "$1/$2") (%flsqrt "Math.sqrt($1)") (%flfloor "Math.floor($1)")
+   (%fl= "$1===$2") (%fl< "$1<$2") (%fl> "$1>$2") (%fl<= "$1<=$2") (%fl>= "$1>=$2")
+   (value->word "$1*8") (word->value "$1/8") (double->word "Math.trunc($1)+0") (word->double "$1")
+   (%word+ "$1+$2") (%word- "$1-$2") (%word* "$1*$2") (%word-and "$and($1,$2)") (%word-shift-right "$shr($1,$2)")
+   (%word= "$1===$2") (%word< "$1<$2") (%word> "$1>$2") (%word<= "$1<=$2") (%word>= "$1>=$2")))
+
 ;; These say something to a debugger, a profiler or a collector, of which we have none here.
 (define js-ignored '(%blame! %note-caller! %line %unchecked %inlining %in-order! %hold! %let-go!))
 
@@ -203,7 +221,11 @@
       (cond ((= i n) (string-append* (reverse (cons (substring template start n) parts))))
             ((and (= (byte-ref template i) 36) (< (+ i 1) n) (< 48 (byte-ref template (+ i 1))) (< (byte-ref template (+ i 1)) 58))
              (loop (+ i 2) (+ i 2)
-                   (cons (list-ref operands (- (byte-ref template (+ i 1)) 49)) (cons (substring template start i) parts))))
+                   (let* ((operand (list-ref operands (- (byte-ref template (+ i 1)) 49)))
+                          ;; 1.f is no JavaScript
+                          (operand (if (and (< (+ i 2) n) (= (byte-ref template (+ i 2)) 46) (char-numeric? (string-ref operand 0)))
+                                       (string-append "(" operand ")") operand)))
+                     (cons operand (cons (substring template start i) parts)))))
             (else (loop (+ i 1) start parts))))))
 
 (define (js-operation s)                 ; an expression, or #f if nothing is to be done
@@ -211,6 +233,10 @@
       (let ((op (car s)) (args (cdr s)))
         (define (operands) (map js-atom args))
         (cond
+         ((table-ref js-low op #f) => (lambda (low) (js-low-call low (operands))))
+         (js-low-mode?
+          (let ((t (table-ref js-low-templates op #f)))
+            (if t (js-fill t (operands)) (string-append "$missing(\"the low-level operation " (symbol->string op) "\")"))))
          ((table-ref js-templates op #f) => (lambda (t) (js-fill t (operands))))
          ((memq op js-ignored) #f)
          (else
@@ -230,6 +256,24 @@
              (let* ((n (cadar args)) (k (- (length args) n 1)) (words (map js-atom (cdr args))))
                (string-append "new $R([" (js-join (append (list-head words k) (cons "0" (list-tail words k)))) "])")))
             (else (string-append "$missing(\"the operation " (symbol->string op) "\")"))))))))
+
+;; A low-level procedure takes and gives numbers where C has doubles.
+(define (js-low-call low operands)
+  (let ((call (string-append (car low) "("
+                             (js-join (map (lambda (type x) (if (and (eq? type 'double) (not js-low-mode?)) (string-append "$num(" x ")") x))
+                                           (cadr low) operands))
+                             ")")))
+    (if (and (eq? (caddr low) 'double) (not js-low-mode?)) (string-append "new $F(" call ")") call)))
+
+(define (js-write-low-procedure! p)
+  (match p
+    ((_ name params result body)
+     (set! js-low-mode? #t)
+     (set! js-variables (make-table))
+     (js-emit "function " (car (table-ref js-low name #f)) "(" (js-join (map (lambda (p) (js-var (car p))) params)) "){")
+     (js-emit-procedure body)
+     (js-emit "}\n")
+     (set! js-low-mode? #f))))
 
 ;; ---- Segments ------------------------------------------------------------------------------------------
 
@@ -324,7 +368,7 @@
                  (e (js-emit e ";")))))
        (emit (cadddr t) here entry?))
       ((do) (statement (cadr t)) (emit (caddr t) here entry?))
-      ((return) (js-emit "$v=" (js-atom (cadr t)) ";return $S.pop();"))
+      ((return) (if js-low-mode? (js-emit "return " (js-atom (cadr t)) ";") (js-emit "$v=" (js-atom (cadr t)) ";return $S.pop();")))
       ((if)
        (js-emit "if(" (condition (cadr t)) "){")
        (emit (caddr t) here entry?)
@@ -391,9 +435,13 @@
       (else (error "JavaScript back end: unknown expression" (car t)))))
   (emit body '() #t))
 
+(define (js-description info)            ; #(name parameters captured position source), as lib/debug.scm has it
+  (js-datum (vector (or (car info) 'lambda) (cadr info) (caddr info) (car (cadddr info)) (and include-source? (cdr (cadddr info))))))
+
 (define (js-write-procedure! proc)
   (match proc
     ((_ label params rest? nfree body info)
+     (set! js-described (cons (cons label (js-description info)) js-described))
      (if (not (table-ref clause-entries label #f))       ; nobody calls that directly
          (let ((body (annotate body)) (name (js-function label)))
            (set! js-variables (make-table))
@@ -417,11 +465,15 @@
 (define (js-generate checked port)
   (define program (believed checked))    ; src/improve.scm: promises have served
   (define procs (remove low? (cddr program)))
+  (define lows (filter low? (cddr program)))
   (define runtime (js-runtime-text))
   (set! js-procs (make-table)) (set! js-names (make-table)) (set! js-general (make-table)) (set! js-closures (make-table))
   (set! js-symbols (make-table)) (set! js-constants (make-table)) (set! js-symbol-list '()) (set! js-constant-list '())
   (set! js-runtime-used '()) (set! js-todo '()) (set! js-count 0)
   (set! js-out (open-output-string))
+  (set! js-low (make-table)) (set! js-closure-labels (make-table)) (set! js-described '()) (set! js-low-mode? #f)
+  (for-each (lambda (p) (table-set! js-low (cadr p) (list (string-append "p_" (js-mangle (cadr p))) (map cadr (caddr p)) (cadddr p)))) lows)
+  (for-each js-write-low-procedure! lows)
   (for-each (lambda (p) (table-set! js-procs (cadr p) (list (caddr p) (cadddr p)))) procs)
   (for-each js-write-procedure! procs)
   (let ((statics (map (lambda (s)
@@ -451,6 +503,11 @@
               (reverse js-symbol-list))
     (for-each (lambda (c) (write-string (string-append "const " (car c) "=" (cdr c) ";\n") port)) (reverse js-constant-list))
     (for-each (lambda (s) (write-string s port)) (append statics globals))
+    ;; A description is on the function that only closures of its procedure have.
+    (for-each (lambda (d)
+                (let ((general (table-ref js-general (car d) #f)))
+                  (write-string (string-append (or general (js-function (car d))) ".i=" (cdr d) ";\n") port)))
+              (filter (lambda (d) (table-has? js-closure-labels (car d))) (reverse js-described)))
     (write-string (string-append "$run(" main "," trap ");\n") port))))
 
 (set! js-writer js-generate)

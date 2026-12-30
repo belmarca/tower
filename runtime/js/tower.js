@@ -5,7 +5,7 @@
 // X from 8 on; a value that is returned, in $v. $S is the stack: what a call has saved, then the function to return to.
 "use strict";
 const $fs = require("fs");
-let a0, a1, a2, a3, a4, a5, a6, a7, $v, $self, $argc = 0, $dyn, $thread = false, $S = [];
+var a0, a1, a2, a3, a4, a5, a6, a7, $v, $self, $argc = 0, $dyn, $thread = false, $S = [];
 const X = [];
 const $get = i => i < 8 ? [a0, a1, a2, a3, a4, a5, a6, a7][i] : X[i];
 const $set = (i, x) => {
@@ -261,10 +261,12 @@ function R__25call_at() {
   if (k.install) k.install(); else $cut(k);
   return $call(f, 0);
 }
-// What the debugger of lib/debug.scm asks: little is known here.
+// What the debugger of lib/debug.scm asks. Of frames nothing is known here.
 function R__25closure_parts() {
   if (!(a0 instanceof $C)) $trap("%closure-parts", a0);
-  return $ret([a0.install ? $sym("continuation") : false, ...(a0.e || []).map(x => x instanceof $B ? x.v : x)]);
+  const info = a0.install ? $sym("continuation") : a0.g.i || a0.c.i || false;
+  if (a0.install) return $ret([info, false]);    // no frames to show
+  return $ret([info, ...(a0.e || []).map(x => x instanceof $B ? x.v : x)]);
 }
 function R__25stack_frame() { return $ret(false); }
 
