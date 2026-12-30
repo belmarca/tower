@@ -16,7 +16,9 @@
 // relative one is found from this file. { imports: { "module id": { "name": what import(name) would give } } } gives them instead.
 // A split program (--cold) is two, program.wasm and program.cold.wasm. A page asks for the second one at low priority once the program has started
 // and the page has had a turn to paint, at once if a procedure of it is called; { coldLazy: true } only then. { coldTrace: (what, name) => ... } is told "fetch",
-// "wait", with the name of the procedure that made the program wait for it, and "ready". So that the first file comes while this script does,
+// "wait", with the name of the procedure that made the program wait for it, and "ready".
+// Such a file, and one of a page or a module, is asked for again, twice, if the network fails or the server answers 408, 429, 500, 502, 503 or 504;
+// { retries: n } says how often, 0 for never. So that the first file comes while this script does,
 // a page puts <link rel="preload" href="program.wasm" as="fetch" crossorigin> in its head; the same for the second, with fetchpriority="low",
 // where the server sends the more important one first.
 //
@@ -202,14 +204,13 @@
             args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldLazy: options.coldLazy, coldTrace: options.coldTrace, debug: options.debug,
             preload: options.preload, manifest: options.manifest, stem: options.stem, imports: options.imports, ahead: options.ahead, measure: options.measure,
             compile: options.compile && ((path, now) => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path)))
-                : options.compile(options.base ? new URL(path, options.base) : path, now ? {} : { priority: "low" })),
+                : options.compile(options.base ? new URL(path, options.base) : path, now ? {} : { priority: "low" }, options.retries)),
             // Side modules: from `files', else from the network, beside the program
             load: path => files.get(find(path)),
             fetch: async path => {
                 if (files.has(whole(path))) return files.get(whole(path));
-                const answer = await G.fetch(options.base ? new URL(path, options.base) : path);
-                if (!answer.ok) throw new Error(answer.status + " " + answer.statusText);
-                return answer.arrayBuffer();
+                const url = options.base ? new URL(path, options.base) : path;
+                return retried(options.retries, async () => bytesOf(await answered(G.fetch(url))));
             },
             // Without a version: the program's, which the page imports and passes. A module's is a script file beside the module, as all of a page are
             bodies: (path, version) => {
@@ -303,17 +304,33 @@
     }
 
     const isGjs = typeof imports === "object" && !!imports.gi, isNode = typeof process === "object" && !!process.getBuiltinModule;
+    // In a page, a file that the program asks for later, a cold one, one of a page or a module, is asked for again if the network fails or the server
+    // says it cannot just now: twice, after 0.3 and 1 s (the option retries). Not after 404 and the like, nor if what came does not compile.
+    // Who waits for the file shares the promise, and so the attempts.
+    const passing = e => { const error = e && typeof e === "object" ? e : new Error(String(e)); error.passing = true; throw error; };
+    const answered = async coming => {
+        const answer = await coming.catch(passing);
+        if (answer.ok !== false) return answer;
+        const error = new Error(answer.status + " " + answer.statusText);
+        error.passing = [408, 429, 500, 502, 503, 504].includes(answer.status);
+        throw error;
+    };
+    const bytesOf = async answer => { try { return await answer.arrayBuffer(); } catch (e) { return passing(e); } };
+    const retried = (times = 2, attempt, done = 0) => attempt().catch(error => {
+        if (done >= times || !error.passing) throw error;
+        return new Promise(go => setTimeout(go, done ? 1000 : 300)).then(() => retried(times, attempt, done + 1));
+    });
     // towerEmbed: whoever loads us, in any engine, wants the function, as a page does (compiler.mjs)
     if (!given && (G.towerEmbed || !isGjs && !isNode && (typeof document === "object" || typeof importScripts === "function"))) {
         // A page may be without URL, and need none: only an address as one is asked about it
         const address = x => typeof x === "string" || typeof URL === "function" && x instanceof URL;
         // Compiled while it comes, and the browser may keep the code for the next visit; for that the server says application/wasm
-        const compile = async (url, init) => {
-            const coming = G.fetch(url, init), answer = await coming;
-            if (answer.ok === false) throw new Error(answer.status + " " + answer.statusText);
-            if (WebAssembly.compileStreaming && answer.headers && answer.headers.get("Content-Type") === "application/wasm") return WebAssembly.compileStreaming(coming);
-            return WebAssembly.compile(await answer.arrayBuffer());
-        };
+        const compile = (url, init, retries = 0) => retried(retries, async () => {
+            const coming = G.fetch(url, init), answer = await answered(coming);
+            if (WebAssembly.compileStreaming && answer.headers && answer.headers.get("Content-Type") === "application/wasm")
+                return WebAssembly.compileStreaming(coming).catch(e => { if (e.name === "CompileError") throw e; return passing(e); });
+            return WebAssembly.compile(await bytesOf(answer));
+        });
         // tower.preload(["module id", ...]): a page asks for the files of an import before it is made, as when a pointer rests on a link. It
         // fetches, compiles and instantiates them, and runs nothing. Before a program has started, it waits for the first.
         const ahead = [], asked = [];

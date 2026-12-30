@@ -405,8 +405,29 @@ command -v node >/dev/null && (
         TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
         { cat "$d/profile"; grep '^%main/add!' "$d/profile" | sed 's/^/-/'; } >"$d/list" &&
         build/tower-r7rs "$d/a.scm" --library lib/ --wasm --cold "$d/list" -o "$d/a.wasm" 2>>"$d/log" || exit 1
-    TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/a.wasm" >"$d/got" 2>&1
+    TOWER_FAIL_FETCH=1 TOWER_RETRIES=0 timeout 60 node tests/wasm/page.js "$loader" "$d/a.wasm" >"$d/got" 2>&1
     [ $? = 70 ] && grep -q "cold part of the program could not be loaded: the connection is lost" "$d/got" || { cat "$d/got"; exit 1; }
+    # asked for again, twice: whoever waits shares the attempts
+    cat >"$d/b.scm" <<'END'
+(import (scheme base) (scheme write) (srfi 18))
+(define (cold x) (+ x 1))
+(define (run n) (make-thread (lambda () (cold n))))
+(if (pair? (cdr (command-line))) (let ((a (run 1)) (b (run 2))) (thread-start! a) (thread-start! b) (write (list (thread-join! a) (thread-join! b)))))
+END
+    build/tower-r7rs "$d/b.scm" --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" && TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
+        build/tower-r7rs "$d/b.scm" --library lib/ --wasm --cold "$d/profile" -o "$d/b.wasm" 2>>"$d/log" || exit 1
+    try() {     # status, what is printed, how often the file is asked for, then the failures
+        status=$1 want=$2 fetches=$3; shift 3
+        env "$@" TOWER_FETCHES=1 timeout 60 node tests/wasm/page.js "$loader" "$d/b.wasm" go >"$d/got" 2>&1
+        [ $? = $status ] && grep -qF "$want" "$d/got" && [ "$(grep -c '^fetched ' "$d/got")" = "$fetches" ] || { echo "$*:"; cat "$d/got"; exit 1; }
+        [ $status != 0 ] || ! grep -q "cannot be loaded" "$d/got" || { echo "$*:"; cat "$d/got"; exit 1; }
+    }
+    try 0 '(2 3)' 2 TOWER_FAIL_FETCH=1
+    try 0 '(2 3)' 3 TOWER_FAIL_FETCH=2 TOWER_FAIL_STATUS=503
+    try 70 "the cold part of the program cannot be loaded" 4 TOWER_FAIL_FETCH=3
+    try 70 "the cold part of the program cannot be loaded: 503 Not Now" 6 TOWER_FAIL_FETCH=9 TOWER_FAIL_STATUS=503
+    try 70 "the cold part of the program cannot be loaded" 2 TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=404
+    try 70 "the cold part of the program cannot be loaded" 2 TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=garbage
 ) && echo "tests/wasm: a failed fetch while the program starts is told: ok" || { echo "tests/wasm: a failed fetch while the program starts is told: FAILED"; : >"$tmp/failed"; }
 # A list of --cold on another build of the program: its names are without numbers, so other numbers of gxc lose nothing; where the program has
 # another number of procedures of one name than the list, all of them stay in the first file, and it says so.
@@ -609,11 +630,11 @@ command -v node >/dev/null && (
         build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
         TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" record >/dev/null &&
         build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
-    [ "$(TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
+    [ "$(TOWER_FAIL_FETCH=1 TOWER_RETRIES=0 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
 8" ] || exit 1
-    [ "$(TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" idle 2>&1)" = "42
+    [ "$(TOWER_FAIL_FETCH=1 TOWER_RETRIES=0 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" idle 2>&1)" = "42
 8" ] || exit 1
-    [ "$(TOWER_LAZY=1 TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
+    [ "$(TOWER_LAZY=1 TOWER_FAIL_FETCH=1 TOWER_RETRIES=0 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
 8" ] || exit 1
     TOWER_TRACE=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go >/dev/null 2>"$d/trace" && grep -q '^cold: wait .*cold-one' "$d/trace" &&
         [ "$(grep -c '^cold: fetch' "$d/trace")" = 1 ] || exit 1
