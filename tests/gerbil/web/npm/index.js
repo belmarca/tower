@@ -152,10 +152,18 @@ export async function link({ modules, entries, library, keep, split = true, open
             fs.writeFileSync(path.join(keep, name), text);
         }
     // open: a program that imports files when they are asked for is not built so yet; and what the open build refuses, the sealed one is asked about
-    let opened = null;
-    if (open && !linked.files) {
-        try { opened = await compileOpen(linked, inputs, open); }
-        catch (e) { if (!e.diagnostics) throw e; }
+    // and it says why: sealed
+    let opened = null, sealed;
+    if (open && linked.files) sealed = "the program imports files when they are asked for";
+    else if (open) {
+        try {
+            opened = await compileOpen(linked, inputs, open);
+            if (!opened) sealed = "its modules cannot be told apart from what is under them";
+        } catch (e) {
+            if (!e.diagnostics) throw e;
+            const error = e.diagnostics.find(d => d.severity === "error") ?? e.diagnostics[0];
+            sealed = error ? String(error.message ?? error) : e.message;
+        }
     }
     if (opened) {
         took("compile");
@@ -178,7 +186,7 @@ export async function link({ modules, entries, library, keep, split = true, open
         files.push({ fileName: stem + ".files.json", source: new TextEncoder().encode(linked.manifest), kind: "data" });
     const has = name => name in made.files;
     return {
-        files, manifest, preload: [program, stem + ".cold.wasm"].filter(has), script: stem + ".js",
+        files, manifest, preload: [program, stem + ".cold.wasm"].filter(has), script: stem + ".js", sealed,
         imports: linked.imports.map(({ file, ...i }) => ({ ...i, fileName: file === null ? program : stem + "." + file + ".wasm" })),
         warnings: [...warnings, ...said.filter(d => d.severity !== "error").map(({ severity, ...d }) => d)], errors, timings,
     };

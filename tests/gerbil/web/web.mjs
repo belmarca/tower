@@ -222,7 +222,7 @@ ${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}
 `);
     write("index.html", app.page.replace(app.tag, () => `<script src="./tower.js"></script><script type="module" src="./main.js"></script>`));
     took("write dist");
-    if (serving) return { times, compiled: result.compiled };
+    if (serving) return { times, compiled: result.compiled, sealed: result.sealed };
 
     console.log(`${dist} written in ${((performance.now() - began) / 1000).toFixed(1)} s`);
 
@@ -358,9 +358,10 @@ async function serve(project, options, port, host) {
     const again = async () => {
         const began = performance.now(), clock = Date.now();
         try {
-            const { times, compiled } = await build(project, made, options, read, true, open);
+            const { times, compiled, sealed } = await build(project, made, options, read, true, open);
             files = folderFiles(made);
             live.error = null;
+            if (sealed) console.log(`built sealed, so each save compiles all of it: ${sealed}`);
             console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s${compiled ? ` (compiled: ${compiled.join(" ") || "nothing"})` : ""}: ` +
                 Object.entries(times).filter(([, v]) => v >= 50).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
         } catch (e) {
