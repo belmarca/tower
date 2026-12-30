@@ -118,6 +118,12 @@ left (*Promises*, below), and the page goes on. While it computes, the page stan
 
     tests/wasm/run.sh "tests/wasm/browser.py chromium" "tests/wasm/browser.py -w firefox"          # -w: in a worker
 
+**What an engine must have:** tail calls, so Chrome 112, Firefox 121, Safari 18.2; else only what is older than that (bulk memory, `BigInt` for `i64`), and
+`'wasm-unsafe-eval'` where a page has a Content Security Policy. No JSPI, SIMD, GC, exceptions or threads. `WeakRef`, `FinalizationRegistry`,
+`requestIdleCallback` and `compileStreaming` are used where there are any. Playwright's WebKit (`tests/wasm/browser.py webkit`) runs all of the suite, too.
+The tests of pages, the web app of Gerbil's tutorial among them, run in any of these engines with `tests/gerbil/webapp/engines.sh`; the workflow `engines`
+does so on runners, with Safari on macOS.
+
 *Size.* A module has what the program reaches, the whole Scheme front end if it mentions `eval`, and the names of its functions for the engine's
 profiler. For a program that is sent to a browser: `--no-eval` ([R7RS.md](R7RS.md)) `--no-function-names` and `--short-backtraces`, which leaves the variables out of backtraces: errors still say which procedure, file and line. `--backtraces full|separate|none` says where the descriptions of the procedures are, which backtraces, the names of procedures and the arity message need: `full` in the program; `separate` in `program.debug` beside it, fetched when first wanted (the default with `--small`); `none` nowhere. Without them (also during a synchronous call from JavaScript in a browser, which cannot wait for the file) messages and irritants are the same, a procedure is `#<procedure>`, and a backtrace has numbers of this build. `--small`, for C too, makes fewer copies of code: none of a procedure with optional arguments for each number of them, versions for flonums only in loops, and a version of a procedure for what it is given only for calls in loops, or if it calls a small procedure that it is given in a loop of its own. That is 8% of a large program after brotli, and benchmarks run as fast (what it changes: `use-small-code!` in `src/compile.scm`).
 
