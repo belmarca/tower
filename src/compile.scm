@@ -155,6 +155,8 @@
 ;; --no-eval: the program has no eval, load and environments when it runs, so it needs neither the evaluator nor the source texts and names that they
 ;; work with, and whoever calls them gets an error. Only the compiler for R7RS programs: src/r7rs-compile.scm.
 (define no-eval? #f)
+;; --level small: --no-eval if the program does not evaluate (src/r7rs-compile.scm)
+(define no-eval-if-unused? #f)
 
 ;; --small: smaller code, and where it does not run often, a little slower (docs/BACKENDS.md). All that it changes is here:
 ;;   clauses.scm: a procedure with optional arguments gets no copy of its body for each number of them;

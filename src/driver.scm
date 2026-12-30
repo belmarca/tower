@@ -52,6 +52,47 @@
     (set! for-executable? #t)
     (write-ir (compile path compile-program report) stdout)))
 
+;; --level NAME: what a developer chooses of size against speed. balanced is what we do anyway; small is for programs that are sent to
+;; browsers (docs/BACKENDS.md). The options after it override what it says.
+(define level-small? #f)
+(define (use-level! name)
+  (cond ((string=? name "balanced") #f)
+        ((string=? name "small")
+         (set! level-small? #t)
+         (use-small-code!)
+         (set! wasm-function-names? #f)
+         (set! wasm-debug 'file)          ; --backtraces separate
+         (set! wasm-return-credit? #t)
+         (set! no-eval-if-unused? #t))
+        (else (write-string (string-append "error: --level is small or balanced, not " name "\n") stderr) (exit 64))))
+
+;; --hashed-names: the files of a build are program.DIGEST.wasm, program.DIGEST.cold.wasm and so on, with one digest of all of them, so that a
+;; browser that keeps files never puts those of two builds together. tower.js finds the others from the name of the first. program.json says what
+;; the names are: {"program": ..., "files": [...]}.
+(define (hash-names! output)
+  (if (not (and wasm? output (string-suffix? ".wasm" output)))
+      (begin (write-string "error: --hashed-names is for --wasm, with -o NAME.wasm\n" stderr) (exit 64)))
+  (let* ((stem (substring output 0 (- (string-length output) 5)))
+         (files (cons output (reverse wasm-files-written)))
+         (digest (number->string (bitwise-and (content-hash (apply string-append (map read-file files))) #xffffffffffff) 16))
+         (hashed (lambda (file) (string-append stem "." digest (substring file (string-length stem) (string-length file)))))
+         (quoted (lambda (file) (let ((name (js-base-name (hashed file))))   ; no quote or backslash in what a build is named
+                                  (string-append "\"" name "\"")))))
+    (for-each (lambda (file)
+                ;; program.js imports program.imports.js by its name
+                (if (and (string-suffix? ".js" file) (not (string-suffix? ".imports.js" file)))
+                    (let* ((text (read-file file))
+                           (imports (js-imports-file-name output))
+                           (at (string-search text (string-append "\"./" (js-base-name imports) "\""))))
+                      (if at
+                          (write-file file (string-append (substring text 0 at) "\"./" (js-base-name (hashed imports)) "\""
+                                                          (substring text (+ at (string-length (js-base-name imports)) 4) (string-length text)))))))
+                (rename-file file (hashed file)))
+              files)
+    (write-file (string-append stem ".json")
+                (string-append "{\"program\": " (quoted output) ", \"files\": [" (quoted output)
+                               (apply string-append (map (lambda (f) (string-append ", " (quoted f))) (cdr files))) "]}\n"))))
+
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
 ;; gets the path of a program and its arguments
@@ -63,6 +104,8 @@
     (cond ((null? l)
            (if (not input) (usage))
            (if wasm? (set! wasm-output-name (or output "program")))
+           (if (and level-small? (not wasm?))
+               (begin (write-string "error: --level small is for --wasm; --small makes smaller C\n" stderr) (exit 64)))
            ;; --small means --backtraces separate, if nothing else is said. Modules find theirs in their own data.
            (if (or (not wasm?) wasm-with-modules? wasm-side-module) (set! wasm-debug #f)
                (begin (if (and (not wasm-debug) small-code?) (set! wasm-debug 'file))
@@ -72,7 +115,8 @@
              (cond (ir? (write-ir program port))
                    (wasm? (wasm-generate program port) (or-exit report (lambda () (js-write-file output))))
                    (else (generate-c program port)))
-             (close-output-port port)))
+             (close-output-port port)
+             (if wasm-hashed-names? (hash-names! output))))
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
@@ -86,6 +130,7 @@
           ((and (string=? (car l) "--files") (pair? (cdr l))) (set! wasm-files-list (cadr l))    ; docs/SIDE-MODULES.md
            (if (not wasm-cold-names) (add-runtime-procedure! '%wasm-cold-load 2))
            (add-runtime-procedure! '%wasm-load-file 1) (loop (cddr l) input output ir?))
+          ((string=? (car l) "--hashed-names") (set! wasm-hashed-names? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--cold-digest-name") (set! wasm-cold-digest-name? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--eval-on-demand") (pair? (cdr l))) (set! wasm-eval-file (cadr l)) (set! wasm-with-modules? #t)   ; the second file
@@ -99,6 +144,9 @@
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))
           ((string=? (car l) "--small") (use-small-code!) (loop (cdr l) input output ir?))
+          ((and (string=? (car l) "--level") (pair? (cdr l))) (use-level! (cadr l)) (loop (cddr l) input output ir?))
+          ((string=? (car l) "--eval") (set! no-eval-if-unused? #f) (set! no-eval? #f) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--function-names") (set! wasm-function-names? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--path-map") (pair? (cdr l))) (add-path-map! (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--short-backtraces") (set! short-backtraces? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--keep") (pair? (cdr l)))      ; a file of names, one on each line
