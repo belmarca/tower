@@ -143,6 +143,9 @@ def case(number):
     cold = (r.sample(names, 1) if how == "one" else r.sample(names, min(len(names), r.randint(2, 6))) if how == "few"
             else [n for n in names if r.random() < {"some": 0.2, "most": 0.8, "all": 1.1}[how]])
     switches = list(p["switches"])
+    # --no-eval moves big constant tables to the cold file; for the programs that evaluate nothing
+    if (key in ("hunt", "hunt-small") or key.startswith("gerbil")) and r.random() < 0.5:
+        switches += ["--no-eval"]
     open(d + "/cold", "w").write("".join(n + "\n" for n in names) + "".join("-" + n + "\n" for n in cold))
     switches += ["--cold", d + "/cold"]
     files = ""
