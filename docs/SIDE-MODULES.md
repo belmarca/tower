@@ -229,7 +229,8 @@ and caches can keep them for ever (the option `cold` of tower.js is the name wit
 module that the network or the server cannot give just now (no answer, a body that breaks off, or status 408, 429, 500, 502, 503 or 504) is asked for
 again twice, after about 0.3 and 1 s; all who wait for it share the attempts. The option `retries` of tower.js says how often, 0 for never. Not asked
 for again: another status, such as 404, and a file that arrives but does not compile; nor the script file of a module's js
-bodies. A fetch that has failed is an error that can be caught,
+bodies (`import()`: Chromium 157, Firefox 160 and WebKit 27 ask again after one that failed with a 503, so it could be retried there;
+browsers have remembered such a failure for the life of the page, and older ones may.) A fetch that has failed is an error that can be caught,
 and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. A fetch that
 nobody waits for yet and that fails is nobody's error.
 
