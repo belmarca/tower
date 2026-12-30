@@ -479,6 +479,7 @@
      (%byte-set! n ,(wasm-both in-range byte-ok) (i64.store8 6 ,byte-at ,(wasm-unfix '$3))) (%set-byte! n #f (i64.store8 6 ,byte-at ,(wasm-unfix '$3)))
      ;; Vectors
      (vector-length w ,(wasm-kind? '$1 2) ,length) (%vector-length w #f ,length)
+     (%vector-index? t #f ,(index-in 2)) (%bytes-index? t #f ,(index-in 16))
      (vector-ref w ,(index-in 2) (i64.load 6 ,word-at)) (%vector-ref w ,in-range (i64.load 6 ,word-at)) (%element w #f (i64.load 6 ,word-at))
      (vector-set! n ,(index-in 2) (i64.store 6 ,word-at $3)) (%vector-set! n ,in-range (i64.store 6 ,word-at $3)) (%set-element! n #f (i64.store 6 ,word-at $3))
      (f64vector-length w ,(wasm-kind? '$1 20) ,length) (%f64vector-length w #f ,length)
