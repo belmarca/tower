@@ -335,7 +335,11 @@
     }
     const host = given ? given : isGjs ? gjsHost() : isNode ? nodeHost(process) : shellHost();
     const fs = host.files || wholeFiles(host.simpleFiles), C = fs.constants;
-    const exit = status => { ended = true; if (fs.flushAll) fs.flushAll(); host.exit(status); throw Object.assign(new Error("exit " + status), { towerExit: true }); };
+    // The last file of the program that could not be loaded, until something is written to the error output: a program whose start-up fails
+    // for want of it may have no printer yet, and would end without a word.
+    let unsaid = null;
+    const exit = status => { if (status === 70 && unsaid) { host.write(2, utf8("tower: " + unsaid + "\n")); unsaid = null; }
+        ended = true; if (fs.flushAll) fs.flushAll(); host.exit(status); throw Object.assign(new Error("exit " + status), { towerExit: true }); };
 
     // ---- WASI
     const errors = { EACCES: 2, EAGAIN: 6, EBADF: 8, EBUSY: 10, EEXIST: 20, EFBIG: 22, EINVAL: 28, EIO: 29, EISDIR: 31, ELOOP: 32, EMFILE: 33, EMLINK: 34, ENAMETOOLONG: 37,
@@ -954,7 +958,10 @@
         c.done = Promise.all([bytes, ...first])
             .then(([module]) => f.there || WebAssembly.instantiate(module, fileImports(module)))
             .then(() => { f.there = true; if (host.coldTrace) host.coldTrace("ready", trace); coldToo(f); },
-                  error => { c.error = error; if (c.idle && f.coming === c) f.coming = undefined; });
+                  error => {
+                      c.error = error; if (c.idle && f.coming === c) f.coming = undefined;
+                      if (!c.idle) unsaid = what(f) + " could not be loaded: " + messageOf(error);
+                  });
         const coming = expect(c.done.then(() => { promises.delete(coming.id); }));
         c.id = coming.id;
         if (f.name !== "cold" && !f.name.endsWith(".cold")) { partsComing++; c.done.then(() => { if (!--partsComing && colds.size) coldsSoon(); }); }
@@ -1123,7 +1130,7 @@
     });
     const encoded = host.args.map(a => utf8(a + "\0"));
     const system = {
-        fd_write: transfer((fd, bytes) => { const f = file(fd); return f.standard ? host.write(fd, bytes) : fs.writeSync(f.real, bytes, 0, bytes.length); }),
+        fd_write: transfer((fd, bytes) => { if (fd === 2) unsaid = null; const f = file(fd); return f.standard ? host.write(fd, bytes) : fs.writeSync(f.real, bytes, 0, bytes.length); }),
         fd_read: transfer((fd, bytes) => {
             const f = file(fd);
             if (f.standard)

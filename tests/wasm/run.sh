@@ -397,6 +397,17 @@ command -v node >/dev/null && (
     done <"$d/profile"
     [ $n -ge 40 ] || { echo "only $n procedures tried"; exit 1; }
 ) && echo "tests/wasm/cold-args.scm: ok" || { echo "tests/wasm/cold-args.scm: FAILED"; : >"$tmp/failed"; }
+# The file fails while what the printer is made of is still being set up: the loader says which file, and why
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-start; mkdir -p "$d" && echo '(import (scheme base) (scheme write)) (display 1)' >"$d/a.scm" &&
+        build/tower-r7rs "$d/a.scm" --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
+        { cat "$d/profile"; grep '^%main/add!' "$d/profile" | sed 's/^/-/'; } >"$d/list" &&
+        build/tower-r7rs "$d/a.scm" --library lib/ --wasm --cold "$d/list" -o "$d/a.wasm" 2>>"$d/log" || exit 1
+    TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/a.wasm" >"$d/got" 2>&1
+    [ $? = 70 ] && grep -q "cold part of the program could not be loaded: the connection is lost" "$d/got" || { cat "$d/got"; exit 1; }
+) && echo "tests/wasm: a failed fetch while the program starts is told: ok" || { echo "tests/wasm: a failed fetch while the program starts is told: FAILED"; : >"$tmp/failed"; }
 # A list of --cold on another build of the program: its names are without numbers, so other numbers of gxc lose nothing; where the program has
 # another number of procedures of one name than the list, all of them stay in the first file, and it says so.
 command -v node >/dev/null && (
