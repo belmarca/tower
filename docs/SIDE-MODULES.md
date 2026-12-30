@@ -220,7 +220,7 @@ file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript 
 
 One program in two files. `--cold-record` makes a program that notes which procedures run (`TOWER_PROFILE=names node tower.js p.wasm ...`);
 `--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
-that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. A list of such lines alone says what is cold, and everything else is hot: what a library knows of all programs that are built on it. Names of the list that the program does
+that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. A list of such lines alone says what is cold, and everything else is hot: what a library knows of all programs that are built on it. `tests/gerbil/cold-runtime.txt` is one for Gerbil's runtime and our (gambit): what a program of two lines does not call (`GERBIL=directory make gerbil-cold-list` writes it anew). Names of the list that the program does
 not have mean that it is stale: the build says how many of how many, with the first of them, goes on with the others, and is an error only if
 it has none of them.
 
@@ -262,10 +262,11 @@ it is loaded then; else the call raises an error that names the procedure. So th
 error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
 call that JavaScript is given, only the profile can tell.
 
-Two things may be cold all the same, with what only they lead to (`wasm-may-wait` in src/wasm-cold.scm):
+Three things may be cold all the same, with what only they lead to (`wasm-may-wait` in src/wasm-cold.scm):
 
 - The report of a deadlock, which shows every thread. It is written when nothing runs, so it waits for the file; if that cannot be had, the
   program ends and says that the file cannot be loaded.
+- The report of an error that ends a thread, which runs in that thread and can wait.
 - `condition->string`, the text of an error for JavaScript. If a sync function fails while the file is not there, the `Error` of JavaScript has a
   short text made in the first file: the message, and of the irritants the strings, symbols, fixnums and booleans; others only by their type,
   as `#<vector>`, and a character that is not ASCII in a string of an R7RS program as `?`. The full text is written to the console (standard error) once the file has come, at the next time that the program runs;

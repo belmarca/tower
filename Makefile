@@ -276,6 +276,10 @@ check-gambit-wrong: all
 check-gambit-smp: all
 	tests/gerbil/smp/smp.py
 
+# The list of what is cold in a Gerbil program for WebAssembly (tests/gerbil/cold-runtime.txt), anew. GERBIL=directory of its sources.
+gerbil-cold-list: all
+	tests/gerbil/cold-list.sh
+
 # Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
 # STD=1: its library, too; TESTS=1: and the tests of the library; ENGINE=node: all this in WebAssembly as well. An hour then.
 check-gerbil-bootstrap: all

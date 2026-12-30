@@ -1,0 +1,24 @@
+#!/bin/sh
+# Writes tests/gerbil/cold-runtime.txt anew: the procedures of Gerbil's runtime and of our (gambit) that a program of two lines does not call,
+# for --cold. After a new Gerbil, or changes of gambit.sld, the names no longer fit, and the build warns.
+#
+#     GERBIL=directory cold-list.sh         the sources of Gerbil; `make gerbil-cold-list'
+[ -f "$GERBIL/src/bootstrap/gerbil/runtime/mop~0.scm" ] || { echo "cold-list.sh: set GERBIL to the directory of its sources"; exit 1; }
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
+tmp=$(mktemp -d "$root/build/cold-list.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
+cp "$here"/gambit*.s* "$tmp"; cd "$tmp" || exit 1
+{
+    for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do
+        echo "(include \"$GERBIL/src/bootstrap/gerbil/runtime/$m~0.scm\")"
+    done
+    echo "(##run-main (lambda () (gerbil-runtime-init! '(\"gerbil/runtime\")) (displayln \"hello\")))"
+} > two.scm
+options="--gambit two.scm --library $root/lib/ --wasm --no-eval --short-backtraces --small --backtraces separate"
+"$root/build/tower-r7rs" $options --no-function-names --cold-record -o record.wasm 2> log || { grep -v ': warning' log | head; exit 1; }
+TOWER_PROFILE=$tmp/profile node "$root/runtime/wasm/tower.js" record.wasm > out || { cat out; exit 1; }
+"$root/build/tower-r7rs" $options --ir > ir 2> log || { grep -v ': warning' log | head; exit 1; }
+# a procedure's line of --ir begins "(proc name ("; "!name" in a profile: it ran during a call from JavaScript
+sed -n 's/^(proc \(.*\)$/\1/p' ir | sed 's/ (.*//; s/|//g' | grep -v '^%main$' | sort -u > names
+sed 's/^!//' profile | sort -u > ran
+comm -23 names ran | sed 's/^/-/' > "$here/cold-runtime.txt"
+echo "$here/cold-runtime.txt: $(wc -l < "$here/cold-runtime.txt") of $(wc -l < names) procedures are cold"
