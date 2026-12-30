@@ -23,3 +23,14 @@
 (define (|##set-box!| b x) (set-box! b x))
 (define (u8vector->list v) (let loop ((i (- (bytevector-length v) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (bytevector-u8-ref v i) l)))))
 (define |##continuation-return| (case-lambda ((k x) ((continuation-go k) x)) ((k . l) (apply (continuation-go k) l))))
+;; For Gerbil's library and its tests
+(define (|##fixnum-width|) 61)
+(define (|##with-exception-catcher| handler thunk) (with-exception-catcher handler thunk))
+(define (|##os-path-normalize-directory| path) (path-normalize (or path (real-path "."))))
+(define (|##still-copy| x) (if (vector? x) (vector-copy x) (|##structure-copy| x)))     ; nothing here has to know that it stays where it is
+(define (|##interp-procedure?| x) #f)     ; there are only closures: a procedure is its own code
+(define (|##closure-code| x) x)
+;; Our scheduler has its own ticks: what a program sets is remembered
+(define heartbeat-interval .01)
+(define (|##get-heartbeat-interval!| v i) (f64vector-set! v i heartbeat-interval))
+(define (|##set-heartbeat-interval!| seconds) (set! heartbeat-interval (if (negative? seconds) 0. seconds)))
