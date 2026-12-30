@@ -183,5 +183,6 @@
   (let* ((failed (lambda (c) (if (not (%js-rejected call (%js-text c))) (raise c)))))
     (try (lambda ()                       ; the arguments are converted here, the procedure runs in its thread
            (let ((run (invoker procedure call)))
-             (spawn (lambda () (try run failed)))))
+             ;; It runs without a turn of the event loop until it waits: see $breath-due in src/wasm-runtime.scm
+             (spawn (lambda () (%js-hold!) (try run failed)))))
          failed)))

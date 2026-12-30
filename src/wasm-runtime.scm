@@ -54,8 +54,8 @@
 (define wasm-snapshot-saved
   '(argc who high dynamic thread gambit-beat open-end limit quiet alarms leaving turns polls ranked here root kept checkpoint-sp
     space spare size wanted collections live table slots known-symbols free-place free-place-end data-end symbols symbol-count
-    crowded back-sp back-hp inside depth base idle aside descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
-(define wasm-snapshot-reset '(wish since gambit-beat-at breathed))
+    crowded back-sp back-hp inside depth base idle aside held descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
+(define wasm-snapshot-reset '(wish since gambit-beat-at breathed long-breath))
 (define (wasm-packed-globals at) `((wasm-packed-at i ,at #f)))     ; the run of the static data that is not unpacked yet: see wasm-pack.scm
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
 (define (wasm-cold-globals record) `((wasm-profile i ,record #f)))
@@ -73,7 +73,10 @@
 
 ;; The last three get their values when all else is known.
 (define wasm-root-globals '(dynamic thread gambit-beat))
-(define (wasm-roots-held) (if (not (js-bridged?)) wasm-root-globals (append wasm-root-globals '(aside))))     ; aside: see $go-on
+(define (wasm-roots-held) (if (not (js-bridged?)) wasm-root-globals (append wasm-root-globals '(aside held))))     ; aside: see $go-on; held: see $breath-due
+;; The current thread waits or ends: if it is the one whose turns are held back, they are no more. See $breath-due.
+(define (wasm-lets-go)
+  '((if (i32.or (i64.eq (global.get held) (global.get thread)) (i64.eq (global.get held) (l #x25))) ((global.set held (l 5))))))
 ;; Tables of the scheduler, which grow: [address][bytes][number of the first entry][how many]. The threads in the first two are ready.
 (define wasm-woken 2048)                      ; a ring of threads: something they waited for has happened
 (define wasm-others 2064)                     ; a ring of threads: new ones, and those that others have interrupted
@@ -103,7 +106,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (not (js-bridged?)) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L #x25) (long-breath L 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
     (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 
@@ -335,7 +338,7 @@
        (if ,(if (not (js-bridged?)) '(i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving))
                 '(i32.or (i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving)) (i32.and (i32.ne (global.get depth) (i 0)) (i32.and file (i 1)))))
            ((call $poll (l 2000000)) ,(wasm-return-word '(l #x35))))
-       ,@(if (not (js-bridged?)) '() (js-no-waiting '(l 5)))
+       ,@(if (not (js-bridged?)) '() (append (js-no-waiting '(l 5)) (wasm-lets-go)))
        (call $save-thread sp)
        ,(wasm-set-field '(global.get thread) wasm-thread-waits-field (wasm-fix '(i64.extend_i32_u (i32.shr_u file (i 1)))))
        (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) ,(wasm-fix '(i64.extend_i32_u file)) (global.get thread))
@@ -1063,7 +1066,7 @@
      (procedure (%suspend f) ()                            ; f must not be interrupted before it has shown the thread to others
        ,(wasm-space-for '(i 0))
        ,(wasm-unless-ok (wasm-closure-word? 'f) (wasm-trap 'call 'f '(l 5)))
-       ,@(if (not (js-bridged?)) '() (js-no-waiting))
+       ,@(if (not (js-bridged?)) '() (append (js-no-waiting) (wasm-lets-go)))
        (call $save-thread sp)
        (set sp (i32.sub (global.get high) (i 24)))
        (global.set leaving (i 256))
@@ -1094,15 +1097,28 @@
        (call $add (i ,wasm-others) (global.get thread))
        (return_call $schedule hp))
      (procedure (%poke t) () (if (i64.eq t (global.get thread)) (,wasm-alarm)) ,(wasm-return-word '(l #x35)))
-     (procedure (%schedule) () ,@(if (not (js-bridged?)) '() (js-no-waiting)) (return_call $schedule hp))
+     (procedure (%schedule) () ,@(if (not (js-bridged?)) '() (append (js-no-waiting) (wasm-lets-go))) (return_call $schedule hp))
      (segment $schedule-again () (return_call $schedule hp))          ; what a new thread returns to
      ,@(if (not (js-bridged?)) '()
            `(;; Has the program with JavaScript run so long that the event loop needs a turn, for a page to be painted, for input and timers?
              ;; $pause asks, which every thread reaches by what it allocates and by its loops.
-             ($breath-due () "i" ((now L))
+             ;;
+             ;; A turn lets a page draw, also a page that is half made. So what an event of the page starts, and the program's start, run as
+             ;; they would in JavaScript, without a turn until they wait or end: `held' is the thread that does so (#x25: the start, not yet
+             ;; asked; 5: none). The turns that stay, and why:
+             ;;  - a program that runs none of these, after wasm-breath: nothing is being made that somebody waits to see whole;
+             ;;  - one that does, after `long-breath' (the loader says in a page how long; 0, as in node: none of this): else a long handler
+             ;;    would leave a click unanswered and the page not drawn for as long as it takes;
+             ;;  - when all threads wait, the program leaves anyway (see $schedule): then nobody holds anything.
+             ;; Threads take their turns among themselves as before, and none of them lets the event loop have one while somebody holds.
+             ($breath-due () "i" ((now L) (limit L))
                (set now (call $now))
                (if (i64.eqz (global.get breathed)) ((global.set breathed now)))
-               (return (i64.ge_s (i64.sub now (global.get breathed)) (l ,wasm-breath))))
+               (set limit (l ,wasm-breath))
+               (if (i64.ne (global.get long-breath) (l 0))
+                   ((if (i64.eq (global.get held) (l #x25)) ((global.set held (global.get thread))))
+                    (if (i64.ne (global.get held) (l 5)) ((set limit (global.get long-breath))))))
+               (return (i64.ge_s (i64.sub now (global.get breathed)) limit)))
              ;; After the turn. What thread-terminate! or thread-interrupt! asked of it meanwhile is done by $pause, which the return runs again.
              ($go-on ((hp i)) "" ((sp i) (t L) (resume L))
                (set t (global.get aside)) (global.set aside (l 5))
@@ -1126,6 +1142,7 @@
               (if (i32.eqz (i32.and (global.get polls) (i 63))) ((if ,(wasm-table-count-of wasm-waiters) ((call $poll (l 0))))))))
          (set t (call $pick))
          (if (i64.ne t (l 0)) ((br found)))
+         ,@(if (not (js-bridged?)) '() '((global.set held (l 5))))       ; all wait: see $breath-due
          (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-sleepers) ,(wasm-table-count-of wasm-waiters)))
              (,(wasm-push-frame '$schedule-again)
               ,(wasm-trap 'deadlock '(l 5) '(l 5))))

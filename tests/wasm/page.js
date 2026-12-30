@@ -16,6 +16,7 @@ const fetch = path => {
 };
 const page = vm.createContext({ document: {}, console, setTimeout, clearTimeout, performance, TextEncoder, TextDecoder, WebAssembly, URL, fetch });
 vm.runInContext(fs.readFileSync(loader, "utf8"), page, { importModuleDynamically: vm.constants && vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
+globalThis.towerPage = true;                              // for bodies that ask whether this is a page: they run here, not there
 globalThis.towerObjects = () => page.towerObjects();       // bodies imported here see our globals, not those of the page
 const bodies = program.replace(/\.wasm$/, "") + ".js";
 (fs.existsSync(bodies) ? import(pathToFileURL(bodies).href) : Promise.resolve())
