@@ -38,7 +38,7 @@ jobs:
           - part: smp
             run: tests/gerbil/smp/smp.py
           - part: gerbil
-            run: GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS="gerbil wasm" sh tests/gerbil/bootstrap.sh $GITHUB_WORKSPACE/out
+            run: GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS="gerbil wasm" sh tests/gerbil/bootstrap.sh $GITHUB_WORKSPACE/out && GERBIL=$GITHUB_WORKSPACE/gerbil-src sh tests/gerbil/split.sh
           - part: compiler
             run: make -k -j4 check-compiler
           - part: rest
