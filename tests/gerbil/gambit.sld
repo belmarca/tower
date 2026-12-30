@@ -27,7 +27,7 @@
     |##primordial-exception-handler-hook-set!| |##repl-exception-handler-hook| |##primordial-exception-handler| |##thread-end-with-uncaught-exception!| |##repl|
     |##repl-within| |##run-main| err-code->string current-thread |##primordial-thread| make-thread thread-start! thread-init! thread-join! make-thread-group
     thread-thread-group make-mutex mutex-lock! mutex-unlock! |##string-append| |##string-ref| |##string-length| |##substring| |##substring-move!| string-shrink!
-    number->string u8vector? u8vector-length u8vector-ref u8vector make-u8vector u8vector-set! no-vector? open-process open-input-process open-output-process close-output-port process-status process-pid |##main-set!| |##start-main| path-expand path-volume path-strip-volume path-directory path-strip-directory
+    symbol->string number->string u8vector? u8vector-length u8vector-ref u8vector make-u8vector u8vector-set! no-vector? open-process open-input-process open-output-process close-output-port process-status process-pid |##main-set!| |##start-main| path-expand path-volume path-strip-volume path-directory path-strip-directory
     path-strip-extension path-extension path-strip-trailing-directory-separator current-directory |##file-exists?| getenv current-time |##time->seconds| time->seconds
     system-type system-version-string configure-command-string with-output-to-file call-with-output-string call-with-input-string read-line |##read-line| write
     display pretty-print pp |##write-string| write-substring open-output-u8vector open-input-u8vector get-output-u8vector force-output output-port-column
@@ -118,7 +118,7 @@
     |##f32vector-set!| |##make-f32vector| macro-mailbox-mutex macro-mailbox-fifo macro-mailbox-cursor macro-mailbox-cursor-set!
     setenv)
   (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
-                  (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (number->string r7:number->string)
+                  (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (number->string r7:number->string) (symbol->string r7:symbol->string)
                   (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (close-output-port r7:close-output-port) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
           (prefix (only (scheme base) call/cc make-parameter) r7:)
           (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (rename (except (scheme file) file-exists? call-with-input-file call-with-output-file delete-file) (open-output-file r7:open-output-file) (open-input-file r7:open-input-file)) (scheme inexact) (scheme time)

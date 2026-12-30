@@ -100,12 +100,28 @@
   (let* ((i (|##fxand| (tower:symbol-hash s) 4095)) (known (vector-ref known-hashes i)))
     (if (eq? (|##car| known) s) (|##cdr| known)
         (let ((h (hash-of-bytes (symbol-name s)))) (vector-set! known-hashes i (cons s h)) h))))
+(define known-strings (make-vector 4096 '(#f . #f)))
+(define (symbol->string s)               ; the same string each time, as in Gambit
+  (if (not (symbol? s)) (r7:symbol->string s)
+      (let* ((i (|##fxand| (tower:symbol-hash s) 4095)) (known (vector-ref known-strings i)))
+        (if (eq? (|##car| known) s) (|##cdr| known)
+            (let ((string (r7:symbol->string s))) (vector-set! known-strings i (cons s string)) string)))))
 (define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))
 (define (equal?-hash x) (hash x))
 
 ;; ---- Structures. The type of types is its own type.
-(define (|##structure| type . fields) (apply %record type fields))
+(define |##structure|                    ; without a list, up to 8 fields
+  (case-lambda
+    ((t a) (%record t a))
+    ((t a b) (%record t a b))
+    ((t a b c) (%record t a b c))
+    ((t a b c d) (%record t a b c d))
+    ((t a b c d e) (%record t a b c d e))
+    ((t a b c d e f) (%record t a b c d e f))
+    ((t a b c d e f g) (%record t a b c d e f g))
+    ((t a b c d e f g h) (%record t a b c d e f g h))
+    ((type . fields) (apply %record type fields))))
 (define |##type-type| (%record #f '|##type-5| 'type 8 #f '#(id 1 #f name 5 #f flags 5 #f super 5 #f fields 5 #f)))
 (|##vector-set!| |##type-type| 0 |##type-type|)
 (define (|##type-id| t) (|##vector-ref| t 1))
@@ -158,7 +174,13 @@
 (define (|##vector->list| x)
   (let loop ((i (- (count-words x) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (|##vector-ref| x i) l)))))
 (define (call-with-values producer consumer)
-  (let ((x (producer))) (if (|##values?| x) (apply consumer (|##vector->list| x)) (consumer x))))
+  (let ((x (producer)))
+    (if (|##values?| x)
+        (case (count-words x)            ; without a list, nearly always
+          ((2) (consumer (|##vector-ref| x 0) (|##vector-ref| x 1)))
+          ((3) (consumer (|##vector-ref| x 0) (|##vector-ref| x 1) (|##vector-ref| x 2)))
+          (else (apply consumer (|##vector->list| x))))
+        (consumer x))))
 
 ;; ---- Equality: structures, too, by their fields, unless their type says that they are only equal to themselves. Bit 0 of the flags: opaque;
 ;; bit 2 of those of a field: it does not count. Structures refer to each other in circles, and share parts. So, as Tower's own `equal?' does, we count
