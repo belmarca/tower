@@ -161,7 +161,7 @@
                            (print v))))
                    (%record-fields r)))
         ;; a structure of (gambit): its type is a record whose third word is the name
-        ((and (record? type) (record? (%record-ref type 0)) (symbol? (%record-ref type 2)))
+        ((and (record? type) (> (%vector-length type) 2) (record? (%record-ref type 0)) (symbol? (%record-ref type 2)))
          (put (symbol-name (%record-ref type 2))))
         (else (put "record type")))
       (put ">")))
