@@ -352,6 +352,10 @@ command -v node >/dev/null && (
         build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/profile" -o "$tmp/cold/split.wasm" 2>>"$tmp/cold.log" || exit 1
     printf 'no-such-procedure\n' >"$tmp/cold/stale"
     if build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/stale" -o "$tmp/cold/stale.wasm" 2>>"$tmp/cold.log"; then exit 1; fi
+    # part of the list is stale: it says how much, and goes on
+    cat "$tmp/cold/profile" "$tmp/cold/stale" >"$tmp/cold/partly"
+    build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/partly" -o "$tmp/cold/partly.wasm" 2>"$tmp/cold/said" &&
+        grep -q "1 of [0-9]* names not found" "$tmp/cold/said" || exit 1
     node "$loader" "$tmp/cold/one.wasm" all >"$tmp/cold/want" 2>&1; want=$?
     for how in "node $loader" "env TOWER_COLD_ASYNC=1 node $loader" "node tests/wasm/page.js $loader"; do
         timeout 60 $how "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
