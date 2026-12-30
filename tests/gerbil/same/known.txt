@@ -167,7 +167,7 @@
 ; Not there, since Gerbil does not use them: object->u8vector, receive with a rest
 (object->u8vector 5) => exception: Gambit's procedure is not there: object->u8vector
 (u8vector->object (object->u8vector '(1 "a" 2.5))) => exception: Unbound variable: u8vector->object
-(receive (a . b) (values 1 2 3) (list a b)) => exception: syntax: ntax (a . b)
+(receive (a . b) (values 1 2 3) (list a b)) => exception: bad syntax: (a . b)
 
 ; Defined by Gerbil's runtime, which is not in this program
 (raise-continuable 5) => exception: This object was raised: 5
