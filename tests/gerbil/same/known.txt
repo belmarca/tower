@@ -245,9 +245,6 @@
 (write-u8 1 (open-output-string)) => #!void
 
 ; The last digit: Gambit has C's library for these, we compute them from Tower's logarithm, exponential and root
-(flexpm1 -2.5) => -.9179150013761012
-(flhypot 2. 3.) => 3.6055512754639896
-(asinh 1) => .8813735870195432
 (acosh -2.5) => 1.5667992369724113+3.141592653589793i
 (atanh -2.5) => -.42364893019360184+1.5707963267948966i
 ; write procedures: the kind of the error is right; our irritants have no port, and a wrong port is told by name
