@@ -2,7 +2,7 @@
 """page.py tower.js work [browser [page]]: the web app that build.sh has made, in a page of a browser without a window (../browser.js), where drive.js uses
 it as a user does. Prints what drive.js reports; status 0 if it says `done'. With the page `imports': the program of imports/, under a policy that forbids code made
 from strings; status 0 once it has written its last line, `done'."""
-import http.server, os, subprocess, sys, threading
+import http.server, os, random, subprocess, sys, threading, time
 
 loader, work = sys.argv[1], sys.argv[2]
 browser = sys.argv[3] if len(sys.argv) > 3 else "chromium"
@@ -11,6 +11,7 @@ FILES = {"/tower.js": (loader, "text/javascript"), "/drive.js": (here + "/drive.
          "/app.cold.wasm": (work + "/app.cold.wasm", "application/wasm"),
          "/app.js": (work + "/app.js", "text/javascript"), "/tips.json": (work + "/tips.json", "application/json"), "/": (here + "/index.html", "text/html")}
 finished, ok = threading.Event(), [False]
+failed = []
 last, policy = "done", None
 if sys.argv[4:] == ["imports"]:
     last, policy = "done", "script-src 'self' 'wasm-unsafe-eval'"
@@ -33,6 +34,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         path, kind = FILES[self.path]
+        # for a hunt: the second file, and the page files of imports/, come late ($HUNT_DELAY ms) and the first $HUNT_FAIL requests of them fail
+        if self.path.endswith(".wasm") and self.path not in ("/app.wasm", "/imports.wasm"):
+            time.sleep(int(os.environ.get("HUNT_DELAY") or 0) / 1000 * random.random())
+            print("asked for " + self.path, file=sys.stderr, flush=True)
+            if len(failed) < int(os.environ.get("HUNT_FAIL") or 0):
+                failed.append(self.path)
+                self.send_response(503)
+                self.end_headers()
+                return
         self.send_response(200)
         self.send_header("Content-Type", kind)
         if policy:
