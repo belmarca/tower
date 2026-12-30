@@ -506,6 +506,13 @@ END
 try 0 'assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own' tower run assigns.scm
 try 0 'mine'                                                           tower run assigns.scm
 # a variable that is only assigned: probably another one was meant
+# What the whole program shows to be a certain procedure is true, for an `if', too: here the handler that %guarded has captured.
+program raises.scm <<'END'
+(import (scheme base) (scheme write))
+(define (check-raises f) (guard (e (#t (display "raised") (newline))) (f)))
+(check-raises (lambda () (vector-ref (vector 1 2) 3)))
+END
+try 0 'raised' sh -c 'tower --whole raises.scm -o raises && ./raises'
 program only-set.scm <<'END'
 (define counter 0)
 (define (next!)
@@ -606,6 +613,13 @@ program cells.scm <<'END'
 END
 try 70 ' n = 6'      tower run cells.scm
 try 70 ' total = 42' tower run cells.scm
+# The static data of a program for Gambit, which refers to other static data: written without casts (STATIC_CELLS in vm.h), in the program
+# that is linked with the compiled library and in the whole one.
+program data.scm <<'END'
+(define l (list "a" (quote (b "c" . 1.5)) (vector 1 "d")))
+(write l)
+END
+for way in '' --whole; do try 0 '' env TOWER_LANGUAGE= tower --gambit $way data.scm -o data; try 0 '("a" (b "c" . 1.5) #(1 "d"))' ./data; done
 
 # ---- The macros of the library, also where the library is not read again
 program macros.scm <<'END'
@@ -651,18 +665,21 @@ and went on
 cannot write file: "/dev/full" (No space left on device)
 others can use it
 error: cannot write file: "/dev/full" (No space left on device)
-  0 in exit (lib/output.scm:N): code = (0), _ = #<output-port /dev/full>
+  0 in exit (lib/output.scm:N): code = 0, _ = #<output-port /dev/full>
 status 70
 END
 fi
 
 # On a terminal, one sees what a program prints when it prints it.
+# This one ends only after that: when what it prints has been seen. (At the end, all is printed anyway.)
 program slowly.scm <<'END'
 (display "name? ")
-(sleep 1000)
+(let loop () (if (not (file-exists? "seen")) (begin (sleep .05) (loop))))
 END
 if script -qec true /dev/null >/dev/null 2>&1; then
-    try 124 'name? ' script -qec "timeout 30 tower run slowly.scm" /dev/null
+    rm -f seen; timeout 60 script -qec "tower run slowly.scm" /dev/null >slowly </dev/null & slow=$!
+    while kill -0 $slow 2>/dev/null; do if grep -q '^name? ' slowly; then : >seen; fi; sleep 0.05; done
+    wait $slow && number=$((number + 1)) || { failed=$((failed + 1)); echo "FAILED: a prompt is not seen"; }
 fi
 
 #@ mistakes

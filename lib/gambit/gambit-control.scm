@@ -5,8 +5,8 @@
   (let* ((convert (if (pair? converter) (car converter) (lambda (x) x))) (global (list (convert value))))
     (define p
       (case-lambda
-        (() (let ((b (assq p (%dynamic)))) (if b (cdr b) (car global))))
-        ((x) (let ((b (assq p (%dynamic))) (x (convert x))) (if b (set-cdr! b x) (set-car! global x))))
+        (() (let ((b (%dynamic-binding p))) (if b (cdr b) (car global))))
+        ((x) (let ((b (%dynamic-binding p)) (x (convert x))) (if b (set-cdr! b x) (set-car! global x))))
         ((mark x) (convert x))))
     p))
 (define (|##parameterize1| p x thunk) (%with-binding p (p %convert x) thunk))
@@ -48,7 +48,7 @@
           ((file) (make-gambit-exception 'no-such-file-or-directory-exception 'procedure 'open 'arguments irritants))
           ((memory) (make-gambit-exception 'heap-overflow-exception))
           ((error) (or (error-of-library (text (condition-message x)) irritants) (make-gambit-exception 'error-exception 'message (text (condition-message x)) 'parameters irritants)))
-          ((read) (make-gambit-exception 'error-exception 'message (text (condition-message x)) 'parameters irritants))
+          ((read syntax) (make-gambit-exception 'error-exception 'message (text (condition-message x)) 'parameters irritants))      ; syntax: from `eval'
           (else                           ; the kind is the primitive that failed
            (let* ((m (text (condition-message x))) (n (string-length m)) (k (+ (string-length (symbol->string kind)) 2)) (m (if (< k n) (substring m k (- n 1)) m)))     ; "car: not a pair:"
              (cond ((host-problem? m) (make-gambit-exception 'cfun-conversion-exception 'procedure kind 'arguments irritants 'code #f 'message m))

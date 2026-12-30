@@ -12,7 +12,7 @@
 ;; vector #(before after dynamic-state). The list is a dynamic binding, like
 ;; handlers and parameters, but its key is #t: only_bindings in runtime/c/control.c looks for it. The state is that of the call to dynamic-wind: in
 ;; it, `before' and `after' are to be run.
-(define (%winds) (%winds-in (%dynamic)))
+(define (%winds) (let ((b (%dynamic-binding #t))) (if b (cdr b) '())))
 (define (%winds-in state) (let ((b (assq #t state))) (if b (cdr b) '())))
 
 ;; Both run whole, and `after' runs if `before' has: errors that other threads send have to wait

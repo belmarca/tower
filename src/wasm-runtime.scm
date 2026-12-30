@@ -73,7 +73,7 @@
 (define wasm-thread-resume-field 2) (define wasm-thread-pending-field 8) (define wasm-thread-waits-field 9) (define wasm-thread-more-field 10)
 (define wasm-self-base-field 5) (define wasm-self-rank-field 6) (define wasm-self-lent-field 9) (define wasm-mutex-state-field 2)
 (define (wasm-runtime-globals data-end symbols symbol-count descriptions code-table code-count names-from names-to)
-  `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (gambit-beat L 5) (gambit-beat-at L 0) (open-end L #x95)
+  `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (gambit-beat L 5) (gambit-beat-at L 0) (open-end L #x95) (chosen L 88172645463325252)
     (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
     (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
@@ -415,6 +415,16 @@
                   (choose L (i64.eq ,(wasm-field-of 'self 1) (entry $continue)) ,(wasm-field-of (wasm-field-of 'self 2) 1) ,(wasm-field-of 'self 2)))
        (global.set argc (i 3))
        (return_call $call-other sp hp ,(wasm-field-of 'self 4)))
+     ;; The innermost pair with this key in the dynamic state, or #f. C has a table in front of this: DYNAMIC_BINDING in vm.h.
+     ($dynamic-binding ((key L)) "L" ((l L) (b L))
+       (set l (global.get dynamic))
+       (loop next
+         (if (i64.ne (i64.and l (l 7)) (l 1)) ((return (l 5))))
+         (set b (i64.load 0 (i32.sub (i32.wrap_i64 l) (i 1))))
+         (if (i64.eq (i64.load 0 (i32.sub (i32.wrap_i64 b) (i 1))) key) ((return b)))
+         (set l (i64.load 7 (i32.wrap_i64 l)))
+         (br next))
+       (l 5))
      ;; Is there no dynamic-wind between these dynamic states? It has the key #t. This only looks at the usual case, a few bindings; the library finds out.
      ($only-bindings ((from L) (to L)) "i" ((n i) (binding L))
        (block done (loop again
@@ -893,12 +903,16 @@
        (set a (call $best-in (i ,wasm-woken))) (set b (call $best-in (i ,wasm-others)))
        (if (i32.eqz a) ((return (choose i b (i ,wasm-others) (i 0)))))
        (if (i32.eqz b) ((return (i ,wasm-woken))))
+       ;; Among equals those that were woken go first, but not always, as in $pick: else two that wake each other all the time keep all others waiting.
+       (if (f64.eq (call $rank (i64.load 0 b)) (call $rank (i64.load 0 a)))
+           ((return (choose i (i32.and (global.get turns) (i 63)) (i ,wasm-woken) (i ,wasm-others)))))
        (return (choose i (f64.gt (call $rank (i64.load 0 b)) (call $rank (i64.load 0 a))) (i ,wasm-others) (i ,wasm-woken))))
      ($highest () "L" ((ring i))
        (set ring (call $best-ring))
        (if (i32.eqz ring) ((return (l 0))))
        (return (i64.load 0 (call $best-in ring))))
      ($pick-ranked () "L" ((ring i) (t L) (x L) (turns-left i))           ; the ring turns once, without it
+       (global.set turns (i32.add (global.get turns) (i 1)))
        (set ring (call $best-ring))
        (if (i32.eqz ring) ((return (l 0))))
        (set t (i64.load 0 (call $best-in ring)))
@@ -1243,6 +1257,13 @@
        ,@(map (lambda (e) `(if (i64.eq n (l ,(* 8 (car e)))) (,(wasm-return-word `(constant ,(string->symbol (cadr e))))))) wasm-error-texts)
        ,(wasm-return-word `(constant ,(string->symbol "Unknown error"))))
      (procedure (%clock) () ,(wasm-return-word (wasm-fix '(call $now))))
+     (procedure (%deadline n) () ,(wasm-return-word `(i64.add ,(wasm-fix '(call $now)) n)))
+     (procedure (%passed? time) () ,(wasm-return-word `(select (l #x15) (l #x05) (i64.ge_s ,(wasm-fix '(call $now)) time))))
+     (procedure (%any-of n) ()                             ; 0 ... n - 1, for `select'. (Marsaglia, Xorshift RNGs, 2003.)
+       (global.set chosen (i64.xor (global.get chosen) (i64.shl (global.get chosen) (l 13))))
+       (global.set chosen (i64.xor (global.get chosen) (i64.shr_u (global.get chosen) (l 7))))
+       (global.set chosen (i64.xor (global.get chosen) (i64.shl (global.get chosen) (l 17))))
+       ,(wasm-return-word (wasm-fix `(i64.rem_u (i64.shr_u (global.get chosen) (l 32)) ,(wasm-unfix 'n)))))
      (procedure (%wall-clock) ()                           ; microseconds since 1970
        (drop (call clock_time_get (i 0) (l 1) (i 24)))
        ,(wasm-return-word (wasm-fix '(i64.div_u (i64.load 0 (i 24)) (l 1000)))))

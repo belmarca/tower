@@ -29,7 +29,7 @@
     (%write-digits! first n count)
     (+ first count)))
 
-;; n * 10^e, for n > 0: 120.0, 1.25, 0.00125 or 1.25e-7
+;; n * 10^e, for n > 0: 120.0, 1.25, 0.00125, 1.25e-7 or 1.0e21. There always is a point: 6.2.7.
 (define-primitive (%write-decimal! (p word) (n word) (e word)) word
   (let strip ((n n) (e e))
     (if (= (remainder n 10) 0) (strip (quotient n 10) (+ e 1))
@@ -50,9 +50,10 @@
                    (%write-digits! p n count)
                    (+ p count)))
                 (else
-                 (let ((first (%write-digits! (+ p 2) n (- count 1))) (end (if (= count 1) (+ p 1) (+ p (+ count 1)))))
+                 (let ((first (%write-digits! (+ p 2) n (- count 1))) (end (+ p (if (= count 1) 3 (+ count 1)))))
                    (store-byte! p (+ 48 first))
-                   (if (> count 1) (store-byte! (+ p 1) 46))
+                   (store-byte! (+ p 1) 46)
+                   (if (= count 1) (store-byte! (+ p 2) 48))
                    (store-byte! end 101)
                    (%write-integer! (+ end 1) (- point 1)))))))))
 

@@ -16,7 +16,7 @@
 (export-library)
 
 (define (usage)
-  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe] [--gambit]\n" stderr)
+  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe] [--small] [--gambit]\n" stderr)
   (exit 64))
 
 ;; Mistakes in the program get a message, and if one of its macros has failed, the frames of
@@ -45,23 +45,39 @@
       (write-file (string-append path ".leaves")     ; for `program-linker'
                   (with-output-to-string (lambda () (write (leaves-for-programs (remove low? (cddr program))))))))))
 
-;; The IR of a main program as its executable gets it, when the library is compiled separately: to see, and to test, what
-;; the passes have found out.
-(define (separate-ir compile-program report)
-  (lambda (path rest)
+;; --to STAGE program.scm [-o file]: what there is after this stage of `stage' in src/compile.scm, without the library: as the executable gets it.
+(define (stage-writer compile-program report)
+  (lambda (wanted arguments)
+    (define name (find (lambda (s) (string=? (symbol->string s) wanted)) (append stages '(segments))))
+    (define path (and (pair? arguments) (car arguments)))
+    (define file (match arguments ((_ "-o" file) file) (_ #f)))
+    (define (write-and-exit x)
+      (let ((port (if file (or-exit report (lambda () (open-output-file file))) stdout)))
+        (if (not (eq? name 'segments)) (write-data (stage->data name x) port)
+            (begin
+              (set! cut-done (lambda (label segments) (write-segments label segments port) segments))
+              (generate-c x (open-output-string) '())))
+        (close-output-port port)
+        (exit 0)))
+    (if (not (and name path (or file (null? (cdr arguments))))) (begin (write-string "usage: --to core|optimized|lowered|ir|segments program.scm [-o file]\n" stderr) (exit 64)))
     (set! for-executable? #t)
-    (write-ir (compile path compile-program report) stdout)))
+    (set! stage (lambda (s x rest) (if (and (eq? s name) (not (eq? s 'ir))) (write-and-exit x) (rest x))))
+    (write-and-exit (compile path compile-program report))))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
 ;; gets the path of a program and its arguments
+(define less-code? #f)                   ; --small: one switch, with a meaning for each back end (docs/BACKENDS.md)
+(define (before-command) (void))         ; the options are known, and nothing is compiled yet: src/compiler.scm
 (define (main compile-file report start-repl commands arguments)
   (if (environment-variable "TOWER_CHECK_TYPES") (set! check-types? #t))       ; improve.scm
   (choose-collector!)
   (set! always-safe? #f)
+  (set! always-safe? #f)
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
+           (if less-code? (if wasm? (use-small-code!) (compact!)))
            (let* ((program (compile input compile-file report))
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
@@ -71,19 +87,20 @@
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
-          ((string=? (car l) "--repl") (set! always-safe? #t) (start-repl (cdr l)))
+          ((string=? (car l) "--repl") (before-command) (set! always-safe? #t) (start-repl (cdr l)))
           ((and (assoc (car l) commands) (pair? (cdr l)))
+           (before-command)
            (if (string=? (car l) "--debug") (set! always-safe? #t))
            ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
           ((string=? (car l) "--wasm") (set! wasm? #t) (set! host-target 'wasm) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--cold") (pair? (cdr l))) (set! wasm-cold-names (cadr l))    ; docs/SIDE-MODULES.md
+           (set! keep-procedures? #t)
            (add-runtime-procedure! '%wasm-cold-load 2) (loop (cddr l) input output ir?))
           ((string=? (car l) "--cold-digest-name") (set! wasm-cold-digest-name? #t) (loop (cdr l) input output ir?))
-          ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (set! keep-procedures? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--with-modules") (set! wasm-with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))
-          ((string=? (car l) "--small") (use-small-code!) (loop (cdr l) input output ir?))
           ((string=? (car l) "--short-backtraces") (set! short-backtraces? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--keep") (pair? (cdr l)))      ; a file of names, one on each line
            (set! names-to-keep (map string->symbol (remove (lambda (s) (string=? s "")) (map string-trim (string-split (read-file (cadr l)) #\newline)))))
@@ -97,6 +114,7 @@
           ((string=? (car l) "--gambit") (set! compiler-language 'r7rs-gambit) (loop (cdr l) input output ir?))   ; only the compiler for R7RS
           ((string=? (car l) "--no-eval") (set! no-eval? #t) (loop (cdr l) input output ir?))   ; only the compiler for R7RS
           ((string=? (car l) "--strict") (set! strict? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--small") (set! less-code? #t) (loop (cdr l) input output ir?))      ; docs/BACKENDS.md
           ((string=? (car l) "--safe") (set! always-safe? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))

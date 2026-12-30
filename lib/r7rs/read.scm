@@ -39,7 +39,7 @@
 (define (%r7-skip-blanks r)
   (let* ((port (reader-port r)) (b (or (%skip-spaces! port) (%peek port 0))) (next (if (eq? b 35) (%peek port 1) 0)))
     (define (again) (%r7-skip-blanks r))
-    (cond ((eq? b 59) (%skip-line port) (again))
+    (cond ((eq? b 59) (%skip-comment-line port) (again))
           ((%blank? b) (again))         ; after a refill
           ((eq? next 124) (%skip-block port) (again))
           ((eq? next 59)
@@ -56,6 +56,11 @@
   (let ((b (%peek port 2)))
     (or (eq? b 102) (and (eq? b 110) (eq? (%peek port 4) 45))
         (and (memv b '(47 32)) (equal? (%position port) '(1 . 1))))))
+
+;; 7.1.1: a comment ends at a newline, a return, or both. The core knows newlines only.
+(define (%skip-comment-line port)
+  (let* ((n (%line-length port 0)) (pos (input-port-pos port)) (return (%find-byte (input-port-buffer port) 13 pos (+ pos n)))) ; %line-length can move the buffer
+    (%advance! port (if return (- return pos) n))))
 
 (define (%read-directive r)
   (let* ((port (reader-port r)) (start (%position port)))
@@ -319,7 +324,8 @@
 
 ;;; ---------------------------------------------------------------- Labels
 
-;; #n=datum or #n#
+;; #n=datum or #n#. Has any been read? Then the compiler looks for shared parts of constants: `literal' in src/r7rs-compile.scm.
+(define %labels-read? #f)
 (define (%read-label r bad)
   (define port (reader-port r))
   (define digits (let loop ((k 1)) (if (<= 48 (%peek port k) 57) (loop (+ k 1)) k)))
@@ -330,8 +336,10 @@
     (cond ((and (eq? b 35) known) (cdr known))
           ((and (eq? b 61) (not known) (>= (%r7-skip-blanks r) 0))
            (let* ((hole (make-placeholder #f)) (entry (cons n hole)))
+             (set! %labels-read? #t)
              (set-reader-labels! r (cons entry (reader-labels r)))
              (let ((x (%r7-read-datum r (%peek port 0))))
+               (if (eq? x hole) (bad (string-append "#" (number->string n) "= stands for itself")))
                (set-cdr! entry x)
                (%fill-holes! x hole x)
                x)))

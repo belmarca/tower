@@ -70,6 +70,7 @@
 (define (|##flonum?| x) (flonum? x))
 (define (continuation-graft k f . arguments) (apply |##continuation-graft| k f arguments))
 (define (continuation-return k . l) (|##continuation-graft| k (lambda () (apply values l))))
+(define (|##continuation-return| k . l) (apply continuation-return k l))
 (define (between l separator) (if (or (null? l) (null? (cdr l))) l (cons (car l) (cons separator (between (cdr l) separator)))))
 (define (string-concatenate l . separator) (apply string-append (if (pair? separator) (between l (car separator)) l)))
 (define |##string-shrink!| string-shrink!)

@@ -139,6 +139,10 @@
             ((= (/ d (vector-ref %powers-of-10 k)) x) (%format-decimal (flonum->fixnum d) (- k)))
             (else (loop (+ k 1)))))))
 
+;; Gambit writes 1e300 and we write 1.0e300: the (gambit) library asks for its way.
+(define %gambit-exponents? #f)
+(define (%gambit-exponents!) (set! %gambit-exponents? #t))
+
 ;; Text of the number n * 10^e, n > 0.
 (define (%format-decimal n e)
   (if (eq? (remainder n 10) 0)
@@ -153,7 +157,7 @@
                   ((and (< -6 point) (<= point 0))
                    (string-append "0." (make-string (- point) 48) s))
                   (else
-                   (string-append (substring s 0 1) (if (= len 1) "" ".") (substring s 1 len)
+                   (string-append (substring s 0 1) (cond ((> len 1) ".") (%gambit-exponents? "") (else ".0")) (substring s 1 len)
                                   "e" (%fixnum->string (- point 1) 10)))))))))
 
 ;; Free-format printing, after Burger and Dybvig, "Printing floating-point

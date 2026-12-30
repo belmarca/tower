@@ -56,9 +56,6 @@
             return 0;
         };
         const pause = new Int32Array(new SharedArrayBuffer(4));
-        // Where a name has addresses of both kinds, IPv4 comes first, as with Gambit: many programs listen there only, and who asks takes the first.
-        const dns = process.getBuiltinModule("node:dns");
-        if (dns && dns.setDefaultResultOrder) dns.setDefaultResultOrder("ipv4first");
         return {
             args: process.argv.slice(2), directory: process.cwd(), files: fs,
             environment: () => process.env,

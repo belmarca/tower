@@ -3,10 +3,11 @@
 #
 #     tests/wasm/run.sh [engine ...]        by default: node. Others: "deno run -A", gjs, "/path/to/jsc", "tests/wasm/browser.py chromium", the same with firefox
 #
+# With QUICK=yes, for `make check', without the benchmarks and some of R7RS.
 # Needs a build (make), and says nothing about what is missing there: docs/BACKENDS.md.
 export TOWER_LANGUAGE=core
 cd "$(dirname "$0")/../.." || exit 1
-[ $# = 0 ] && set -- node
+if [ $# = 0 ]; then command -v node >/dev/null || { echo "WebAssembly: not tested, there is no node"; exit 0; }; set -- node; fi
 loader=${LOADER:-runtime/wasm/tower.js}
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -50,8 +51,11 @@ same() {
     cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300; return 1; }
 }
 
+build/tower-compiler --library lib/ --run tests/wasm/operations.scm || : >"$tmp/failed"
+
 jobs=0
 while read -r program size; do
+    case $QUICK$program in yesbench/*|yestests/r7rs/[45]*|yestests/r7rs/6.[27]*|yestests/r7rs/tower-tables*) continue ;; esac      # most of the time goes to gcc, for the C to compare with
     check "$program" "$size" "$@" </dev/null &
     jobs=$((jobs + 1)); [ $((jobs % ${JOBS:-4})) = 0 ] && wait
 done <<END
@@ -71,6 +75,7 @@ bench/sha256.scm 1000
 bench/sieve.scm 10000
 bench/spectral-norm.scm 30
 bench/word-count.scm 1000
+tests/compiler/calls.scm
 tests/compiler/exits.scm
 tests/compiler/facts.scm
 tests/compiler/macro-names.scm
@@ -86,6 +91,7 @@ tests/lib/test-macros.scm
 tests/lib/test-numbers.scm
 tests/wasm/collector.scm
 tests/wasm/threads.scm
+tests/threads/priorities.scm
 tests/wasm/files.scm $tmp
 tests/wasm/backtraces.scm
 tests/wasm/numbers.scm

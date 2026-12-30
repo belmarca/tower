@@ -1,7 +1,7 @@
 # From source to machine code: the pipeline
 
-What happens to a program, in which order, and why in this order. The first part describes the compiler as it is on 29 December 2026; *Where we want to go*, at the end, is a plan.
-Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the plan for the lower half is in [LOWER-IR.md](LOWER-IR.md).
+What happens to a program, in which order, and why in this order. The first part describes the compiler as it is on 29 December 2026; *Where we want to go*, at the end, is in part a plan, and says what is built.
+Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the lower half is in [LOWER-IR.md](LOWER-IR.md).
 
     source text
       | read                                   lib/read.scm
@@ -19,10 +19,17 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
     IR, a tree in which each result has a name docs/IR.md
       | clean                                  src/improve.scm
       | places: types of the whole program     src/places.scm          repeated until nothing changes
+      |   and the kinds of objects there are   src/kinds.scm           only with --whole
       | specialize-types, sweep                src/improve.scm, src/facts.scm
+      |   and inline, in the same walk         src/inline.scm
       | check                                  src/ir-check.scm        always; a mistake stops the compiler
       v
-      | leaves, direct, counted, segments      src/backend-c.scm and its neighbours
+      | leaves, direct                         src/leaves.scm, src/direct.scm   procedures that become ordinary C functions
+      | live, frames                           src/live.scm, src/blocks.scm     what each call saves, and where
+      | cut, share, check                      src/cut.scm, src/segment-data.scm
+      v
+    SEGMENTS, trees that refer to each other   docs/LOWER-IR.md
+      | write; counted loops                   src/backend-c.scm, src/counted.scm
       v
     C text
       | gcc -O2                                nearly all of the time is spent here
@@ -48,13 +55,13 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
                   (goto loop.8873 t.8874 t.8876))))
             (return acc.3954))))
 
-    (proc %main/sum-of-4 (l.3963) #f 0
+    (proc %main/sum-of-1 (l.3963) #f 0
       (if (null? l.3963)
           (return '0)
           (let x.3964 (car l.3963)
             (let t.8920 (* x.3964 x.3964)
               (let t.8921 (%cdr l.3963)
-                (call v.8922 (known %main/sum-of-4) (t.8921)
+                (call v.8922 (known %main/sum-of-1) (t.8921)
                   (let t.8923 (+ t.8920 v.8922) (return t.8923))))))))
 
 What has happened, and who did it:
@@ -69,31 +76,29 @@ What has happened, and who did it:
 
 **C** for the second one. A call ends a segment; what comes after it is another one, which finds its variables in a frame:
 
-    SEGMENT(f__mainOVERsum_of_4) {
+    SEGMENT(f__mainOVERsum_of_1) {
         word l_1 = a1;
-        if (l_1 == NIL) {
-            RETURN(FIX(0));
-        } else {
-            POLL(f__mainOVERsum_of_4, 1);
-            if (UNLIKELY(!(IS_PAIR(l_1)))) TRAP(...);
-            word x_1 = CAR(l_1);
-            word t_1; MUL(t_1, x_1, x_1, TRAP(...));
-            word t_2 = CDR(l_1);
-            FRAME(1, f__mainOVERsum_of_4_r1); SAVED(1) = t_1;
-            JUMP1(f__mainOVERsum_of_4, UNUSED, t_2);
-        }
+        if (l_1 == NIL) { RETURN(FIX(0)); }
+        POLL(f__mainOVERsum_of_1, 1);
+        if (UNLIKELY(!(IS_PAIR(l_1)))) TRAP(...);
+        word x_1 = CAR(l_1);
+        word t_1; MUL(t_1, x_1, x_1, TRAP(...));
+        word t_2 = CDR(l_1);
+        FRAME(1, f__mainOVERsum_of_1_r1); SAVED(1) = t_1;
+        JUMP1(f__mainOVERsum_of_1, UNUSED, t_2);
     }
-    SEGMENT(f__mainOVERsum_of_4_r1) {
+    SEGMENT(f__mainOVERsum_of_1_r1) {
         word v_1 = a1;
-        UNTESTED_RETURN(2);
         word t_1 = (SAVED(1));
         POP_FRAME(1);
-        word t_3; ADD(t_3, t_1, v_1, TRAP(...));
+        word t_3; FIX_OP(t_3, t_1, v_1, FIX_ADD_OVERFLOWS, TRAP(...));
         RETURN(t_3);
     }
 
+`FIX_OP` instead of `ADD`: `(* x x)` traps if it is no fixnum, and so does the result of the call, so only the overflow is left to test.
+
 The two lines of the loop of `sum-list` are in the C **three times**: in a C function for calls from which nothing can go wrong, in the segment of the procedure, and in one for the loop, where it goes on
-after an interruption. The compiler itself, 27,000 lines of Scheme with its library, is 1.23 million lines of C, 45 for one; a million of them are code, the rest tables.
+after an interruption. The compilers themselves are built with `--small`, which writes such a loop once ([LOWER-IR](LOWER-IR.md)): 27,000 lines of Scheme, with the library, are 626,000 lines of C, tables included. That is 23 for one; until 28 December it was 45.
 
 ## Why this order
 
@@ -107,13 +112,15 @@ after an interruption. The compiler itself, 27,000 lines of Scheme with its libr
 
 | What | Compiler | REPL |
 |:--|:--|:--|
-| after macros | - | `,expand (when a b)` |
+| after macros | `tower --to core f.scm` | `,expand (when a b)` |
+| core after inlining; the IR before and after improvement | `tower --to optimized`, `lowered`, `ir` | |
+| segments: what the C is written from | `tower --to segments` | |
 | IR | `build/tower-r7rs f.scm --library lib/ --ir` | `,ir name` |
 | graph of control flow | `tower cfg f.scm` | `,cfg name` |
 | C, C without macros, assembly | `-o f.c` | `,c name`, `,cpp name`, `,asm name` |
 | what the partial evaluator did | `--explain` | `,explain name` |
 
-The IR is written as data with nothing left out, and can be read again: [IR.md](IR.md#written-and-read) has an example that uses it. But a program cannot ask the compiler for it, nor give it a changed one yet.
+After each stage one can stop: `tower --to core`, `optimized`, `lowered` or `ir`, and a program can do the same, change what there is, and go on: see below.
 
 ## Where we want to go
 
@@ -121,32 +128,37 @@ The user of this section is somebody who writes a pass, a linter, or a compiler 
 
 ### Two IRs, no more
 
-**Core** is the language in which programs come in, a tree, and what an `ast` module will give you. The **IR** is what is optimized. The [lower one](LOWER-IR.md) replaces what the C back end does by itself today.
+**Core** is the language in which programs come in, a tree, and what an `ast` module will give you. The **IR** is what is optimized. For the back ends it is cut into [segments](LOWER-IR.md): the same nodes, but several trees that refer to each other.
 So there are core, which is a language and not an IR, and two IRs. A pass goes from one of these to the same one or to the next one, and each has a grammar, a printer, a reader and a checker.
 
 ### A program can get them
 
-    (import (scheme base) (scheme write) (tower compiler))                ; planned, not built
+Built, on 29 December 2026: `(tower compiler)`, `(tower ast)` for core, `(tower ir)`. [COMPILER-LIBRARY](COMPILER-LIBRARY.md) is the manual, with complete examples: a linter, a pass, a compiler for another language.
 
-    (define program (compile-to 'ir "example.scm"))                       ; or 'core, 'blocks
-    ;; Which procedures still call something unknown?
-    (for-each (lambda (p)
-                (ir-for-each (lambda (node)
-                               (if (and (call? node) (not (known-call? node)))
-                                   (begin (write (list (procedure-name p) (call-operator node))) (newline))))
-                             (procedure-body p)))
-              (program-procedures program))
+    (define (add-instead node)                                            ; x * 2 -> x + x
+      (if (and (ir-operation? node) (eq? (ir-operation-name node) '%wrap*) (equal? (cadr (ir-operation-operands node)) ''2))
+          (let ((x (car (ir-operation-operands node)))) (make-ir-operation '%wrap+ x x))
+          node))
+    (compile-file "example.scm" "example" `(after ir ,(lambda (program) (ir-map add-instead program))))
 
-    ;; A pass of one's own: x * 2 -> x + x
-    (define (double-by-adding node)
-      (if (and (operation? node '*) (equal? (operand node 1) ''2)) (make-operation '+ (operand node 0) (operand node 0)) node))
-    (compile-file "example.scm" "example" `((after types ,(lambda (program) (ir-map double-by-adding program)))))
+| Wanted | |
+|:--|:--|
+| Data in, data out: what is written can be read, and compiled | built for core and the IR; a test does it with the compiler itself |
+| Constructors, predicates, accessors, so that a change of the representation does not break programs | built, from one description of each grammar: src/nodes.scm |
+| The checker runs after a foreign pass, and names it | built. The IR is checked by src/ir-check.scm, core by `check-core` |
+| Several compilations in one process | built, one at a time: src/state.scm |
+| The same in executables; in programs in the core language | planned |
+| The [lower IR](LOWER-IR.md) as data | planned |
 
-1. **Data in, data out.** *Done for the IR of today (src/ir-data.scm).* `(ir->data x)` and `(data->ir x)` are inverses, so any program that can handle lists can handle an IR, in a file, too. A test does this with the compiler itself: written, read, and compiled, it must give the same C.
-2. **Constructors and accessors** for programs in Tower, so that a change of the representation does not break them.
-3. **The checker runs after a foreign pass**, so that a mistake is an error message with the name of the pass, not a crash of the program compiled.
+The source goes through one procedure, `stage` in src/compile.scm, at each of the four places. Whoever sets it can stop there; for all others it calls what comes next, and costs nothing.
 
-For this the compiler has to lose its global variables: `(tower compiler)` compiles in a context of its own, as many as you like.
+**The state of the compiler** is still in global variables. We have left it there, and exchange their values when another compilation goes on. What we did not do:
+
+- *A context as an argument of each procedure*: some 300 variables and tables, longer code, and slower.
+- *Procedures that reset the variables, registered in each file*: the first one forgotten is an error that shows itself only in the second compilation. And a program stopped at a stage could not go on after another one was compiled.
+- *A process for each compilation*: nothing to exchange, but a pass could not have a side effect, or keep a node.
+
+A macro finds the variables in the sources of the compiler, so nobody has to remember anything.
 
 ### Attributes instead of fields
 
@@ -163,7 +175,7 @@ What we want from that is the discipline, not a generator of compilers:
       ...)
 
 An attribute has a name and one definition; it is computed when first asked for, and kept. **What a pass rewrites is a new node, which has no attributes yet.** This is what a tree with many annotations is dangerous for: a fact that was true before the last pass.
-Tools can ask for attributes as well, and the printer can show them: `--ir types,live`.
+Tools could ask for attributes as well, and the printer can show them: `--ir types,live`.
 
 ### The order, then
 
@@ -184,6 +196,41 @@ We suggest the second, with one second round, only where the first has found som
     5. facts again, for the procedures that 4 has changed
     6. lower
 
-Step 4 is missing today, and we have measured what that costs: places.scm finds the procedure for half of the unknown calls in `conform`, but saves only 3% of the instructions, because nothing is inlined after that.
+Built, with two differences: lowering comes before 3, as the facts are about the IR; and 4 and 5 are one walk, not two. That is the next section.
+
+### Inlining where the facts have named the procedure
+
+    (define-record shape area-of)
+    (define (square-area x) (if (< x 0) 0 (* x x)))
+    (define square (make-shape square-area))
+    (define (total shape l) (if (null? l) 0 (+ ((shape-area-of shape) (car l)) (total shape (cdr l)))))
+
+Which procedure `(shape-area-of shape)` is, only places.scm can say: all shapes of this program hold `square-area`. So the optimizer of core left the call, and we have in `total`
+
+    (let t.9059 (car l.3985)
+      (call v.9060 (known square-area) (t.9059)
+        (let t.9061 (%cdr l.3985) ...)))
+
+`specialize-types` walks through `total` for the last time and comes to this call. Now the body of `square-area` takes its place (src/inline.scm), and the walk goes on *in the body*,
+knowing about `x` what it knows about `t.9059`:
+
+    (let t.9059 (car l.3985)
+      (join join.9710 (v.9060)
+          (let t.9061 (%cdr l.3985) ...)
+        (if (< t.9059 '0)
+            (goto join.9710 '0)
+            (let t.9711 (* t.9059 t.9059) (goto join.9710 t.9711)))))
+
+- **One walk.** The body is the one from before its own types were known, so nothing is rewritten twice, and there is no second round of facts. They stay right: what is known here about the
+  arguments is at least what is known about the parameters, which stand for all calls.
+- **What holds after it:** a procedure that was called at one place, and has at most 200 operations, is a part of its caller; one of at most 5 is, too, wherever it is known. If nobody mentions a procedure any more, it is gone:
+  `improve-what-is-used` goes from the main program to what is mentioned, and improves only that.
+- **What stays the same:** the order of evaluation, as arguments are atoms already; tail calls, as a body in place of a tail call keeps its own; and what errors say, as each operation takes its origin with it ([IR.md](IR.md)).
+  Backtraces can only gain frames: the body of a procedure that was called in tail position is now in the frame of its caller, and both are named.
+- **What is not inlined:** a procedure that calls itself, directly or through others, unless there is one call from outside; one with a loop, but in tail position; one that never returns; one with several
+  results and calls inside, where the call is no tail call: then the back end copies what follows. And nothing for which the program says `(declare (not inline))`; `(inlining-limit n)` counts here, too ([HINTS.md](HINTS.md)).
+- **It is taken back** if the procedure could be a leaf before ([DIRECT.md](DIRECT.md)), and cannot be with the body in it.
+
+What it saves, and what was not worth it, is in [PERFORMANCE.md](PERFORMANCE.md), *Inlining in the IR*.
 
 **A rule for all passes:** each one can be left out by an option, the program must still be right, and `tools/` can say what each saves in instructions and costs in time. A pass that saves nothing is removed.

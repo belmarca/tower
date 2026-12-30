@@ -105,7 +105,7 @@ procedures that search (`memq`, `assq`, `find`, `any`, ...) do not check: `(memq
     number->string (n [radix])   string->number (s [radix])
 
 - Flonums are written with the fewest digits that read back as the same number, and read with correct rounding. Always
-  with a point or an exponent: `100.0`, `1e21`, `1e-7`, `+inf.0`, `+nan.0`. A radix is
+  with a point or an exponent: `100.0`, `1.0e21`, `1.0e-7`, `+inf.0`, `+nan.0`. A radix is
   from 2 to 36, anything else is an error, and so is a flonum in another radix than 10. With `(exact-numbers)` and in R7RS
   programs that gives the exact value, `(number->string 1.5 2)` is `"#i11/10"`, which `string->number` reads.
 - `string->number` gives `#f` if `s` is not a number, and an overflow error for integers that are not fixnums.
@@ -179,6 +179,10 @@ which prints it on stderr and exits with status 70. It is a global variable, and
 
 Handlers, parameters and the current output are bindings `(key . value)` in the list `(%dynamic)`. Hence they are per
 thread, and right after jumps with `call/cc`.
+
+`(%dynamic-binding key)` is the innermost of these pairs with this key, or `#f`. To read a parameter does not mean to walk through the list each time: every processor has a
+table of 64 places with what it found last, by key and state (`DYNAMIC_BINDING` in runtime/c/vm.h). A state is never changed, only replaced by another, so what the table says stays
+right until a collection moves the objects, which empties it. If there are only a few bindings more than last time, the walk ends where the last one began.
 
 ## Output
 

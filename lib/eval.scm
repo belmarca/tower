@@ -222,7 +222,7 @@
         fixnum->flonum flonum->fixnum flsqrt flfloor flonum-high flonum-low
         %special? %special %special-number
         char->integer integer->char string-length vector-length f64vector? f64vector-length
-        symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic!)
+        symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic! %dynamic-binding)
    ((a b) cons set-car! set-cdr! eq? + - * / = < > <= >= quotient remainder
           bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*
           %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap* %root? %index?  ; src/arithmetic.scm, src/r7rs.scm

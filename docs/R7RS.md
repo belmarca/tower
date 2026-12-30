@@ -13,6 +13,7 @@ built on the core. The core knows nothing of it and pays nothing for it.
     bin/tower                           # the REPL, with all the standard libraries
     bin/tower debug prog.scm arg ...    # an error starts the REPL, inside the failed computation
     tests/r7rs/run.sh [-v] [section...] # the tests, by section of the report; also `make check-r7rs`
+    tests/r7rs/run.sh --whole           # each compiled with its library, as by `tower --whole`; also `make check-r7rs-whole`, part of `make check-long`
 
 ## What is written in what
 
@@ -174,7 +175,7 @@ below. All else in the run-time library is made for several threads: output of o
 call to `write` stays together, and `eval` expands for one thread at a time.
 
 **Constants** containing strings or cycles are made when the program
-starts, by calls and not by reading them as text, so a program that reads nothing needs no reader; others are static data.
+starts, in WebAssembly and in Gambit mode by calls and not by reading them as text, so a program that reads nothing needs no reader; others are static data.
 
 ## Messages about mistakes
 
@@ -463,8 +464,14 @@ file with `tower debug`, and more can be imported at any time.
 
 ## Tests
 
-`tests/r7rs/` has a program for each section of the report, with the examples of the
-report and more. `endings.sh` tests exit statuses and messages about mistakes. `reading/` reads random texts, and `writing/` writes random data; Python knows what must come out. Known
+`tests/r7rs/` has a program for each section of the report, and two kinds that follow its text:
+
+- `2-7-examples.scm` has every example of chapters 2 to 7, with the value that the report gives.
+- `2-rules.scm`, `4-rules.scm`, `4.3-rules.scm`, `5-rules.scm`, `6.2-rules.scm`, `6.4-rules.scm` and `6.10-rules.scm` go through the text sentence by sentence: what "must" be so, where
+  "an error is signaled", each optional argument, each type that is accepted, what each library exports. The comments quote the report. A rule about which the report says only "it is an error" is there if we
+  report the error.
+
+`ways.sh` runs these once more in other ways: given to `eval` form by form, by `load`; typed into the REPL; and with `--r7rs`. The answers must be the same as those of the compiled program. `endings.sh` tests exit statuses and messages about mistakes. `reading/` reads random texts, and `writing/` writes random data; Python knows what must come out. Known
 deviations are marked in the programs, and counted; `-v` shows them.
 
 They run with `tower run`, where the library is compiled already, as a part of
@@ -488,12 +495,12 @@ return from an error.
   ran only here. Of 4.3, 6.11 and 6.12, only Guile ran most.
 
 **Chibi-Scheme's suite** for R7RS, unchanged, runs with `make check-chibi CHIBI=directory`; the directory contains Chibi's sources,
-of which nothing is in this repository. 1302 tests pass and 16 fail. These ask for more than the report:
+of which nothing is in this repository. 1308 tests pass and 13 fail. These ask for more than the report:
 
 - 10 want `1s2`, `1f2`, `1d2`, `1l2` to be 100.0. By 6.2.5, implementations *may* accept these exponent markers; the
   syntax in 7.1.1 has only `e`.
-- 5 want `number->string` to give one of a few spellings, like `1.7976931348623157e+308` or `5.0e-324`. We write
-  `1.7976931348623157e308` and `5e-324`. 6.2.7 requires that reading gives the same number again, with as few digits as possible.
+- 2 want `number->string` to give one of a few spellings, like `1.7976931348623157e+308`. We write
+  `1.7976931348623157e308`. 6.2.7 requires that reading gives the same number again, with as few digits as possible.
 - 1 wants the symbol `+NaN.0abc` to be written as `|+NaN.0abc|`. By 7.1.1 it is an identifier (an explicit sign, a sign subsequent,
   subsequents); only what is a number, like `+i` or `+nan.0`, needs the bars.
 
@@ -540,7 +547,21 @@ Allowed by the report, but maybe surprising:
 - These errors are not reported: assigning to a variable imported from a library of
   one's own, importing two things under the same name (the last one counts), changing a
   literal constant.
-- `(current-jiffy)` counts nanoseconds.
+- `(current-jiffy)` counts nanoseconds. `(current-second)` is the time of POSIX, which does not count leap seconds; 6.14 speaks of TAI, but does not ask for accuracy.
+- `(number->string 1e21)` is `"1.0e21"`: 6.2.7 wants a decimal point in the text of each inexact number in radix 10, also when there is an exponent.
+- After `#!fold-case`, `|Abc|` is `abc` too: 2.1 speaks of all identifiers.
+- `letrec` computes the values of all variables before it sets any; `letrec*`, and definitions in a body, do that one after the other. Only a continuation captured in a value, and called later, shows the difference.
+- `eval`, `load` and the REPL expand one form after the other. In a program, all definitions at top level are known before anything else is expanded, so a macro may be defined after a procedure that uses it. But if
+  the program itself changes what a name is, from syntax to a variable or the other way round, what stands before the change means the old one:
+
+      (define-syntax m (syntax-rules () ((_) 'macro)))
+      (define a (m))
+      (define (m) 'procedure)          ; 5.3.1: a new variable
+      (list a (m))                     ; => (macro procedure)
+
+- `exit` with an integer gives the operating system its last 8 bits; but 256, whose last bits say "success", becomes 1.
+- Some errors that the report leaves open ("it is an error") are not found: `length` of a circular list does not end; `(integer->char #xD800)` gives an object that is no character of Unicode;
+  procedures with optional arguments, such as `string-copy`, `make-vector` and `atan`, mostly ignore those after the last one they know.
 
 ## Not done yet
 

@@ -292,8 +292,20 @@
   (and (= (var-refs v) 1) (= (var-sets v) 0) (eqv-fixnum? (var-info v) 0) (here? body)))
 
 (define (finish-let kept body)
-  ;; One variable per let from here on, which also fixes the order.
-  (fold-left (lambda (body b) (list 'let (list b) body)) body kept))
+  ;; One variable per let from here on, which also fixes the order. The cell of an assigned variable has to be made after the last call in the
+  ;; values that follow: a continuation captured there, and called again, must find a new one (R7RS 4.1.4).
+  (define (set? b) (> (var-sets (car b)) 0))
+  (define (calls? e) (and (not (lambda-form? e)) (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'call))) e)))
+  (define (wrap body b) (list 'let (list b) body))
+  (if (or (null? kept) (null? (cdr kept)) (not (any set? kept)))
+      (fold-left wrap body kept)
+      (let loop ((l kept) (calls-later? #f) (outside '()) (body body))        ; the latest first
+        (cond ((null? l) (fold-left wrap body (reverse outside)))
+              ((and calls-later? (set? (car l)))
+               (let ((new (new-var (var-name (caar l)))))
+                 (set-var-refs! new 1)
+                 (loop (cdr l) #t (cons (list new (cadar l)) outside) (wrap body (list (caar l) new)))))
+              (else (loop (cdr l) (or calls-later? (calls? (cadar l))) (cons (car l) outside) body))))))
 
 (define (only-called? v e)               ; is it a procedure, and all that we do with it is to call it?
   (and (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0) (eqv-fixnum? (var-refs v) (var-info v))
@@ -436,7 +448,7 @@
   (and (lambda-form? e) (list-ref e 3) (split-body? (list-ref e 4))))
 ;; Its first clause that fits these arguments, called with them; or #f.
 (define (call-of-clause e args)
-  (let loop ((params (vector-ref (case-description (list-ref e 4)) 1)) (x (list-ref e 4)))
+  (let loop ((params (clause-lists (case-description (list-ref e 4)))) (x (list-ref e 4)))
     (cond ((null? params) #f)
           ((fits? (car params) args) (cons 'call (cons (cadr (caddr x)) (arguments-for (car params) args))))
           (else (loop (cdr params) (cadddr x))))))
@@ -449,7 +461,7 @@
 ;; Can a lambda be called with these arguments?
 (define (takes? e args)
   (let ((d (case-description (list-ref e 4))))
-    (if d (any (lambda (params) (fits? params args)) (vector-ref d 1))
+    (if d (any (lambda (params) (fits? params args)) (clause-lists d))
         (let ((n (- (length (caddr e)) (if (list-ref e 3) 1 0))))
           ((if (list-ref e 3) >= =) (length args) n)))))
 

@@ -7,16 +7,17 @@ one would need, to keep the design honest: when a change makes a line here false
 
 Everything up to the IR ([IR.md](IR.md)) knows nothing about C: `expand`, `optimize`,
 `lower`, `improve`, and the checker `ir-check`, which runs on every compilation. So do
-the library (`lib/`), the evaluator and the REPL. Two more passes can be used or
-not: `live.scm` (which variables does each call have to save?) and `image.scm`
-(static data as an array of words; for targets with memory).
+the library (`lib/`), the evaluator and the REPL. What comes after that, and is not C either, is in four files that both back ends use:
+`live.scm` (which variables does each call have to save?), `blocks.scm` (at which place of the frame?), `segments.scm` (how much space does a segment
+take, where does a procedure test for it, what does a closure say about its arguments?) and `image.scm` (static data as an array of words; for targets with memory).
 
 ## What a target provides
 
 **1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port . linkage)`,
 where `program` is what `compile-file` returns. It walks each procedure body, which
 is made of nine kinds of tail expressions, a dozen simple operations, and the
-primitives of `src/prims.scm`. `main.scm` chooses the generator. For modules
+primitives of `src/prims.scm`. What a primitive tests first is given as data in
+`src/checks.scm`; the back end only has to know how to do each test. `main.scm` chooses the generator. For modules
 ([MODULES.md](MODULES.md)), the last argument says what else there is: none, the program is complete;
 a symbol, this is the module of that name; a list, the program needs these modules. In both cases
 global variables not defined here are found by name.
@@ -79,7 +80,7 @@ This is the order in which the C target was made; each step can be tested alone.
 
 ## WebAssembly
 
-How it works inside, why, and what went wrong on the way: [runtime/wasm/AGENTS.md](../runtime/wasm/AGENTS.md).
+How it works inside, why, and what went wrong on the way: [WASM.md](WASM.md).
 
     bin/tower --wasm prog.scm -o prog.wasm                               # without -o: prog.wasm here
     node runtime/wasm/tower.js prog.wasm argument ...                    # or deno run -A, gjs, jsc
@@ -119,7 +120,7 @@ left (*Promises*, below), and the page goes on. While it computes, the page stan
     tests/wasm/run.sh "tests/wasm/browser.py chromium" "tests/wasm/browser.py -w firefox"          # -w: in a worker
 
 *Size.* A module has what the program reaches, the whole Scheme front end if it mentions `eval`, and the names of its functions for the engine's
-profiler. For a program that is sent to a browser: `--no-eval` ([R7RS.md](R7RS.md)) `--no-function-names` and `--short-backtraces`, which leaves the variables out of backtraces: errors still say which procedure, file and line. `--small`, for C too, makes fewer copies of code: none of a procedure with optional arguments for each number of them, none of a loop's first round, versions for flonums only in loops, and a version of a procedure for what it is given only for calls in loops. That is 8% of a large program after brotli, and benchmarks run as fast (what it changes: `use-small-code!` in `src/compile.scm`).
+profiler. For a program that is sent to a browser: `--no-eval` ([R7RS.md](R7RS.md)) `--no-function-names` and `--short-backtraces`, which leaves the variables out of backtraces: errors still say which procedure, file and line. With `--wasm`, `--small` makes fewer copies of code: none of a procedure with optional arguments for each number of them, none of a loop's first round, versions for flonums only in loops, and a version of a procedure for what it is given only for calls in loops. That is 8% of a large program after brotli, and benchmarks run as fast (what it changes: `use-small-code!` in `src/compile.scm`). For C, the same switch means something else, as there the time in gcc matters most: the C back end writes less C ([LOWER-IR.md](LOWER-IR.md); `compact!` in `src/backend-c.scm`), not for modules and the library, but with `--whole`.
 
 *Itself.* The compiler can be such a program, and then needs nothing but an engine:
 

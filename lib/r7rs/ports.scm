@@ -35,8 +35,9 @@
 (define (r7:output-port-open? p) (if (r7:output-port? p) (port-open? p) (%wrong 'output-port-open? "not an output port" p)))
 
 ;; The values of the parameters, without calling them.
-(define-macro (%current-input) '(%value-in-state r7:current-input-port (%dynamic) %stdin))
-(define-macro (%current-output) '(%value-in-state r7:current-output-port (%dynamic) %stdout))
+(define-macro (%dynamic-value key default) `(let ((%b (%dynamic-binding ,key))) (if %b (%cdr %b) ,default)))
+(define-macro (%current-input) '(%dynamic-value r7:current-input-port %stdin))
+(define-macro (%current-output) '(%dynamic-value r7:current-output-port %stdout))
 
 ;; The core port of p, after checking that it is what operation `who' needs.
 (define (%input p textual? who)
@@ -174,8 +175,8 @@
 
 (define (r7:read-string k . l)
   (let ((port (%input (if (pair? l) (car l) (%current-input)) #t 'read-string)))
-    (cond ((not (fixnum? k)) (%wrong 'read-string "not a length" k))
-          ((<= k 0) (make-text (make-string 0 0)))
+    (cond ((not (and (fixnum? k) (>= k 0))) (%wrong 'read-string "not a length" k))
+          ((= k 0) (make-text (make-string 0 0)))
           ((< (%peek port 0) 0) (eof-object))
           (else (%bytes->text (%read-chars port k '()))))))
 

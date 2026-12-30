@@ -156,7 +156,7 @@
 ;; work with, and whoever calls them gets an error. Only the compiler for R7RS programs: src/r7rs-compile.scm.
 (define no-eval? #f)
 
-;; --small: smaller code, and where it does not run often, a little slower (docs/BACKENDS.md). All that it changes is here:
+;; --small with --wasm: smaller code, and where it does not run often, a little slower (docs/BACKENDS.md). All that it changes is here:
 ;;   clauses.scm: a procedure with optional arguments gets no copy of its body for each number of them;
 ;;   optimize.scm: a procedure gets a version for what it is given only where the call is in a loop;
 ;;   improve.scm: no loop has its first round apart, and only in loops is code made twice for numbers that turn out to be flonums.
@@ -170,6 +170,19 @@
   ;; Measured: without this one an HTML parser was 7% slower (all? of lib/gambit/gambit-data.scm checks the arguments of arithmetic).
   (set! specialize-always (list (string->symbol "(gambit)all?"))))
 (define names-to-keep '())               ; --keep file: full names of variables that must be there, and be found by name, whether or not the program uses them
+
+;; The one way from source to C, whoever asks: the command line, the REPL, or a program, with (tower compiler). It has four stages:
+;;
+;;     core        what the front end has made: a list of definitions (define g e) and expressions
+;;     optimized   the same, after src/optimize.scm
+;;     lowered     the first IR, as src/lower.scm writes it: a list of procedures
+;;     ir          the last one: (program statics procedure ...)
+;;
+;; Each of them ends with (stage name x rest): x is what there is now, and (rest x) does all that is left to do. So whoever sets this variable
+;; can stop here, look at x, and go on, later, or with another x: --to does, and src/compiler.scm. (--to segments looks at what comes after the last one: `cut-done' in src/segment-data.scm.) What is typed in the REPL, modules and the
+;; library begin with the second.
+(define (stage name x rest) (rest x))
+(define stages '(core optimized lowered ir))
 
 ;; A program with this top-level form keeps everything (see lib/base.scm), also of what it includes.
 (define (exports-library? items) (member '(call (global export-library)) items))
@@ -279,7 +292,7 @@
             ((known? name)
              (match (table-ref values name (table-ref library-values name #f))
                (('lambda _ _ _ (? case-description body) _)
-                (let ((clauses (vector-ref (case-description body) 1)))
+                (let ((clauses (clause-lists (case-description body))))
                   (if (and nargs (not (any (lambda (params) (fits? params (iota nargs))) clauses)))
                       (wrong! text " has no clause for " (number->string nargs) (if (= nargs 1) " argument" " arguments")))))
                (('lambda _ params rest? . _)
@@ -318,7 +331,7 @@
          (modules (rename-globals (append-map unit-items (used-units)) shared "lib:"))
          (program (library-resolved program shared)))
     (set! findable-names (append public (if hidden '() (defined-names program)) (defined-names modules) (defined-names library)))
-    (compile-items library (then-exit (append modules program)) public)))
+    (stage 'core (append modules program) (lambda (program) (compile-items library (then-exit program) public)))))
 ;; The library's variables in expansions of its macros, if the program has others of the same names.
 (define (library-resolved program shared)
   (let ((new (make-table)))
@@ -362,21 +375,28 @@
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
+  (set! library-here? #t) (set! all-here? (null? exported))
   (set! found-names (make-table))
   (let* ((items (optimize library (append (host-setup) program) (append (also-called) exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
-         (roots (append (also-called) exported))
-         (procs (improve (lower-program (remove constant-item? items)) (if steps? #f items) roots)))
-    (cons 'program
-          (cons (if (null? exported)
-                    '()
-                    (append
-                     (map (lambda (p) (cons (car p) (car p)))
-                          (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
-                     (map (lambda (i) (cons (cadr i) (caddr i))) (filter constant-item? items))
-                     (static-procedures exported)))
-                (append procs (low-procedures-used procs (if wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!) '(%hash-bytes %find-symbol))))))))      ; for system.c
+         (roots (append (also-called) exported)))
+    (define (statics items)
+      (if (null? exported)
+          '()
+          (append
+           (map (lambda (p) (cons (car p) (car p)))
+                (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
+           (map (lambda (i) (cons (cadr i) (caddr i))) (filter constant-item? items))
+           (static-procedures exported))))
+    (stage 'optimized items
+      (lambda (items)
+        (stage 'lowered (lower-program (remove constant-item? items))
+          (lambda (procs) (finished (statics items) (improve procs (if steps? #f items) roots)
+                                   (if wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!) '(%hash-bytes %find-symbol)))))))))      ; for system.c
+(define (finished statics procs low)     ; low: names of low-level procedures that must be there
+  (stage 'ir (cons 'program (cons statics procs))
+    (lambda (program) (append program (low-procedures-used (cddr program) low)))))
 
 ;; The IR of code to be linked to a system that has the library already, and maybe
 ;; modules, described by the items in `library' too. These procedures can still be
@@ -385,12 +405,15 @@
 (define (compile-module library program)
   (let ((items (optimize-module library program (optional-in program))))
     (set! executable? for-executable?)   ; the main program of one
-    (let ((lowered (lower-module library items)))
-      (if wasm-side-module (note-needs library lowered))
-      lowered)))
+    (stage 'optimized items
+      (lambda (items)
+        (let ((lowered (lower-module library items)))
+          (if wasm-side-module (note-needs library lowered))
+          lowered)))))
 
 (define (optimize-module library program optional)
   (reset-globals! library)
+  (set! library-here? #f) (set! all-here? #f)
   (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
@@ -455,9 +478,11 @@
       (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
-  (let ((procs (improve-module (lower-program items) (and roots items) (or roots '()))))
-    (define (there? s) (any (lambda (p) (eq? (cadr p) (cdr s))) procs))
-    (cons 'program (cons (filter there? (static-procedures (defined-names items))) (append procs (low-procedures-used procs '()))))))
+  (stage 'lowered (lower-program items)
+    (lambda (procs)
+      (let ((procs (improve-module procs (and roots items) (or roots '()))))
+        (define (there? s) (any (lambda (p) (eq? (cadr p) (cdr s))) procs))
+        (finished (filter there? (static-procedures (defined-names items))) procs '())))))
 
 ;; Which procedures and variables may others use, code that we do not see? For src/places.scm. #f: in the REPL and the debugger, now or later (tower record), anything
 ;; may happen. All, if this is a module, or if modules are linked to this program; or if the program, or what it uses of

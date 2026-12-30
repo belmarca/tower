@@ -10,7 +10,7 @@
 How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
-    $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
+    $ make quick                  # after a change in src/, lib/ or runtime/: some ten seconds, but nothing is proved
     $ bin/tower                   # read, evaluate, print: Tower Scheme; or --r7rs, --core, here and below
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
@@ -34,9 +34,9 @@ The build takes some 400 seconds of processor time, nearly all of them in gcc. I
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
 much longer, about an hour of processor time.
 
-While you work on the compiler, use `make quick`: some 30 seconds of processor time after a small change, as the last compiler makes the new
-one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
-from the seed, and is needed too when `make quick` fails though the sources are right.
+While you work on the compiler, use `make quick`: some 30 seconds of processor time after a small change, as the last good compiler makes the new
+one and gcc compiles only what differs ([how](docs/COMPILE-TIME.md#the-development-loop)). Before you commit, use `make`: the seed must write the same C, and the compiler must reproduce itself.
+If `make quick` fails though the sources are right, say `make fresh`: then all starts from the seed.
 
 `make check` is for every day: some of each of the suites, about a minute. `make check-long` runs all the rest: random programs, sanitizers, the heap checked at
 each collection, the larger programs. It is for each night, before benchmarks, and for really big changes; if it finds something, `git bisect`
@@ -117,7 +117,7 @@ In Tower Scheme: `bin/tower run primes.scm`. All of it is standard but the threa
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`, `leaves`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `blocks`, `segments`, `backend-c`, `direct`, `leaves`, `backend-wasm`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
 | `lib/`       | the library, in the core language; `lib/srfi/`: libraries in R7RS |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
@@ -158,12 +158,13 @@ How Tower works:
 
 - [VALUES](docs/VALUES.md): how data is represented; [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [GENERATIONS](docs/GENERATIONS.md): the two garbage collectors, and which one is good for what
-- [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): the design of a second IR
+- [COMPILER-LIBRARY](docs/COMPILER-LIBRARY.md): the compiler for programs: linters, passes of your own, compilers for other languages
+- [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): frames, sharing, and the design of a second IR
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [DIRECT](docs/DIRECT.md): fast calls
 - [HOST-JS](docs/HOST-JS.md): calling JavaScript, from programs for WebAssembly
 - [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how programs compute with flonums, and what it costs; [EXPANDER](docs/EXPANDER.md): hygiene
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
-- [REPORT-2026-12-27](docs/REPORT-2026-12-27.md): the latest measurements against Chez, Gambit, Bigloo and C, and what changed
+- [REPORT-2026-12-29](docs/REPORT-2026-12-29.md): the latest measurements against Chez, Gambit and Bigloo, and what changed; [REPORT-2026-12-27](docs/REPORT-2026-12-27.md) also has C
 - [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
 - [CREDITS](docs/CREDITS.md): whose ideas and code are in it
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened

@@ -283,7 +283,7 @@
           (only (tower declare) declare) (only (tower host) define-host host-declare host-value? host-address host-release! host-released?) (prefix (only (scheme eval) eval) r7:) (prefix (only (scheme load) load) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-not bitwise-xor first-set-bit bit-count bitwise-nand bitwise-nor bitwise-andc1 bitwise-andc2 bitwise-orc1 bitwise-orc2 bitwise-eqv bitwise-if any-bit-set? every-bit-set? bit-field copy-bit bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
           (only (tower core) %closure-parts %interned-symbol %bytes-address %bytes-double %set-bytes-double! %bytes-float %set-bytes-float!)
-          (rename (only (tower core) %thread %gambit-heartbeat! %gambit-beat %set-dynamic! %record-word-cas! %hold! %let-go! make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %with-binding %handlers
+          (rename (only (tower core) %thread %gambit-exponents! %gambit-heartbeat! %gambit-beat %set-dynamic! %record-word-cas! %hold! %let-go! make-%number-vector %number-vector? %number-vector-kind %number-vector-elements set-%number-vector-elements! %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? flonum? record? %record %make-record %convert %dynamic %dynamic-binding %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
                         run-program list-directory wait-for-input wait-for-output %gc-count %usage call/cc continuation-frames frame-name frame-position frame-variables)
@@ -293,6 +293,7 @@
                   (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|)                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (%keyword? keyword?) (table-ref tower:table-ref) (make-symbol tower:make-symbol)
 ))
   (begin (define (void) (|##void|)))
+  (begin (%gambit-exponents!))           ; numbers are written as Gambit writes them
   (begin                                 ; several values of Gambit are one object: these forms take them apart as R7RS's take apart several
     (define (several thunk) (let ((x (thunk))) (if (|##values?| x) (apply r7:values (|##vector->list| x)) x)))
     (define-syntax define-values (syntax-rules () ((_ formals e) (r7:define-values formals (several (lambda () e))))))

@@ -959,6 +959,7 @@ static void collect(struct processor *P, int nobody_helps)
     for (int i = 0; i < processor_count; i++) {
         forward_place(&stacks[i]);
         forward_place(&processors[i]->dynamic);
+        memset(processors[i]->found, 0, sizeof processors[i]->found);
         forward_place(&processors[i]->thread);
     }
     for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
@@ -991,11 +992,15 @@ static void collect(struct processor *P, int nobody_helps)
 
     /* Free what was not reached. */
     int dead = 0;                                           /* is the large object we are in? */
+    size_t alive = 0;                                       /* words, what is large by whole blocks */
     for (size_t b = 0; b < blocks_top; b++) {
         if (block[b].use == FREE) continue;
         if (block[b].use != MORE) dead = fate[b] == MOVES || (fate[b] == MARKS && !block[b].marked);
         if (dead) free_block(b);
-        else if (GENERATIONS) block[b].old = 1;             /* now it points to nothing new */
+        else {
+            alive += block[b].use == SMALL ? (size_t)(block[b].end - BLOCK_START(b)) : BLOCK_WORDS;
+            if (GENERATIONS) block[b].old = 1;              /* now it points to nothing new */
+        }
         fate[b] = STAYS;
     }
 
@@ -1006,10 +1011,10 @@ static void collect(struct processor *P, int nobody_helps)
     }
     check_heap("after");
     free(stacks);
-    /* Collect again when twice as much has been allocated as is alive now; or if that is not much, up to
-    ** four times as much: more will have died, so less is copied. Programs that hardly need
-    ** any memory still get the minimum. */
-    size_t space = 4 * live, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
+    /* Collect again when twice as much has been allocated as is alive now; or if that is not much, up to 64 times as much, but not more than
+    ** the usual. If hardly anything is alive, a collection costs nothing, and it is best to stay in the cache of the processor, with the
+    ** least. But a few hundred KB, which a program with tables or a large library soon has, cost as much as allocating 4 MB. */
+    size_t space = 64 * alive / BLOCK_WORDS + 1, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
     if (space > usual) space = usual;
     if (space < least) space = least;
 #ifdef GENERATIONAL
@@ -1065,10 +1070,13 @@ static void collect(struct processor *P, int nobody_helps)
 
 static int running, stop;
 
-static void set_reserve(struct processor *P, word n)         /* for space: quiet code notices, too */
+/* For space: quiet code notices, too. Who wants something of P writes down what, then sets its reserve to HUGE; and P resets it, then looks what
+** there is to do. An exchange, and not just a store: so whoever takes back the sign of another one also sees what that one wrote before, on
+** processors that do not keep the order of stores by themselves (ARM), and nothing is forgotten. */
+static void set_reserve(struct processor *P, word n)
 {
-    __atomic_store_n(&P->reserve, n, __ATOMIC_RELAXED);
-    __atomic_store_n(&P->urgent, n, __ATOMIC_RELAXED);
+    (void)__atomic_exchange_n(&P->reserve, n, __ATOMIC_ACQ_REL);
+    (void)__atomic_exchange_n(&P->urgent, n, __ATOMIC_ACQ_REL);
 }
 
 /* Call with heap_lock. Until the end of the collection, if there is one, help. */
@@ -1274,6 +1282,8 @@ void start_processor(struct processor *P)
     if (!pthread_attr_init(&usual)) pthread_attr_getstacksize(&usual, &c_stack);
     P->direct_bytes = (c_stack < MAX_C_STACK ? c_stack : MAX_C_STACK) / 16 & ~(size_t)7;
     P->id = processor_count;
+    P->wakes = 1;
+    P->random = 0x9E3779B97F4A7C15 * (P->id + 1);
     P->open_end = OPEN_END(P->id);
     processors[P->id] = P;
     __atomic_store_n(&processor_count, processor_count + 1, __ATOMIC_RELEASE);
@@ -1300,4 +1310,4 @@ size_t heap_bytes(void) { return blocks_used * BLOCK_BYTES; }
 void keep_objects_in_place(void) { blocks_limit += ((size_t)1 << 30) / BLOCK_BYTES; }
 #endif
 
-void interrupt(struct processor *P) { __atomic_store_n(&P->reserve, HUGE_RESERVE, __ATOMIC_RELAXED); }
+void interrupt(struct processor *P) { (void)__atomic_exchange_n(&P->reserve, HUGE_RESERVE, __ATOMIC_ACQ_REL); }

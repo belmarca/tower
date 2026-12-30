@@ -200,7 +200,12 @@
 (define (gensym . prefix)
   (let ((n (atomically (begin (set! gensym-count (+ gensym-count 1)) gensym-count))))
     (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string n)))))
-(define (symbol-hash s) (hash-of-bytes (symbol-name s)))
+;; Gerbil's tables ask for it again and again; so the last symbol with this hash of ours is kept, and its hash in Gambit. One pair, so that threads see both.
+(define known-hashes (make-vector 4096 '(#f . #f)))
+(define (symbol-hash s)
+  (let* ((i (|##fxand| (tower:symbol-hash s) 4095)) (known (vector-ref known-hashes i)))
+    (if (eq? (|##car| known) s) (|##cdr| known)
+        (let ((h (hash-of-bytes (symbol-name s)))) (vector-set! known-hashes i (cons s h)) h))))
 (define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))
 (define (equal?-hash x) (hash (if (number-vector? x) (number-vector-elements x) x)))
