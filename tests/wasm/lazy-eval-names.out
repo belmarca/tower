@@ -1,0 +1,12 @@
+   program: (10)
+mine => 5
+(own 3) => 6
+changed => 2
+(set! changed 9) => #!void
+   program: (9)
+(set! mine 1) => ERROR syntax:  assign to a variable that the compiled program never assigns; `define' makes one for eval (set! mine 1)
+   program: (5)
+(define mine 7) => #!void
+   program: (5)
+(define (own x) (list x)) => #!void
+   program: (2)

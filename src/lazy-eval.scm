@@ -4,12 +4,13 @@
 ;;; other procedures that eval may ask for, it has a copy of its own, a local variable. It puts them into the values of their symbols when it
 ;;; runs; the symbols it makes then, so that their names are in its file.
 ;; library, theirs: the definitions of the libraries; program: what runs in the program itself; evaluator: the items of eval.scm; contain: what
-;; tells it about the program; names: the variables that it may be asked for. The result: the definition of %eval-unit.
+;; tells it about the program; names: the variables of the libraries that it may be asked for; own: those of the program, which stay there
+;; because they are named here. The result: the definition of %eval-unit.
 ;;
 ;; %eval-unit must not have many variables: a function of WebAssembly takes no more than 1000 parameters, and procedures that call each
 ;; other are given what they need, and what is kept while memory is asked for is given to a function. So all that it has is in one vector, and
 ;; what has to run is in a chain of small procedures, each of which calls the next.
-(define (lazy-eval-item library theirs program evaluator contain names)
+(define (lazy-eval-item library theirs program evaluator contain names own)
   (define definitions (make-table))      ; name -> the items that define it, the last one first
   (define reached (make-table))          ; name -> #t: the program has it
   (define as-value (make-table))         ; name -> #t: the program uses it other than by calling it
@@ -146,7 +147,7 @@
             evaluator)
   (let* (;; A variable that is the program's is named here all the same, which keeps it there: `reached' counts what later passes drop.
          (register (map (lambda (name) (list 'prim 'set-symbol-value! (datum name) (global name)))
-                        (filter (lambda (name) (table-ref definitions name #f)) names)))
+                        (append (filter (lambda (name) (table-ref definitions name #f)) names) own)))
          (contain (copy contain (make-identities)))
          (entries '(r7:eval r7:load r7:environment r7:interaction-environment r7:scheme-report-environment r7:null-environment))
          ;; eval, load and the environments themselves: the program's, if it has them.
