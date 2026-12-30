@@ -3,7 +3,7 @@
 (extern namespace: #f gxc#compile-module gx#import-module gx#current-compilation-target gx#current-expander-compiling?
         gx#expander-context-id gx#module-context? gx#module-context-path gx#module-context-import
         gx#module-import? gx#module-import-source gx#module-export? gx#module-export-context gx#import-set? gx#import-set-source
-        SyntaxError? __AST-source)
+        SyntaxError? __AST-source start#begin-module!)
 
 (def (import-module path reload?)
   (parameterize ((gx#current-compilation-target 'js) (gx#current-expander-compiling? #t))
@@ -64,13 +64,21 @@
     (place (##readenv->locat (datum-parsing-exception-readenv exn))))
    (else #f)))
 
+;; the module that was just expanded, to be compiled next
+(def expanded #f)
+
 (def (request form)
   (case (car form)
     ((info)
+     (when (caddr form)          ; expanded anew: what is named now stays when it is compiled
+       (start#begin-module! (cadr form))
+       (set! expanded (cadr form)))
      (let* ((path (cadr form))
             (ctx (import-module path (caddr form))))
        (reply 'ok (cons (symbol->string (gx#expander-context-id ctx)) (module-imports ctx path)))))
     ((compile)
+     (unless (equal? (cadr form) expanded) (start#begin-module! (cadr form)))
+     (set! expanded #f)
      (parameterize ((gx#current-compilation-target 'js) (gx#current-expander-compiling? #t))
        (gxc#compile-module (cadr form) [target: 'js output-dir: (caddr form) keep-scm: #t optimize: #t generate-ssxi: #t invoke-gsc: #f]))
      (reply 'ok '()))))

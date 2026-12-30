@@ -45,7 +45,7 @@ done
 (cd "$work" && "$root/build/tower-r7rs" --snapshot --gambit gerbil.scm --library "$root/lib/" --wasm -o "$out/gxc.wasm" 2> warnings) \
     || { grep -v ': warning' "$work/warnings" | head -20; exit 1; }
 
-cp "$root/runtime/wasm/tower.js" "$root/runtime/wasm/snapshot.mjs" "$here/../std-test-locks.js" "$out"
+cp "$root/runtime/wasm/tower.js" "$root/runtime/wasm/snapshot.mjs" "$here/../std-test-locks.js" "$here/pool.mjs" "$here/../web/gxc-driver.ss" "$out"
 # the core: interfaces and the Scheme of the modules, no native code; std: its sources, without the tests
 rm -rf "$out/lib" "$out/std" "$out/runtime"; mkdir -p "$out/lib/gerbil" "$out/std"
 cp -r "$RUNTIME" "$out/runtime"
