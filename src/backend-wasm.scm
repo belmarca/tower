@@ -924,7 +924,7 @@
   (set! image-described-array #f)
   (set! wasm-info (new-array 'info 0)) (set! wasm-debug-entries '()) (set! wasm-descriptions (make-table)) (set! wasm-restarts (make-table))
   (set! wasm-frame-name-words (make-table))
-  (if (not (or wasm-with-modules? wasm-side-module (and (wasm-splitting?) (not (wasm-debug-apart?))))) (set! image-described-array wasm-info))
+  (if (not (or wasm-with-modules? wasm-side-module)) (set! image-described-array wasm-info))
   (set! image-described-strings (and (wasm-debug-apart?) (make-table)))
   (set! wasm-no-names (wasm-among-descriptions (lambda () (info-constant! '()))))
   (set! wasm-entries (make-table)) (set! wasm-general (make-table)) (set! wasm-named (make-table))
