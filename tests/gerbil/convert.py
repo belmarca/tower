@@ -329,6 +329,9 @@ def host_procedure(parameters, result, text, names):
         else:
             text = "{\n%s\n }" % text
     c_code.append("(define-host (%s %s) %s (c %s))" % (own, " ".join(formals), ours, c_literal(before + text)))
+    if "process_fork_fn" in text:       # what is started gets its value in Scheme: gambit-devices.scm
+        given[0] = "%s %s" % (own, given[0])
+        return "(lambda (%s) (process-device (%s)))" % (" ".join("a%d" % (i + 1) for i in range(len(given))), " ".join(given))
     if any(g != "a%d" % i for i, g in enumerate(given, 1)):
         return "(lambda (%s) (%s %s))" % (" ".join("a%d" % (i + 1) for i in range(len(given))), own, " ".join(given))
     return own

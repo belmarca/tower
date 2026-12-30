@@ -1,6 +1,6 @@
 ;; What the stand-in for Gambit must do as Gambit does, and once did not: gambit.sld. It says "stand-in: ok", or what is wrong. See stand-in.sh.
 (import (scheme base) (scheme write) (only (scheme process-context) exit) (except (gambit) call-with-values values) (prefix (only (gambit) call-with-values values) g:)
-        (prefix (only (tower threads) spawn thread-join) t:))
+        (prefix (only (tower threads) spawn thread-join) t:) (only (tower host) define-host host-declare))
 (define failures 0)
 (define (check what a b) (if (not (equal? a b)) (begin (set! failures (+ failures 1)) (display (list "FAILED" what a "instead of" b)) (newline))))
 
@@ -70,5 +70,17 @@
 (define (work) (do ((i 0 (+ i 1))) ((= i 200000)) (let again () (if (not (eqv? 0 (|##vector-cas!| v 0 1 0))) (again))) (set! n (+ n 1)) (|##vector-cas!| v 0 0 1)))
 (for-each t:thread-join (map (lambda (i) (t:spawn work)) '(1 2 3 4)))
 (check 'cas n 800000)
+;; ---- A process as C code of Gerbil starts one: the child leaves with a status, or waits for a signal
+(host-declare (c "#include <unistd.h>\nstatic void exit_with(void *n) { if (*(int *)n < 0) for (;;) pause(); _exit(*(int *)n); }"))
+(define-host (start-child (start pointer) (n int)) any (c "return ((uint64_t (*)(void (*)(void *), void *))start)(exit_with, &n);"))
+(define (status-at-the-end p) (or (|##os-device-process-status| p) (begin (|##wait-for-io!| (|##make-io-condvar-for-event| p) #t) (status-at-the-end p))))
+(define start (|##os-device-process-fork-function|))
+(define children (map (lambda (n) (process-device (start-child start n))) '(0 3 100 -1 77)))
+(check 'foreign (map foreign? children) '(#t #t #t #t #t))
+(check 'running (|##os-device-process-status| (list-ref children 3)) #f)
+(check 'signal (|##os-device-process-signal| (list-ref children 3) 9) 0)
+(check 'status (map status-at-the-end children) (list 0 (* 3 256) (* 100 256) 9 (* 77 256)))
+(check 'status-again (map |##os-device-process-status| children) (list 0 (* 3 256) (* 100 256) 9 (* 77 256)))
+(check 'signal-after-the-end (|##os-device-process-signal| (car children) 9) 0)
 (if (= failures 0) (begin (display "stand-in: ok") (newline)))
 (exit (if (= failures 0) 0 1))
