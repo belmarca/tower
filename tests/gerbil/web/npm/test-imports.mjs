@@ -1,6 +1,7 @@
 // test-imports.mjs GERBIL work OUT [chromium]: the app of ../../webapp/imports through link(), in a page of chromium: two pages that are imported when
 // asked for, in page files of their own, and import-js of files of the app, of one inside a page, and of a package (work/imports/main.ss ends with
-// (import-js (default: tiny) "tiny-pkg") (say "package" tiny)). The library is a directory of .scm.br files. OUT/dist gets the app, OUT/kept what the
+// (say "file" (js-get (js-import "./dyn.js") 'a)) and (import-js (default: tiny) "tiny-pkg") (say "package" tiny), and pages/one.ss with
+// (say "file of a page" (js-get (js-import "./dyn.js") 'a)): the same words, another file). The library is a directory of .scm.br files. OUT/dist gets the app, OUT/kept what the
 // compiler was given. Prints "ok" if the page writes what ../../webapp/imports.out has.
 import fs from "node:fs";
 import path from "node:path";
@@ -32,12 +33,15 @@ for (const w of result.warnings) console.log("warning:", w.module, w.message);
 if (result.errors.length) { console.log(result.errors); process.exit(1); }
 fs.mkdirSync(dist, { recursive: true });
 for (const f of result.files) fs.writeFileSync(path.join(dist, f.fileName), f.source);
-for (const i of result.imports) console.log("import-js", i.module, i.from, i.fileName);
+for (const i of result.imports) console.log(i.dynamic ? "js-import" : "import-js", i.module, i.from, i.fileName);
 
 // What a bundler would do: import what each module asks for, the files of the app from its sources (the package app is work/imports)
 const url = i => i.from.startsWith(".") ? "/src/" + path.posix.join(path.posix.dirname(i.module.slice("app/".length)), i.from) : "/pkg/" + i.from + ".js";
-const imports = result.imports.map((i, n) => `import * as m${n} from "${url(i)}";\n`).join("") + "const imports = {};\n"
-    + result.imports.map((i, n) => `(imports[${JSON.stringify(i.module)}] ||= {})[${JSON.stringify(i.from)}] = m${n};\n`).join("")
+// an import-js is there from the start; a js-import of a file (dynamic) is a function, which the program calls when it gets there
+const fixed = result.imports.filter(i => !i.dynamic), later = result.imports.filter(i => i.dynamic);
+const given = i => `(imports[${JSON.stringify(i.module)}] ||= {})[${JSON.stringify(i.from)}]`;
+const imports = fixed.map((i, n) => `import * as m${n} from "${url(i)}";\n`).join("") + "const imports = {};\n"
+    + later.map(i => `${given(i)} = () => import("${url(i)}");\n`).join("") + fixed.map((i, n) => `${given(i)} = m${n};\n`).join("")
     + "export default imports;\n";
 const js = result.files.find(f => f.kind === "js").fileName;
 const page = `// what the program writes goes to the server, line by line
@@ -59,7 +63,9 @@ const made = {
 };
 const file = name => name === "/tower.js" ? path.join(here, "dist/tower.js") : name.startsWith("/src/") ? path.join(work, "imports", name.slice(5)) : path.join(dist, name);
 const type = name => name === "/" ? "text/html" : name.endsWith(".js") ? "text/javascript" : name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
-const expected = fs.readFileSync(path.join(here, "../../webapp/imports.out"), "utf8") + "package from-a-package \n";
+// after what the modules of the app write, the lines that the added ends of main.ss and pages/one.ss write
+const expected = fs.readFileSync(path.join(here, "../../webapp/imports.out"), "utf8").replace(/^one runs .*\n/m, "$&file of a page from-pages \n")
+    + "file from-the-app \npackage from-a-package \n";
 const said = [], asked = [];
 let child, over = false;
 const end = ok => {
