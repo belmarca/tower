@@ -17,7 +17,7 @@ const NONE = `await new Promise(r => setTimeout(r, 1000));
         `;
 // drive.js without the lines that start the program there: here main.js of dist does
 const drive = fs.readFileSync(path.join(import.meta.dirname, "../webapp/drive.js"), "utf8")
-    .replace(/const js = await import\("\/app\.js"\);[\s\S]*?(?=\n\s*const root =)/, "")
+    .replace(/const js = await import\("\/app\.js"\);\s*const output[\s\S]*?(?=\n\s*const root =)/, "")
     .replace('button.click();', () => NONE + 'button.click();');
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json" };
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "web."));
