@@ -1,0 +1,160 @@
+# gerbil web from packed packages on a machine that has node or bun, a browser and nothing of Gerbil or Tower: npm install, then build and serve of
+# the tutorial's app, on Linux, macOS and Windows. The packages are built on Linux, those of Gerbil once per commit of it (80 minutes), and kept in
+# the Actions cache. Nothing is published or uploaded.
+name: web-clean
+
+on:
+  push:
+    branches: [gerbil-try-serve]
+    paths: [".github/workflows/web-clean.yml", "tests/gerbil/web/**"]
+
+permissions:
+  contents: read
+
+env:
+  GERBIL_WEB_REV: 72a47718ae93d1f6855293133097aed9d957b508    # branch gerbil-web of Gerbil
+  BUN: 1.5.0
+
+jobs:
+  gerbil:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/cache@v4
+        id: kept
+        with:
+          path: gerbil-kept
+          key: gerbil-web-packages-72a47718a-1
+          enableCrossOsArchive: true
+      - uses: actions/setup-node@v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          version: 12.4.1
+      - name: Gerbil with its JavaScript target, and its JavaScript packages
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev libsqlite3-dev zlib1g-dev pkg-config
+          git clone -q https://git.cons.io/mighty-gerbils/gerbil.git gerbil && cd gerbil
+          git checkout -q --detach "$GERBIL_WEB_REV"
+          export GERBIL_BUILD_CORES=$(nproc)
+          ./configure --prefix="$RUNNER_TEMP/prefix" --enable-march= --enable-targets=js
+          make -j"$(nproc)"
+          ./run.sh src/gerbil/js/build.sh "$PWD/build-js"
+          cd src/gerbil/js
+          pnpm install --no-frozen-lockfile
+          BUILD_DIR="$GITHUB_WORKSPACE/gerbil/build-js" pnpm build
+          out=$GITHUB_WORKSPACE/gerbil-kept
+          mkdir -p "$out"
+          for p in gambit/gambit-scheme gerbil-scheme gerbil-loader; do (cd $p && pnpm pack --pack-destination "$out"); done
+          cd "$GITHUB_WORKSPACE/gerbil"
+          # until gerbil-scheme ships their Scheme: the sources of the runtime and of std; and the app
+          cp -r src/bootstrap/gerbil/runtime "$out/runtime"
+          cp -r src/std "$out/std"
+          cp -r src/tutorial/webapp "$out/app"
+          ls -l "$out"
+
+  tower:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: archlinux:latest
+      options: --privileged --init
+    steps:
+      - name: Packages
+        run: pacman -Syu --noconfirm --needed base-devel git python nodejs npm zstd
+      - uses: actions/checkout@v4
+      - name: Gerbil's runtime sources
+        run: |
+          git clone -q --filter=blob:none --no-checkout https://git.cons.io/mighty-gerbils/gerbil.git gerbil-src
+          cd gerbil-src && git sparse-checkout set src/bootstrap && git checkout -q "$GERBIL_WEB_REV"
+      - name: Make, and the package
+        run: |
+          make -j4
+          bin/tower --wasm --core --strict --level small src/r7rs-main.scm -o build/compiler.wasm
+          SCM=$PWD/tests/gerbil/web/smoke/scm GERBIL=$PWD/gerbil-src sh tests/gerbil/web/wasm.sh out/wasm
+          GERBIL=$PWD/gerbil-src sh tests/gerbil/web/npm/build.sh out/wasm build/compiler.wasm
+          mkdir -p tower-kept
+          (cd tests/gerbil/web/npm && npm pack --pack-destination "$GITHUB_WORKSPACE/tower-kept")
+      - uses: actions/cache/save@v4
+        with:
+          path: tower-kept
+          key: web-tower-${{ github.sha }}
+          enableCrossOsArchive: true
+
+  clean:
+    needs: [gerbil, tower]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            browser: google-chrome
+          - os: macos-latest
+            browser: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+          - os: windows-latest
+            browser: C:/Program Files/Google/Chrome/Application/chrome.exe
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      BROWSER: ${{ matrix.browser }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4        # the command (web.mjs) and its tests only
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache/restore@v4
+        with:
+          path: gerbil-kept
+          key: gerbil-web-packages-72a47718a-1
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: tower-kept
+          key: web-tower-${{ github.sha }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: npm install of the packages
+        run: |
+          cp -r gerbil-kept/app project
+          cp tests/gerbil/webapp/sync.ss project/src/
+          printf "import './sync.ss'\n" >> project/src/main.js
+          cd project
+          echo '{"name":"app","private":true,"type":"module"}' > package.json
+          time npm install ../gerbil-kept/*.tgz ../tower-kept/*.tgz
+          du -sk node_modules/* node_modules/@*/*
+          du -sk node_modules
+          ls -l ../gerbil-kept/*.tgz ../tower-kept/*.tgz
+      - name: node
+        run: |
+          web=$PWD/tests/gerbil/web
+          sources="--runtime $PWD/gerbil-kept/runtime --std $PWD/gerbil-kept/std"
+          echo "== cold"; node $web/web.mjs build project -o dist-node $sources
+          echo "== nothing changed"; node $web/web.mjs build project -o dist-node $sources
+          echo >> project/src/todo.ss
+          echo "== one file changed"; node $web/web.mjs build project -o dist-node $sources
+          node $web/test-web.mjs dist-node "$BROWSER"
+          node $web/test-serve.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER"
+          node $web/test-serve-safety.mjs project gerbil-kept/runtime gerbil-kept/std
+      - name: bun
+        if: always()
+        run: |
+          npm install -g bun@$BUN
+          web=$PWD/tests/gerbil/web
+          sources="--runtime $PWD/gerbil-kept/runtime --std $PWD/gerbil-kept/std"
+          rm -rf project/node_modules/.cache
+          echo "== cold"; bun $web/web.mjs build project -o dist-bun $sources
+          echo >> project/src/todo.ss
+          echo "== one file changed"; bun $web/web.mjs build project -o dist-bun $sources
+          bun $web/test-web.mjs dist-bun "$BROWSER"
+          bun $web/test-serve.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER"
+          bun $web/test-serve-safety.mjs project gerbil-kept/runtime gerbil-kept/std
