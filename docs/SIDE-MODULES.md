@@ -119,6 +119,19 @@ may have left something half done.
 
 Not yet: the second file is large (the calls in it go through variables).
 
+## eval in a file of the build
+
+    tower-r7rs --wasm --lazy-eval --files LIST program.scm -o program.wasm     # or with --cold; also writes program.eval.wasm
+
+The first file is compiled as with `--no-eval`; `eval`, `load`, the reader, the expander and the environments, with all that only they can reach, are one more file of
+the same build, `program.eval.wasm`, loaded when one of them is first called. So static literals work as always. A call in a synchronous call from JavaScript,
+where the file cannot be had at once, raises an error; so does a missing file, and the next call asks again.
+
+`eval` sees what it sees when all is in one file: all of the libraries the program is made of, and the program's own variables. What it has of its own are copies
+of procedures that the program only calls directly. It may not assign a variable that the program never does (an error that names it), and a definition of such
+a name makes a new variable for `eval`: the compiled code goes on with the old one. Gambit differs: it lets `set!` change any global, and a definition by `eval`
+reaches compiled code unless that was compiled with `(declare (block))`.
+
 ## Literals
 
 A program for WebAssembly has its strings and keywords in static data: nothing is made at the start. Not so a program that loads modules
