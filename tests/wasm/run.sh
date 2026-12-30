@@ -397,6 +397,25 @@ command -v node >/dev/null && (
     timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
     [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
 ) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+# eval in a file of the build (--lazy-eval): the same answers as with all in one file; a file that is missing, two threads at once, and a call
+# from JavaScript where the file cannot be had at once
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/lazy-eval; mkdir -p "$d" || exit 1
+    : >"$d/files"
+    lazy() { build/tower-r7rs "$1" --library lib/ --wasm --lazy-eval --files "$d/files" -o "$d/$2.wasm" 2>>"$d/log"; }
+    for t in lazy-eval-names lazy-eval-all-names; do
+        build/tower-r7rs tests/wasm/$t.scm --library lib/ --wasm -o "$d/one.wasm" 2>>"$d/log" && lazy tests/wasm/$t.scm $t || exit 1
+        timeout 60 node "$loader" "$d/one.wasm" >"$d/want" 2>/dev/null || exit 1
+        timeout 60 node "$loader" "$d/$t.wasm" 2>/dev/null | diff "$d/want" - || exit 1
+    done
+    lazy tests/wasm/lazy-eval.scm lazy-eval && mv "$d/lazy-eval.eval.wasm" "$d/lazy-eval.hold" || exit 1
+    timeout 60 node "$loader" "$d/lazy-eval.wasm" "$d" | diff tests/wasm/lazy-eval.out - || exit 1
+    lazy tests/wasm/eval-demand-callback.scm callback || exit 1
+    timeout 60 node "$loader" "$d/callback.wasm" | diff tests/wasm/lazy-eval-callback.out - || exit 1
+    TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/callback.wasm" 2>/dev/null | diff tests/wasm/lazy-eval-callback.later.out - || exit 1
+) >"$tmp/lazy-eval.said" 2>&1 && echo "tests/wasm/lazy-eval.scm: ok" || { echo "tests/wasm/lazy-eval.scm: FAILED"; head -30 "$tmp/lazy-eval.said"; tail -n 5 "$tmp/lazy-eval/log"; : >"$tmp/failed"; }
+
 # --hashed-names: the files of a build are named by one digest, find each other, and NAME.json says what they are
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
