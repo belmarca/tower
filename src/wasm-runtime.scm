@@ -42,7 +42,7 @@
 (define wasm-eval-rest? #f)                  ; --eval-rest: make that third
 (define wasm-eval-has '())                   ; then: the variables of the library that the program has, which that file does not define
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.
-(define wasm-files-list #f)              ; --files: the file that says which units go into which files
+(define wasm-files-list #f)              ; --files: the file that says which units go into which files; "": none, an empty list
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
 (define wasm-cold-record? #f)            ; --cold-record: the program notes which run
 (define wasm-output-name #f)             ; of the program: the cold file is beside it

@@ -104,6 +104,10 @@
     (cond ((null? l)
            (if (not input) (usage))
            (if wasm? (set! wasm-output-name (or output "program")))
+           ;; --lazy-eval puts eval in a file of its own, so the first file needs the list of files: without --files it is that of an empty one.
+           (if (and wasm? wasm-lazy-eval? (not wasm-files-list))
+               (begin (set! wasm-files-list "") (if (not wasm-cold-names) (add-runtime-procedure! '%wasm-cold-load 2))
+                      (add-runtime-procedure! '%wasm-load-file 1)))
            (if (and level-small? (not wasm?))
                (begin (write-string "error: --level small is for --wasm; --small makes smaller C\n" stderr) (exit 64)))
            ;; --small means --backtraces separate, if nothing else is said. Modules find theirs in their own data.
