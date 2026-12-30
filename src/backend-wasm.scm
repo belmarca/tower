@@ -457,6 +457,8 @@
      (%byte-set! n (i64.store8 6 ,byte-at ,(wasm-unfix '$3))) (%set-byte! n (i64.store8 6 ,byte-at ,(wasm-unfix '$3)))
      ;; Vectors
      (vector-length w ,length) (%vector-length w ,length)
+     ,@(map (lambda (name kind) (list name 't (wasm-both (wasm-kind? '$1 kind) (wasm-both (wasm-tag? '$2 0) `(i64.lt_u $2 ,(wasm-fix (wasm-count-of '$1)))))))
+            '(%vector-index? %bytes-index?) '(2 16))
      (vector-ref w (i64.load 6 ,word-at)) (%vector-ref w (i64.load 6 ,word-at)) (%element w (i64.load 6 ,word-at))
      (vector-set! n (i64.store 6 ,word-at $3)) (%vector-set! n (i64.store 6 ,word-at $3)) (%set-element! n (i64.store 6 ,word-at $3))
      (f64vector-length w ,length) (%f64vector-length w ,length)

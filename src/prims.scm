@@ -60,6 +60,7 @@
     (%sum-fits? 2 bool test pure) (%difference-fits? 2 bool test pure) (%product-fits? 2 bool test pure)
     (%fx-sum-fits? 2 bool test pure) (%fx-difference-fits? 2 bool test pure) (%fx-product-fits? 2 bool test pure)
     (%index? 2 bool test pure)
+    (%vector-index? 2 bool test pure) (%bytes-index? 2 bool test pure)     ; of the right kind, and an index inside: any operands
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)

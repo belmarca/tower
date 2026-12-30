@@ -125,11 +125,13 @@
 (define (call-with-input-u8vector x f) (f (open-input-u8vector x)))
 (define (call-with-output-u8vector . l) (let ((port (open-output-u8vector))) ((if (pair? (cdr l)) (cadr l) (car l)) port) (get-output-u8vector port)))
 (define port: (string->keyword "port"))
-(define (print . l)
-  (let ((port (if (and (pair? l) (eq? (car l) port:)) (cadr l) (current-output-port))))
-    (let each ((x (if (and (pair? l) (eq? (car l) port:)) (cddr l) l)))
-      (cond ((null? x) #f) ((pair? x) (each (car x)) (each (cdr x))) (else (display x port))))
+(define (|##print-aux| x . port)         ; as `print' writes: the elements of lists and vectors one after the other
+  (let ((port (if (pair? port) (car port) (current-output-port))))
+    (let each ((x x))
+      (cond ((null? x) #f) ((pair? x) (each (car x)) (each (cdr x))) ((vector? x) (vector-for-each each x)) (else (display x port))))
     (|##void|)))
+(define (print . l)
+  (if (and (pair? l) (eq? (car l) port:)) (|##print-aux| (cddr l) (cadr l)) (|##print-aux| l)))
 (define (println . l) (apply print l) (apply newline (if (and (pair? l) (eq? (car l) port:)) (list (cadr l)) '())))
 (define (input-port-line port) (+ 1 (macro-character-port-rlines port)))
 (define (input-port-column port) (+ 1 (- (macro-character-port-rchars port) (macro-character-port-rcurline port))))
@@ -198,7 +200,6 @@
 ;; A global variable is its symbol. One can be there without a value, if somebody has made it: then ##global-var? is true, and ##global-var-ref gives #!unbound.
 (define made-variables (make-hash-table eq?))
 (define (|##make-global-var| name) (hash-table-set! made-variables name #t) name)
-(hash-table-set! made-variables '|##thread-heartbeat!| #t)
 (define (|##global-var-set!| name value)
   (if (eq? name '|##thread-heartbeat!|) (set-heartbeat! value) (evaluate (list 'define name (list 'quote value))))
   (|##void|))
@@ -206,9 +207,9 @@
 (define (|##box| x) (box x))
 ;; With --no-eval there is nothing to look a name up in: whoever asks gets the error of eval.
 (cond-expand
-  (no-eval (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))
+  (no-eval (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))
            (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (evaluate name))))
-  (else (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
+  (else (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
         (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (guard (x (#t |#!unbound|)) (evaluate name))))))
 ;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: c-define-type makes a type of Tower for each type that a program defines, and says here how it is called.
 (define host-types '())                   ; (predicate . tags) of each

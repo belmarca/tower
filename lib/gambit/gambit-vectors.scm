@@ -54,7 +54,7 @@
          (define (to-list x) (elements->list (elements-of x kind 'to-list (list x)) (and low (< low 0))))
          (define (set2 x i y) (set x i y) x)    ; Gambit's ## setters return the vector
          (define-same (is2? is?) (new2 new) (make2 make) (length2 length) (ref2 ref) (from-list2 from-list) (to-list2 to-list))) ...
-       (define readers (list (cons begins from-list) ...))))))
+       (define (readers) (list (cons begins from-list) ...))))))   ; a procedure: a list would keep all of them
 (define-number-vectors number-vector-begins number-vector-readers
   (20 "#s8(" -128 127
     s8vector? |##s8vector?| s8vector |##s8vector| make-s8vector |##make-s8vector| s8vector-length |##s8vector-length| s8vector-ref |##s8vector-ref| s8vector-set! |##s8vector-set!| list->s8vector |##list->s8vector| s8vector->list |##s8vector->list|)
@@ -88,9 +88,11 @@
   (|##integer->char| integer->char) (|##char<?| char<?) (|##char>?| char>?) (|##char-ci=?| char-ci=?) (|##char-upcase| char-upcase)
   (|##char-downcase| char-downcase) (|##char-foldcase| char-foldcase) (|##assoc| assoc) (|##assq| assq) (|##assv| assv) (|##member| member) (|##memv| memv)
   (|##reverse| reverse) (|##map| map) (|##list->vector| list->vector) (|##vector-copy| vector-copy) (|##set-box!| set-box!)
-  (|##fxnegative?| fxnegative?) (|##u8vector?| u8vector?) (|##u8vector-ref| u8vector-ref)
+  (|##fxnegative?| fxnegative?)
   (|##subvector-move!| subvector-move!) (|##f64vector?| f64vector?) (|##f64vector-length| f64vector-length) (|##call-with-values| call-with-values))
-(define (|##u8vector-set!| v i x) (u8vector-set! v i x) v)
+(define (|##u8vector-set!| v i x) (%set-byte! v i x) v)
+;; a string is a record with its characters: no primitive for this one, as nothing needs it yet
+(define (|##string-index?| s i) (and (string? s) (fixnum? i) (%index? i (string-length s))))
 (define (|##fxeven?| n) (even? n))
 (define (|##fxodd?| n) (odd? n))
 (define (bit-set? k n) (exact-integer 'bit-set? k (list k n) 1) (exact-integer 'bit-set? n (list k n) 2) (if (< k 0) (out-of-range 1 'bit-set? k n)) (odd? (arithmetic-shift n (- k))))

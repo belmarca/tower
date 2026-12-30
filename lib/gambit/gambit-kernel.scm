@@ -166,6 +166,7 @@
   (error-exception error-exception? (error-exception-message message) (error-exception-parameters parameters))
   (type-exception type-exception? (type-exception-arg-id arg-id) (type-exception-arguments arguments) (type-exception-procedure procedure) (type-exception-type-id type-id))
   (range-exception range-exception? (range-exception-arg-id arg-id) (range-exception-arguments arguments) (range-exception-procedure procedure))
+  (expression-parsing-exception expression-parsing-exception? (expression-parsing-exception-kind kind) (expression-parsing-exception-parameters parameters) (expression-parsing-exception-source source))
   (divide-by-zero-exception divide-by-zero-exception? (divide-by-zero-exception-arguments arguments) (divide-by-zero-exception-procedure procedure))
   (fixnum-overflow-exception fixnum-overflow-exception? (fixnum-overflow-exception-arguments arguments) (fixnum-overflow-exception-procedure procedure))
   (datum-parsing-exception datum-parsing-exception? (datum-parsing-exception-kind kind) (datum-parsing-exception-parameters parameters) (datum-parsing-exception-readenv readenv))

@@ -49,6 +49,7 @@
                ((string? op) (make-condition 'declaration op (if b (list a b) (list a))))      ; src/declare.scm
                ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
                (else (make-condition (%without-prefix op) (%trap-message op a b) (%trap-irritants op a b))))))
+(define %range-size 0)                   ; of the sequence whose start or end was last refused: lib/r7rs/operands.scm
 (define %operand-texts '#())             ; R7RS programs have another, and more rules: lib/r7rs/operands.scm
 (define %more-operand-rules '())
 
