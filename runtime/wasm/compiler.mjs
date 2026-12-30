@@ -51,7 +51,7 @@ export async function createCompiler({ compilerWasm, libraryFiles, base, options
     async function one(text, { name = "program", files, coldList, fileList, args = [] } = {}) {
         if (!module) throw new Error("this compiler is closed");
         const inputs = new Map(fixed);
-        for (const [n, x] of entries(files)) inputs.set(at("/work/" + n), x);
+        for (const [n, x] of entries(files)) inputs.set(at(n.startsWith("/") ? n : "/work/" + n), x);      // as an include names it
         inputs.set(at("/work/" + name + ".scm"), text);
         const said = [], decoder = new TextDecoder();
         let status, failure;
