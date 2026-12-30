@@ -202,7 +202,10 @@
 (define (|##display-exception-hook-set!| f) (set! display-exception-hook f))
 (define (|##display-exception-in-context| x k port) (write-string "*** ERROR IN (console) -- " port) (display-exception-hook x port))
 (define primordial-hook #f)
-(define (|##primordial-exception-handler-hook-set!| f) (set! primordial-hook f))
+;; As Gambit calls it for what nobody handles, also outside of ##run-main: Gerbil writes its messages there.
+(define (|##primordial-exception-handler-hook-set!| f)
+  (set! primordial-hook f)
+  (%set-uncaught-first! (lambda (x) (|##primordial-exception-handler| x))))
 (define (|##repl-exception-handler-hook| x continue)  ; the first thread takes the program along; another one only ends, and who joins it gets to know
   (if (and continue (thread-leave (current-thread)))
       (continue x)

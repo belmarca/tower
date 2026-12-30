@@ -13,6 +13,9 @@
   message       ; a string
   irritants)    ; list of objects
 
+;; Who is asked first about an exception that nobody handles, in Scheme: see lib/r7rs/control.scm
+(define %uncaught-first #f)
+(define (%set-uncaught-first! handler) (set! %uncaught-first handler))
 (define (%handlers) (%dynamic-ref 'handlers '()))
 
 ;;; ---------------------------------------------------------------- Signalling

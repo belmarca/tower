@@ -286,6 +286,13 @@ for engine; do
     else echo "tests/wasm/fetch.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
 
+# An error that nobody handles goes to the handler that a program for Gambit has set
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/uncaught; mkdir -p "$d" &&
+        build/tower-r7rs --gambit tests/gerbil/uncaught.scm --library lib/ --wasm -o "$d/uncaught.wasm" 2>"$d/log" || exit 1
+    { node "$loader" "$d/uncaught.wasm"; echo "status $?"; } 2>&1 | same tests/gerbil/uncaught.out
+) && echo "tests/gerbil/uncaught.scm: ok" || { echo "tests/gerbil/uncaught.scm: FAILED"; tail -n 5 "$tmp/uncaught/log"; : >"$tmp/failed"; }
 # Strings and keywords as static data: changed, collected, looked up by name; with one file and with the cold procedures in a second one
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
