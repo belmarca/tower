@@ -200,6 +200,8 @@
 (define (gensym . prefix)
   (let ((n (atomically (begin (set! gensym-count (+ gensym-count 1)) gensym-count))))
     (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string n)))))
+;; The count, so that a compiler can name what is in a module as if it had compiled nothing before; a new one, if given
+(define (%gambit-gensym-count . new) (let ((n gensym-count)) (if (pair? new) (set! gensym-count (car new))) n))
 (define (symbol-hash s) (hash-of-bytes (symbol-name s)))
 (define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))

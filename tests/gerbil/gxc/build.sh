@@ -44,10 +44,10 @@ done
 (cd "$work" && "$root/build/tower-r7rs" --snapshot --gambit gerbil.scm --library "$root/lib/" --wasm -o "$out/gxc.wasm" 2> warnings) \
     || { grep -v ': warning' "$work/warnings" | head -20; exit 1; }
 
-cp "$root/runtime/wasm/tower.js" "$root/runtime/wasm/snapshot.mjs" "$here/../std-test-locks.js" "$out"
+cp "$root/runtime/wasm/tower.js" "$root/runtime/wasm/snapshot.mjs" "$here/../std-test-locks.js" "$here/pool.mjs" "$here/../web/gxc-driver.ss" "$out"
 # the core: interfaces and the Scheme of the modules, no native code; std: its sources, without the tests
 rm -rf "$out/lib" "$out/std" "$out/runtime"; mkdir -p "$out/lib/gerbil" "$out/std"
 cp -r "$RUNTIME" "$out/runtime"
 (cd "$LIBGERBIL" && find . -type f \( -name '*.ssi' -o -name '*.ssxi' -o -name '*.scm' \) | tar -cf - -T -) | tar -xf - -C "$out/lib/gerbil"
-(cd "$STD" && find . \( -name test -o -name tests \) -prune -o -type f \( -name '*.ss' ! -name '*-test.ss' -o -name gerbil.pkg \) -print | tar -cf - -T -) | tar -xf - -C "$out/std"
+(cd "$STD" && find . \( -name test -o -name tests \) -prune -o -type f \( -name '*.ss' ! -name '*-test.ss' -o -name '*.scm' -o -name '*.js' -o -name gerbil.pkg \) -print | tar -cf - -T -) | tar -xf - -C "$out/std"
 ls -l "$out/gxc.wasm"
