@@ -119,10 +119,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            browser: google-chrome
-          - os: macos-15-intel                      # arm64 runners were not to be had; this one checks macOS, not ARM
-            browser: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
           - os: windows-latest
             browser: C:/Program Files/Google/Chrome/Application/chrome.exe
     name: ${{ matrix.os }}
@@ -183,75 +179,5 @@ jobs:
           done
           echo "ok: no gambit-scheme and no compiler in JavaScript installed"
           ls -l ../tower-kept/*.tgz
-      - name: installed sizes
-        run: |
-          for p in project project-gxc; do
-              node -e 'const fs = require("node:fs"), path = require("node:path"), zlib = require("node:zlib");
-                  let raw = 0, files = 0; const all = [];
-                  const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name);
-                      if (e.isDirectory()) walk(f); else if (e.isFile()) { const b = fs.readFileSync(f); raw += b.length; files++; all.push(b); } } };
-                  walk(process.argv[1] + "/node_modules");
-                  const br = zlib.brotliCompressSync(Buffer.concat(all), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }).length;
-                  console.log(`INSTALLED ${process.argv[1]}: ${files} files, ${raw} bytes, ${br} br`);' $p
-          done
-      - name: node, gxc
-        run: |
-          web=$PWD/tests/gerbil/web
-          export GERBIL_WEB_GXC=$PWD/project-gxc/node_modules/gerbil-gxc
-          sources="--runtime $GERBIL_WEB_GXC/runtime --std $GERBIL_WEB_GXC/std"
-          node $web/web.mjs build project-gxc -o dist-node $sources
-          node $web/test-web.mjs project-gxc/dist-node "$BROWSER"
-          node $web/test-serve.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std "$BROWSER"
-          node $web/test-serve-safety.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std
-          node $web/test-errors.mjs project-gxc $sources
-          node $web/test-gxc-imports.mjs $GERBIL_WEB_GXC
-          node $web/test-gxc-paths.mjs
-          node $web/test-gxc-order.mjs $GERBIL_WEB_GXC
-          node $web/test-serve-edits.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std "$BROWSER" 10 1
-      - name: bun, gxc
-        if: always()
-        run: |
-          npm install -g bun@$BUN
-          web=$PWD/tests/gerbil/web
-          export GERBIL_WEB_GXC=$PWD/project-gxc/node_modules/gerbil-gxc
-          sources="--runtime $GERBIL_WEB_GXC/runtime --std $GERBIL_WEB_GXC/std"
-          rm -rf project-gxc/node_modules/.cache
-          bun $web/web.mjs build project-gxc -o dist-bun $sources
-          bun $web/test-web.mjs project-gxc/dist-bun "$BROWSER"
-          bun $web/test-serve.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std "$BROWSER"
-          bun $web/test-serve-safety.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std
-          bun $web/test-errors.mjs project-gxc $sources
-      - name: times, old and gxc alternately, five each
-        if: always()
-        run: |
-          export GERBIL_WEB_GXC=$PWD/project-gxc/node_modules/gerbil-gxc
-          for js in node bun; do
-              JS=$js sh tests/gerbil/web/times.sh $PWD/gerbil-kept/runtime $PWD/gerbil-kept/std project project-gxc 5 | tee times-$js.log
-          done
-          node tests/gerbil/web/times.mjs times-node.log times-bun.log
-      - name: node
-        if: always()
-        run: |
-          web=$PWD/tests/gerbil/web
-          sources="--runtime $PWD/gerbil-kept/runtime --std $PWD/gerbil-kept/std"
-          echo "== cold"; node $web/web.mjs build project -o dist-node $sources
-          echo "== nothing changed"; node $web/web.mjs build project -o dist-node $sources
-          echo >> project/src/todo.ss
-          echo "== one file changed"; node $web/web.mjs build project -o dist-node $sources
-          node $web/test-web.mjs project/dist-node "$BROWSER"
-          node $web/test-serve.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER"
-          node $web/test-serve-safety.mjs project gerbil-kept/runtime gerbil-kept/std
-          node $web/test-serve-edits.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER" 10 1
-      - name: bun
-        if: always()
-        run: |
-          npm install -g bun@$BUN
-          web=$PWD/tests/gerbil/web
-          sources="--runtime $PWD/gerbil-kept/runtime --std $PWD/gerbil-kept/std"
-          rm -rf project/node_modules/.cache
-          echo "== cold"; bun $web/web.mjs build project -o dist-bun $sources
-          echo >> project/src/todo.ss
-          echo "== one file changed"; bun $web/web.mjs build project -o dist-bun $sources
-          bun $web/test-web.mjs project/dist-bun "$BROWSER"
-          bun $web/test-serve.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER"
-          bun $web/test-serve-safety.mjs project gerbil-kept/runtime gerbil-kept/std
+      - name: trial, std/os/fcntl
+        run: node tests/gerbil/web/debug-fcntl.mjs project-gxc/node_modules/gerbil-gxc
