@@ -421,7 +421,7 @@
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) assigned-elsewhere)
-  (if wasm-side-module                       ; what the program has set up, it has: and of the literals only those that are still mentioned
+  (if (loadable-module?)                     ; what the program has set up, it has: and of the literals only those that are still mentioned
       (without-unused-literals (cdr (optimize-parts (linkable library) program kept-names optional)))
       (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional))))
 

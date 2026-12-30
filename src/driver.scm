@@ -82,11 +82,12 @@
            (if (or (not wasm?) wasm-with-modules? wasm-side-module) (set! wasm-debug #f)
                (if (wasm-debug-apart?) (add-runtime-procedure! '%wasm-debug-load 0)))
            (let* ((program (compile input compile-file report))
-                  (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
+                  (port (if (and output (not native-module?)) (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
                    (wasm? (set! wasm-output-name (or output "program")) (wasm-generate program port) (or-exit report (lambda () (js-write-file output))))
+                   (native-module? (if (not output) (usage)) (or-exit report (lambda () (write-loadable-module program output))))
                    (else (generate-c program port)))
-             (close-output-port port)))
+             (if (not native-module?) (close-output-port port))))
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
@@ -103,6 +104,7 @@
           ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (set! keep-procedures? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--backtraces") (pair? (cdr l)))
            (set! wasm-debug (cond ((assoc (cadr l) '(("full" . inline) ("separate" . file) ("none" . none))) => cdr) (else (usage)))) (loop (cddr l) input output ir?))
+          ((string=? (car l) "--loadable-module") (set! native-module? #t) (loop (cdr l) input output ir?))   ; -o file.so; R7RS only
           ((string=? (car l) "--with-modules") (set! wasm-with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))

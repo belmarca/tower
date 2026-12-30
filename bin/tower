@@ -88,7 +88,7 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage= gambit= wasm=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage= gambit= wasm= host= loadable=
 
 [ "$1" != --link-options ] || { echo "$relocations $collect $LDFLAGS"; exit; }       # for src/run.scm
 
@@ -455,6 +455,8 @@ while [ $# -gt 0 ]; do
             options="$options $1 $2"; shift ;;
         --whole) whole=1 ;;
         --wasm) wasm=1 ;;
+        --with-modules) host=1; options="$options $1" ;;     # docs/MODULES.md
+        --loadable-module) loadable=1; options="$options $1" ;;
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
@@ -494,6 +496,13 @@ if [ -n "$wasm" ]; then                 # the compiler writes the module itself;
     [ -w "$(dirname "$output")" ] || fail "cannot write in $(dirname "$output")"
     exec "$compiler" "$input" $options --library "$root/lib/" --wasm -o "$output"
 fi
+if [ -n "$loadable" ]; then             # a shared object for programs built --with-modules; LDFLAGS and -l, object files go into it
+    case $input in *.c) fail "--loadable-module compiles Scheme, not C" ;; esac
+    [ -z "$only_c$debug$steps$whole$host" ] && [ -n "$output" ] || fail "usage: tower --loadable-module module.scm -o file"
+    check_built
+    export OPT="${OPT:--O2}" CFLAGS="$CFLAGS$define" LDFLAGS="$LDFLAGS$link"
+    exec "$compiler" "$input" $options --library "$root/lib/" -o "$output"
+fi
 if [ -n "$only_c" ]; then
     check_built
     exec "$compiler" "$input" $steps $options --library "$root/lib/" ${output:+-o "$output"}
@@ -504,6 +513,8 @@ output=${output:-a.out}
 case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; esac
 
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
+    # A program that modules are loaded into keeps all of the runtime and the library, and they can find it.
+    [ -z "$host" ] || { collect=-Wl,--export-dynamic; }
     export LIBRARY_OPT="$optimize" OPT="${OPT:--O3}" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
     exec "$compiler" --library "$root/lib/" $options --separate "$input" "$output"
 fi

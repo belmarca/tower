@@ -171,7 +171,8 @@
        %features))
 
 (define (compile-r7rs-file path)          ; returns the IR
-  (cond (wasm-side-module (compile-r7rs-module path))
+  (cond (native-module? (compile-r7rs-native-module path))
+        (wasm-side-module (compile-r7rs-module path))
         (wasm-with-modules? (compile-r7rs-base path))
         (else
          (expand-r7rs-file path #t
@@ -243,6 +244,17 @@
       (set! assigned-elsewhere (cadr wasm-module-interface))
       (set! library-procedures '())     ; we do not link to them: they are variables of another module
       (compile-module (append library (without-definitions (defined-again module-theirs) module-theirs)) (append literals module-items)))))
+;; A module for a C program built --with-modules. It is compiled against Tower's library alone, so that it fits every such program: the names of the
+;; program are plain variables, found when it is loaded. What it imports, the program must have; only the module's own definitions are compiled.
+(define (compile-r7rs-native-module path)
+  (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
+  (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
+  (set! literal-prefix (string-append "literal:" module-mark))
+  (expand-r7rs-file path #f
+    (lambda (library literals program exported)
+      (set! optional-names '()) (set! keep-all? #t)
+      (set! kept-names (defined-names module-items))
+      (compile-module (append library (without-definitions (defined-again module-theirs) module-theirs)) (append literals module-items)))))
 ;; A record type and its constructor may have one name, and what is defined twice is nothing to inline: it is left to the variable.
 (define (defined-again items)
   (let ((once (make-table)))
@@ -281,6 +293,9 @@
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       (note-library-symbols! library)
+      ;; A program that modules are loaded into has all of its libraries, and every variable can be found by name.
+      (if wasm-with-modules?
+          (begin (set! keep-all? #t) (set! optional-names '()) (set! kept-names (delete-duplicates (defined-names (append module-theirs program))))))
       (stage 'core (append literals program) (lambda (program) (compile-module library (then-exit (set-uncaught program))))))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
@@ -369,7 +384,7 @@
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main)) (evaluates? (and (not wasm-side-module) (uses-eval? items)))
+      (let* ((items (expand-program forms main)) (evaluates? (and (not (loadable-module?)) (uses-eval? items)))
              (stubs? (and with-eval? no-eval? evaluates?))
              (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
                                ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
@@ -382,7 +397,7 @@
         (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (set! module-theirs theirs)
-        (when wasm-side-module
+        (when (loadable-module?)
           (set! module-items (split-clauses (at-run-time items))))
         (f library
            (reverse literal-items)

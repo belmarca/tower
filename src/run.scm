@@ -111,7 +111,7 @@
   (define file (string-append directory name))
   (define (so-from source)
     (string-append (compiler-command) " -shared -Wl,-z,pack-relative-relocs " (quoted (string-append file source)) (object-files (map unit-path units))
-                   " -o " (quoted (string-append file ".so")) (link-options units)))
+                   " -o " (quoted (string-append file ".so")) (link-options units) (if native-module? (string-append " " (setting "LDFLAGS" "")) "")))
   (write-c program (string-append file ".c") (map unit-name units))
   (if count-tests?
       (set! native-code-hash
@@ -129,6 +129,15 @@
 (define (load-shared file)
   (let ((result (%load-module file)))
     (if (symbol? result) (error "cannot load native code:" result) result)))
+
+;; The shared object of a module for a program built --with-modules (--loadable-module).
+(define (write-loadable-module program output)
+  (with-temporary-directory
+   (lambda (directory)
+     (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (begin (need-c-compiler!) (error "cannot compile the module"))))
+     (shared-object program '() directory "module" shell #f)
+     ;; over an older file of this name only when whole, and as a new file: a process may have loaded that one
+     (shell "cp " (quoted (string-append directory "module.so")) " " (quoted (string-append output ".new")) " && mv " (quoted (string-append output ".new")) " " (quoted output)))))
 
 ;; ---- Compiled modules ---------------------------------------------------------------------------------
 
@@ -476,7 +485,8 @@
   (write-c program (string-append directory file ".c") (map unit-name units))
   (compile-object directory file shell kept #t))
 (define (link-executable shell object exact? modules options output)
-  (shell (library-archive exact?) (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
+  (shell (library-archive exact?) (compiler-command) " " (quoted object) (object-files modules)
+         (if wasm-with-modules? " -Wl,--whole-archive \"$library\" -Wl,--no-whole-archive" " \"$library\"") " $LINK" options
          " -lpthread -lm -o " (quoted output) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted output)))
 (define (make-executable shell program units exact? output kept)
   (with-temporary-directory
