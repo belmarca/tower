@@ -220,7 +220,7 @@ file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript 
 
 One program in two files. `--cold-record` makes a program that notes which procedures run (`TOWER_PROFILE=names node tower.js p.wasm ...`);
 `--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
-that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. Names of the list that the program does
+that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. A list of such lines alone says what is cold, and everything else is hot: what a library knows of all programs that are built on it. Names of the list that the program does
 not have mean that it is stale: the build says how many of how many, with the first of them, goes on with the others, and is an error only if
 it has none of them.
 

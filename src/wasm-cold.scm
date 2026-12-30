@@ -125,6 +125,9 @@
                           (else (if (char=? mark #\!) (set! during-calls (cons name during-calls)))
                                 (table-set! (if (char=? mark #\-) forced hot) name #t))))))
             (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
+  ;; A list of "-name" lines alone says what is cold, and all else is hot: for what a library knows of all programs.
+  (if (and (pair? (table-keys forced)) (null? (table-keys hot)))
+      (for-each (lambda (name) (if (not (table-ref forced name #f)) (table-set! hot name #t))) (table-keys candidates)))
   (if (pair? lost)
       (let* ((n (length lost)) (none? (= n names)))
         (write-string
