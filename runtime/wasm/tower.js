@@ -325,7 +325,7 @@
         // A page may be without URL, and need none: only an address as one is asked about it
         const address = x => typeof x === "string" || typeof URL === "function" && x instanceof URL;
         // Compiled while it comes, and the browser may keep the code for the next visit; for that the server says application/wasm
-        const compile = (url, init, retries = 0) => retried(retries, async () => {
+        const compile = (url, init, retries) => retried(retries, async () => {
             const coming = G.fetch(url, init), answer = await answered(coming);
             if (WebAssembly.compileStreaming && answer.headers && answer.headers.get("Content-Type") === "application/wasm")
                 return WebAssembly.compileStreaming(coming).catch(e => { if (e.name === "CompileError") throw e; return passing(e); });
@@ -337,7 +337,7 @@
         const later = preload => { ahead.push(preload); for (const [ids, done] of asked.splice(0)) done(preload(ids)); };
         G.tower = async (program, options = {}) => {
             const module = program instanceof WebAssembly.Module ? program
-                : address(program) ? await compile(program) : await WebAssembly.compile(program);
+                : address(program) ? await compile(program, undefined, 0) : await WebAssembly.compile(program);
             // Where its modules are: beside it, if we have its address
             const base = options.base || address(program) && G.location && new URL(program, G.location.href);
             // The other files of a split program are beside it: with a base (its address), the last part of its name is enough

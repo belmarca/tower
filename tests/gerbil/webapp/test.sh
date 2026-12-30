@@ -16,4 +16,12 @@ if [ "$BROWSER" = webkit ] || [ "$BROWSER" = safari ] || command -v "$BROWSER" >
     then echo "the same in $BROWSER, where code from strings is forbidden: ok"
     else echo "the same in $BROWSER: FAILED"; cat "$work/page"; exit 1; fi
     python3 -I "$here/page.py" "$root/runtime/wasm/tower.js" "$work" "$BROWSER" > "$work/page" && echo "the web app in $BROWSER: ok" || { echo "the web app in $BROWSER: FAILED"; cat "$work/page"; exit 1; }
+    # One 503 for each program's later files: they are asked for again. And the page is left while such a file is on its way
+    late() { name=$1; shift; env "$@" python3 -I "$here/page.py" "$root/runtime/wasm/tower.js" "$work" "$BROWSER" $page > "$work/page" 2> "$work/asked" &&
+        grep -q '^asked for /' "$work/asked" || { echo "$name in $BROWSER: FAILED"; cat "$work/page" "$work/asked"; exit 1; }; echo "$name in $BROWSER: ok"; }
+    page=; late "the web app, its second file not to be had at once," HUNT_FAIL=1 HUNT_DELAY=300
+    ! grep -q 'cannot be loaded' "$work/page" || { cat "$work/page"; exit 1; }
+    late "the web app, left while its second file comes," HUNT_LEAVE=1 HUNT_DELAY=3000
+    page=imports; late "files of imports that are late, one not to be had at once," HUNT_FAIL=1 HUNT_DELAY=300
+    cmp -s "$work/page" "$here/imports.out" || { cat "$work/page"; exit 1; }
 fi

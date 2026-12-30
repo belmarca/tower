@@ -29,6 +29,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/leave" and os.environ.get("HUNT_LEAVE"):     # drive.js: go away while a file is on its way, and come back
+            self.send_response(200)
+            self.end_headers()
+            return
         if self.path not in FILES:
             self.send_response(404)
             self.end_headers()

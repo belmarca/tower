@@ -306,6 +306,9 @@ command -v node >/dev/null && (
         build/tower-r7rs tests/wasm/modules/js-error.scm --library lib/ --wasm --base "$d/base.wasm" -o "$d/js-error.wasm" 2>>"$d/log" || exit 1
     timeout 60 node "$loader" "$d/base.wasm" "$d" | diff tests/wasm/modules-js.out - || exit 1
     timeout 60 node --no-warnings tests/wasm/page.js "$loader" "$d/base.wasm" "$d" | diff tests/wasm/modules-js.out - || exit 1
+    # a module that cannot be had at first is asked for again
+    TOWER_FAIL_WHAT='/js[^/]*\.wasm$' TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=503 TOWER_FETCHES=1 timeout 60 node --no-warnings tests/wasm/page.js "$loader" "$d/base.wasm" "$d" >"$d/got" 2>"$d/asked" &&
+        diff tests/wasm/modules-js.out "$d/got" && [ "$(grep -c '^fetched ' "$d/asked")" -ge 2 ] || { cat "$d/asked"; exit 1; }
 ) >"$tmp/modules-js.said" 2>&1 && echo "tests/wasm/modules-js.scm: ok" || { echo "tests/wasm/modules-js.scm: FAILED"; head -20 "$tmp/modules-js.said"; tail -n 5 "$tmp/modules-js/log"; : >"$tmp/failed"; }
 
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
@@ -409,7 +412,7 @@ command -v node >/dev/null && (
     [ $? = 70 ] && grep -q "cold part of the program could not be loaded: the connection is lost" "$d/got" || { cat "$d/got"; exit 1; }
     # asked for again, twice: whoever waits shares the attempts
     cat >"$d/b.scm" <<'END'
-(import (scheme base) (scheme write) (srfi 18))
+(import (scheme base) (scheme write) (scheme process-context) (srfi 18))
 (define (cold x) (+ x 1))
 (define (run n) (make-thread (lambda () (cold n))))
 (if (pair? (cdr (command-line))) (let ((a (run 1)) (b (run 2))) (thread-start! a) (thread-start! b) (write (list (thread-join! a) (thread-join! b)))))
@@ -418,7 +421,7 @@ END
         build/tower-r7rs "$d/b.scm" --library lib/ --wasm --cold "$d/profile" -o "$d/b.wasm" 2>>"$d/log" || exit 1
     try() {     # status, what is printed, how often the file is asked for, then the failures
         status=$1 want=$2 fetches=$3; shift 3
-        env "$@" TOWER_FETCHES=1 timeout 60 node tests/wasm/page.js "$loader" "$d/b.wasm" go >"$d/got" 2>&1
+        env "$@" TOWER_FETCHES=1 TOWER_LAZY=1 timeout 60 node tests/wasm/page.js "$loader" "$d/b.wasm" go >"$d/got" 2>&1
         [ $? = $status ] && grep -qF "$want" "$d/got" && [ "$(grep -c '^fetched ' "$d/got")" = "$fetches" ] || { echo "$*:"; cat "$d/got"; exit 1; }
         [ $status != 0 ] || ! grep -q "cannot be loaded" "$d/got" || { echo "$*:"; cat "$d/got"; exit 1; }
     }
@@ -718,6 +721,12 @@ for engine; do
     then echo "the compiler by itself, $engine: ok"; else echo "the compiler by itself, $engine: FAILED"; : >"$tmp/failed"; fi
     rm -f "$tmp/again.wasm"
 done
+
+# The hunt for bugs in programs in several files (hunt.py): the same few cases each time. Longer hunts are run by hand
+if command -v node >/dev/null && command -v python3 >/dev/null; then
+    if GERBIL= python3 tests/wasm/hunt.py --seed 1 --cases 20 --seconds 600 --jobs 2 >"$tmp/hunt.said" 2>&1; then echo "tests/wasm/hunt.py: ok"
+    else echo "tests/wasm/hunt.py: FAILED"; head -c 3000 "$tmp/hunt.said"; : >"$tmp/failed"; fi
+fi
 
 # Checkpoints (runtime/wasm/snapshot.mjs), and the list of what tower.js keeps
 if command -v node >/dev/null; then node tests/wasm/snapshot.mjs || : >"$tmp/failed"; fi

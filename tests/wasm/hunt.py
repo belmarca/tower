@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A hunt for bugs in programs in several files: --cold, --files, --lazy-eval, with the files late, out of order or failing once.
 
-    tests/wasm/hunt.py [--seed S] [--seconds 600] [--jobs 3]      cases from seed S on, until the time is up
+    tests/wasm/hunt.py [--seed S] [--seconds 600] [--jobs 3]      cases from seed S on, until the time is up, or [--cases N] of them
     tests/wasm/hunt.py --case N                                   one case again (a failure says its N)
 
 Needs a build and node. With GERBIL (sources of Gerbil, read only) Gerbil's runtime is hunted over too. Each case builds a program with its parts
@@ -190,16 +190,18 @@ def main():
     a.add_argument("--seconds", type=int, default=600)
     a.add_argument("--jobs", type=int, default=3)
     a.add_argument("--case", type=int)
+    a.add_argument("--cases", type=int, default=0)
     o = a.parse_args()
     if o.case is not None:
         said = case(o.case)
         print(said or "ok", "" if not said else f"\n(files in {tmp}/case{o.case})")
         sys.exit(1 if said else 0)
     end, number, done, failed = time.time() + o.seconds, o.seed, 0, 0
+    more = lambda: time.time() < end and (not o.cases or number < o.seed + o.cases)
     with concurrent.futures.ThreadPoolExecutor(o.jobs) as pool:
         waiting = {}
-        while waiting or time.time() < end:
-            while time.time() < end and len(waiting) < o.jobs:
+        while waiting or more():
+            while more() and len(waiting) < o.jobs:
                 waiting[pool.submit(case, number)] = number
                 number += 1
             for f in concurrent.futures.wait(waiting, return_when=concurrent.futures.FIRST_COMPLETED).done:
