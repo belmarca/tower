@@ -1,10 +1,10 @@
 not loaded
 not loaded
-(loaded (a b text 2.5 #(1 2) 123456789012345678901234567890 1e300 x) 8 (program string 1.5))
+(loaded (a b text 2.5 #(1 2) 123456789012345678901234567890 1.0e300 x) 8 (program string 1.5))
 42
-((a b text 2.5 #(1 2) 123456789012345678901234567890 1e300 x) 8 (program string 1.5) #(fresh (1 2 3)) #(constant no) #(here nothing) #t a)
+((a b text 2.5 #(1 2) 123456789012345678901234567890 1.0e300 x) 8 (program string 1.5) #(fresh (1 2 3)) #(constant no) #(here nothing) #t a)
 (50005000 750000.5 (1) ((2 3 4) . 1) out vector-ref: not a vector:)
-((a b text 2.5 #(1 2) 123456789012345678901234567890 1e300 x) 8 (program string 1.5) #((changed xy) (1 4 9)) #(constant yyy) #(here (in the heap)) #t a)
+((a b text 2.5 #(1 2) 123456789012345678901234567890 1.0e300 x) 8 (program string 1.5) #((changed xy) (1 4 9)) #(constant yyy) #(here (in the heap)) #t a)
 (50005000 750000.5 (1) ((2 3 4) . 1) out vector-ref: not a vector:)
 17
 (1 4 9)
