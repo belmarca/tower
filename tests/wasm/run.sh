@@ -118,8 +118,8 @@ for name in memory javascript; do
     done
 done
 # Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
-for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-breathe js-texts js-sync js-library; do
-    compiler=tower-compiler; case $test in js-r7rs|js-library) compiler=tower-r7rs ;; esac
+for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-breathe js-callback-guard js-texts js-sync js-library; do
+    compiler=tower-compiler; case $test in js-r7rs|js-library|js-callback-guard) compiler=tower-r7rs ;; esac
     build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
     for engine; do
         case $engine in *jsc|*browser.py*) continue ;; esac

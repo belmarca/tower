@@ -1,0 +1,15 @@
+guard outside: caught 1
+went-on
+guard outside, wind inside: caught 2
+went-on
+guard outside, after a capture: caught 3
+went-on
+inner guard after a capture: returned 9
+done
+deep recursion in callback: returned 10
+done
+nested callbacks, exit from inner to outer: caught 5
+returned 12
+done
+after all: fine
+status 0
