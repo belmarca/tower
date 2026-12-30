@@ -1007,6 +1007,8 @@
           (if (wasm-debug-apart?) (set! wasm-globals (append wasm-globals (wasm-debug-globals))))))
       (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
+                                             ;; for the loader: has the program come to its end? see %js-linger
+                                             (if (and (pair? js-functions) (not split)) (list (list "lingers" 3 (wasm-global-index 'lingers))) '())    ; split: all globals are exported
                                              (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())))))
       (if split
           (wasm-write-split split port data pages entry-points)
