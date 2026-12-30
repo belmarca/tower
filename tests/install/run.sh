@@ -49,4 +49,16 @@ cmp b.wasm copy/b.wasm || fail "other module with a copy of the library next to 
 
 "$prefix/bin/tower" --gambit program.scm -o program > log 2>&1 || fail "tower" log
 ./program > out 2>&1 && cmp -s out expected || fail "the executable does not do what it should" out
+# A program with eval contains lib/r7rs/eval.scm, which includes files of the compiler's own sources
+cat > eval.scm <<'END'
+(import (scheme base) (scheme write) (scheme eval))
+(write (eval '(+ 1 2) (environment '(scheme base))))
+(newline)
+END
+"$prefix/bin/tower-r7rs" eval.scm --wasm -o e.wasm > log 2>&1 || fail "a program with eval, --wasm" log
+if command -v node > /dev/null; then
+    [ "$(node "$prefix/lib/tower/runtime/wasm/tower.js" e.wasm 2>&1)" = 3 ] || fail "eval in e.wasm does not do what it should"
+fi
+"$prefix/bin/tower" eval.scm -o e > log 2>&1 || fail "a program with eval" log
+[ "$(./e)" = 3 ] || fail "eval in the executable does not do what it should"
 echo "install: ok"

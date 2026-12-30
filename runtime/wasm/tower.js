@@ -1365,7 +1365,8 @@
     // Nothing is left that could happen. A program that only waits for calls of procedures that JavaScript holds ends then; one that waits for a promise is stuck
     if (host.idle) host.idle(() => {
         if (!turns.settled) return;
-        if (functions.size && !Array.from(promises.values()).some(p => !p.done)) exit(0);
+        // Only the program's end may wait like this: before it, somebody waits for what cannot come any more, and 0 would hide that
+        if (functions.size && exports.lingers.value && !Array.from(promises.values()).some(p => !p.done)) exit(0);
         host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n"));
         exit(70);
     });

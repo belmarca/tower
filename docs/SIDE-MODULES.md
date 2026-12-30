@@ -86,6 +86,12 @@ In the benchmark (a Gerbil app of ours, 293 names, its 70 modules), with the swi
 (1.19 MB with brotli) to 6.18 MB (0.77 MB); without the switches from 15.17 MB (1.96 MB) to 14.46 MB (1.86 MB), because `eval` keeps the library.
 - No memory for a module is given back. What is loaded stays.
 
+## Literals
+
+A program for WebAssembly has its strings and keywords in static data: nothing is made at the start. Not so a program that loads modules
+(`--with-modules`) and not its modules: they need the types of strings and keywords as variables, so there the literals are
+made at the start, and the compiler says so. To have both is still to be done: the program would export those types to modules by name.
+
 ## Order
 
 1. A program and one side module by hand: memory, table, globals, data, symbols, one procedure called each way, an error in it with a backtrace, many collections while its constants are in use.

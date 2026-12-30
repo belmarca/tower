@@ -286,6 +286,26 @@ for engine; do
     else echo "tests/wasm/fetch.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
 
+# An error that nobody handles goes to the handler that a program for Gambit has set
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/uncaught; mkdir -p "$d" &&
+        build/tower-r7rs --gambit tests/gerbil/uncaught.scm --library lib/ --wasm -o "$d/uncaught.wasm" 2>"$d/log" || exit 1
+    { node "$loader" "$d/uncaught.wasm"; echo "status $?"; } 2>&1 | same tests/gerbil/uncaught.out
+) && echo "tests/gerbil/uncaught.scm: ok" || { echo "tests/gerbil/uncaught.scm: FAILED"; tail -n 5 "$tmp/uncaught/log"; : >"$tmp/failed"; }
+# Strings and keywords as static data: changed, collected, looked up by name; with one file and with the cold procedures in a second one
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/static-literals; mkdir -p "$d" &&
+        build/tower-r7rs --gambit tests/gerbil/static-literals.scm --library lib/ --wasm -o "$d/one.wasm" 2>"$d/log" &&
+        build/tower-r7rs --gambit tests/gerbil/static-literals.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
+        build/tower-r7rs --gambit tests/gerbil/static-literals.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    node "$loader" "$d/one.wasm" x | same tests/gerbil/static-literals.out || exit 1
+    for how in "node $loader" "env TOWER_COLD_ASYNC=1 node $loader"; do
+        timeout 60 $how "$d/split.wasm" x | same tests/gerbil/static-literals.out || exit 1
+    done
+) && echo "tests/gerbil/static-literals.scm: ok" || { echo "tests/gerbil/static-literals.scm: FAILED"; tail -n 5 "$tmp/static-literals/log"; : >"$tmp/failed"; }
 # The cold file (--cold): recorded from a run that does little, then what was not run is called. The same output as in one file, when the second
 # file can be had at once, and when it has to be waited for.
 command -v node >/dev/null && (
