@@ -434,6 +434,18 @@ END
 try 0 '' env TOWER_MEMORY=500 tower recursive.scm -o recursive
 try 0 '14' ./recursive
 
+#@ collections
+# A collection goes through all static data, so a program with much of it collects less often; one with little, as before: 15 times here.
+program churn.scm <<'END'
+(print (let loop ((i 0) (a '())) (if (< i 5000000) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+END
+try 0 '' tower churn.scm -o churn
+try 0 '100' ./churn
+case $(TOWER_STATS=1 ./churn 2>&1 >/dev/null) in
+    "collections: 1"[3-7],*) ;;
+    *) TOWER_STATS=1 ./churn; echo "FAIL: a program with little static data does not collect as often as before"; failed=$((failed + 1)) ;;
+esac
+
 #@ names-in-c
 # The names of procedures in C: never the same for two symbols, as others jump to them. See procedure-c-name.
 program clashes.scm <<'END'
