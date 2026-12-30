@@ -268,6 +268,40 @@
           (if only-cold?
               (not (table-ref said (string-append "-" name) #f))
               (or (table-ref said name #f) (table-ref said (string-append "!" name) #f)))))))
+;; A table is then fetched once where a way reads it more than once, not at each read: where every way through an expression reads it, and it is
+;; read twice or more there, its value goes into a variable. Only there: a way that reads no table, say that of ASCII, waits for no file.
+(define (wasm-table-read x)             ; the name of the table if x reads one (wasm-defer-tables), else #f
+  (and (pair? x) (eq? (car x) 'call) (null? (cddr x)) (pair? (cadr x)) (memq (car (cadr x)) '(global %global)) (cadr (cadr x))))
+(define (wasm-parts x)                  ; the expressions in x which are evaluated as part of it
+  (case (car x)
+    ((quote global %global lambda) '())
+    ((let letrec) (append (map cadr (cadr x)) (list (caddr x))))
+    ((set-local! set-global!) (list (caddr x)))
+    ((prim hint) (cddr x))
+    (else (cdr x))))
+(define (wasm-always-reads? name x)
+  (and (pair? x)
+       (or (eq? (wasm-table-read x) name)
+           (if (eq? (car x) 'if)
+               (or (wasm-always-reads? name (cadr x))
+                   (and (pair? (cdddr x)) (wasm-always-reads? name (caddr x)) (wasm-always-reads? name (cadddr x))))
+               (any (lambda (p) (wasm-always-reads? name p)) (wasm-parts x))))))
+(define (wasm-reads-of name x)
+  (cond ((not (pair? x)) 0)
+        ((eq? (wasm-table-read x) name) 1)
+        (else (apply + (map (lambda (p) (wasm-reads-of name p)) (wasm-parts x))))))
+(define (wasm-fetch-once names x)
+  (cond ((or (not (pair? x)) (memq (car x) '(quote global %global))) x)
+        ((and (not (eq? (car x) 'begin))        ; (a begin may hold what says how a procedure is compiled)
+              (find (lambda (name) (and (wasm-always-reads? name x) (> (wasm-reads-of name x) 1))) names))
+         => (lambda (name)
+              (let ((v (new-var name)))
+                (define (use y)
+                  (cond ((eq? (wasm-table-read y) name) v)
+                        ((or (not (pair? y)) (memq (car y) '(quote global %global lambda))) y)
+                        (else (map-core use y))))
+                (list 'let (list (list v (list 'call (list 'global name)))) (wasm-fetch-once names (use x))))))
+        (else (map-core (lambda (y) (wasm-fetch-once names y)) x))))
 ;; kept: names that must stay variables. The value is (library . program).
 (define (wasm-defer-tables library program kept)
   (define items (append library program))
@@ -298,7 +332,8 @@
       (if (and (eq? (car i) 'define) (table-ref tables (cadr i) #f))
           (list 'define (cadr i)
                 (list 'lambda (cadr i) '() #f (list 'begin '(prim %inlining '0) (caddr i)) (cons #f #f)))
-          (reads i)))
+          (let ((r (reads i)))
+            (if (equal? r i) i (wasm-fetch-once (table-keys tables) r)))))      ; only where there is a read to place
     (cons (map item library) (map item program))))
 
 (define (wasm-read-profile candidates)
