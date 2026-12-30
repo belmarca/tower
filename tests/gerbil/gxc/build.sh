@@ -48,6 +48,10 @@ cp "$root/runtime/wasm/tower.js" "$root/runtime/wasm/snapshot.mjs" "$here/../std
 # the core: interfaces and the Scheme of the modules, no native code; std: its sources, without the tests
 rm -rf "$out/lib" "$out/std" "$out/runtime"; mkdir -p "$out/lib/gerbil" "$out/std"
 cp -r "$RUNTIME" "$out/runtime"
+# for npm pack; no "type": gxc.js is a module and std-test-locks.js is not
+echo '{ "name": "gerbil-gxc", "version": "0.0.0", "private": true }' > "$out/package.json"
 (cd "$LIBGERBIL" && find . -type f \( -name '*.ssi' -o -name '*.ssxi' -o -name '*.scm' \) | tar -cf - -T -) | tar -xf - -C "$out/lib/gerbil"
 (cd "$STD" && find . \( -name test -o -name tests \) -prune -o -type f \( -name '*.ss' ! -name '*-test.ss' -o -name '*.scm' -o -name '*.js' -o -name gerbil.pkg \) -print | tar -cf - -T -) | tar -xf - -C "$out/std"
+# the code of the compiler is in the program: what a build reads of the core is its interfaces, the code for macros and that of the other modules
+find "$out/lib/gerbil/compiler" \( -name '*~0.scm' -o -name '*~0~types.scm' \) -delete
 ls -l "$out/gxc.wasm"

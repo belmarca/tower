@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const scheme = text => JSON.stringify(text);
 const digest = (...parts) => { const h = crypto.createHash("sha256"); for (const p of parts) h.update(p).update("\0"); return h.digest("hex"); };
+const most = 4;                                     // more bring nothing: the imports of a library are mostly a chain
 const perWorker = 1.5e9;                            // of memory: a worker that has compiled a library has about this much
 
 // ---- what a file imports, as its text says: enough to order the work; what it really imports is asked after it is made
@@ -44,7 +45,9 @@ export function imports(text, file, std, included = []) {
     };
     const group = (base, parts) => { for (const s of parts) if (typeof s === "string") spec(base + "/" + s); else group(base + "/" + s[0], s.slice(1)); };
     // included: files whose text is part of this one, as (include "x.scm") and (include-js "x.js") say
+    const otherTarget = c => Array.isArray(c) && c[0] === "," && c[1]?.[0] === "compilation-target?" && c[1][1] === "C";
     const walk = forms => { for (const f of forms) if (Array.isArray(f) && f.length) {
+        if (otherTarget(f)) continue;
         if (f[0] === "import") f.slice(1).forEach(spec);
         else if ((f[0] === "include" || f[0] === "include-js") && typeof f[1] === "string" && f[1][0] === '"') included.push(path.resolve(path.dirname(file), f[1].slice(1, -1)));
         else walk(f);
@@ -161,7 +164,7 @@ export async function compile(files, { dir, cache, std, jobs, driver, log = () =
     };
 
     const memory = process.availableMemory?.() || os.freemem();
-    jobs ||= Math.max(1, Math.min(os.availableParallelism?.() || os.cpus().length, Math.floor(memory * 0.7 / perWorker), 8));
+    jobs ||= Math.max(1, Math.min(os.availableParallelism?.() || os.cpus().length, Math.floor(memory * 0.7 / perWorker), most));
     const failed = [], idle = [], workers = [];
     let running = 0, compiled = 0, spawned = 0;
     const snapshot = () => filesUnder(path.join(cache, "snapshot")).some(f => f.endsWith(".snapshot"));
@@ -189,8 +192,8 @@ export async function compile(files, { dir, cache, std, jobs, driver, log = () =
             if (!ready.length && !running && waiting.length) ready = [waiting.sort((a, b) => a.needs.size - b.needs.size)[0]];
             ready.sort((a, b) => weight(b) - weight(a));
             // the first worker makes the checkpoint before the others start from it
-            const most = snapshot() || compiled ? jobs : 1;
-            while (ready.length && running < most) {
+            const now = snapshot() || compiled ? jobs : 1;
+            while (ready.length && running < now) {
                 const m = ready.shift(), w = idle.pop() || (workers.push(worker({ dir, std, cache, staging: path.join(staging, "w" + spawned++), driver })), workers.at(-1));
                 const staged = path.join(staging, "job" + compiled + "-" + running + "-" + m.tries);
                 fs.mkdirSync(staged, { recursive: true });
