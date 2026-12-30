@@ -277,3 +277,7 @@
 
 ; ##raise-type-exception and ##raise-range-exception report a list without #!absent. Gambit takes it out of the list that it was given; ours makes another one.
 (let ((l (list 2 1 (##absent-object)))) (with-exception-catcher seen (lambda () (##raise-type-exception 3 'number car l))) (length l)) => 3
+; f64vector-swap!: the errors name no arguments
+(f64vector-swap! (f64vector 1.) 0 1) => exception: (Argument 3) Out of range | (f64vector-swap! #f64(1.) 0 1)
+(f64vector-swap! (u8vector 1) 0 0) => exception: (Argument 1) F64VECTOR expected | (f64vector-swap! #u8(1) 0 0)
+(f64vector-swap! (f64vector 1.) 'a 0) => exception: (Argument 2) Exact INTEGER expected | (f64vector-swap! #f64(1.) 'a 0)

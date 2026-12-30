@@ -762,3 +762,9 @@
 (absent-lists (lambda (l) (apply ##raise-range-exception 2 car l)))
 (let ((l (list 2 1 (##absent-object)))) (with-exception-catcher seen (lambda () (##raise-type-exception 3 'number car l))) (length l))
 (let ((l (list 1 2))) (with-exception-catcher (lambda (e) (eq? (type-exception-arguments e) l)) (lambda () (##raise-type-exception 1 'string car l))))
+;; Three that the benchmark programs ask for
+(call-with-input-string "(a b) c" (lambda (p) (let* ((a (##read p)) (b (##read p)) (c (##read p))) (list a b c))))
+(let ((v (f64vector 1. 2. 3.))) (f64vector-swap! v 0 2) v)
+(f64vector-swap! (f64vector 1.) 0 1) (f64vector-swap! (u8vector 1) 0 0) (f64vector-swap! (f64vector 1.) 'a 0)
+(+ 1 (##continuation-capture (lambda (k) (##continuation-return k 41) 0))) (##continuation-capture (lambda (k) (list (##continuation-return k 'out))))
+(call-with-values (lambda () (##continuation-capture (lambda (k) (##continuation-return k 1)))) list)
