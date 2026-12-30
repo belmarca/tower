@@ -628,6 +628,27 @@ command -v node >/dev/null && (
         [ -f "$d/app.older.wasm" ] && [ -f "$d/app.other.wasm" ] && [ -f "$d/app.other.cold.wasm" ] && [ -f "$d/app.notes.wasm" ] && [ -f "$d/app.txt" ] &&
         ! grep -q "app.other" "$d/said"
 ) && echo "tests/wasm: leftovers of a build: ok" || { echo "tests/wasm: leftovers of a build: FAILED"; cat "$tmp/leftovers/said" "$tmp/leftovers/log"; : >"$tmp/failed"; }
+# The split of a program does not depend on how its source is laid out. A number that stands for a description was taken for the address of
+# data, so data which only the second file needs stayed in the first, or did not, as the numbers fell out. The program has some 9000
+# procedures, so that there are such numbers, and texts which only a cold procedure has; its source once with a line for each and once in one.
+(
+    d=$tmp/layout; mkdir -p "$d/lines" "$d/joined" || exit 1
+    awk 'BEGIN { for (i = 0; i < 9000; i++) printf "(define (h%d x) (if (pair? x) (car x) (+ x %d)))\n", i, i
+                 printf "(define all (vector"; for (i = 0; i < 9000; i++) printf " h%d", i; print "))"
+                 printf "(define (rare n) (vector-ref (vector"
+                 for (i = 0; i < 200; i++) { printf " \"rare-text-%d", i; for (j = 0; j < 40; j++) printf "-abcdefg"; printf "\"" }
+                 print ") n))"
+                 print "(define (run i sum) (if (< i (vector-length all)) (run (+ i 1) (+ sum ((vector-ref all i) 0))) sum))"
+                 print "(display (run 0 0)) (if (< (run 0 0) 0) (display (rare (run 0 0))))" }' >"$d/lines/p.scm"
+    tr '\n' ' ' <"$d/lines/p.scm" >"$d/joined/p.scm"
+    for l in lines joined; do
+        echo '-main:rare' >"$d/$l/list"
+        (cd "$d/$l" && "$OLDPWD/build/tower-r7rs" p.scm --library "$OLDPWD/lib/" --wasm --no-eval --level small --cold list -o p.wasm >log 2>&1) || exit 1
+        ! grep -q "rare-text-" "$d/$l/p.wasm" && grep -q "rare-text-" "$d/$l/p.cold.wasm" || { echo "$l: texts of the cold procedure in the first file"; exit 1; }
+    done
+    apart=$(($(wc -c <"$d/lines/p.wasm") - $(wc -c <"$d/joined/p.wasm")))
+    [ "${apart#-}" -lt 1000 ] || { echo "the first file differs by $apart bytes"; exit 1; }
+) >"$tmp/layout.said" 2>&1 && echo "tests/wasm: the split and the layout: ok" || { echo "tests/wasm: the split and the layout: FAILED"; cat "$tmp/layout.said"; : >"$tmp/failed"; }
 # Static strings and symbols, which a loop writes when a file is loaded: in one file and in two, the same as made by way of C
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

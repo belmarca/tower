@@ -238,7 +238,9 @@
 ;; Who is to blame if something fails here: #f, this procedure; (origin spot ...), see `placed' in lower.scm; or (tree . tree), a word
 (define wasm-blamed #f)
 (define (wasm-blamed-tree)
-  (define (description word) (if wasm-side-module (wasm-module-description (cadr word)) `(l ,(+ (* 256 (cadr word)) #xB5))))
+  ;; A (raw ...) literal: it is no address, though it may look like one, and wasm-note-literal! must not take it for one. Else data that
+  ;; only another file needs stays in the first, or does not, as the numbers of the descriptions fall out.
+  (define (description word) (if wasm-side-module (wasm-module-description (cadr word)) `(l (raw 0 ,(+ (* 256 (cadr word)) #xB5)))))
   (cond ((not wasm-blamed) (description this-info))
         ((eq? (car wasm-blamed) 'tree) (cdr wasm-blamed))
         (else (description (wasm-among-descriptions (lambda () (origin-data (cdr wasm-blamed) #f)))))))
