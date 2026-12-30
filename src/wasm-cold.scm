@@ -451,7 +451,8 @@
   (if (and only-cold? (> names 0))
       (let ((prefixes (filter wasm-prefix-line? all-lines)))
         (for-each (lambda (name)
-                    (if (not (or (table-ref forced name #f) (wasm-under-prefix? name prefixes))) (table-set! hot name #t)))
+                    (if (not (or (table-ref forced name #f) (wasm-under-prefix? name prefixes) (wasm-of-unnamed-method? name)))
+                        (table-set! hot name #t)))
                   (table-keys candidates))))
   (for-each (lambda (key)
               (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) (group key)))
@@ -483,6 +484,13 @@
                   (begin (table-set! hot name #t) (table-delete! forced name))))
             (table-keys candidates))
   (cons hot (cons forced (if only-cold? (filter wasm-prefix-line? all-lines) '()))))
+
+;; Is it a procedure that only unnamed methods lead to, or one inside such a procedure? See note-unnamed-methods! in r7rs-compile.scm.
+(define (wasm-of-unnamed-method? name)
+  (let loop ((i (string-length name)))
+    (cond ((= i 0) #f)
+          ((and (or (= i (string-length name)) (char=? (string-ref name i) #\/)) (table-ref wasm-method-colds (substring name 0 i) #f)) #t)
+          (else (loop (- i 1))))))
 
 ;; Is the procedure of that name a lambda lexically inside one for which outer? is true? Their names are outer/inner.
 (define (wasm-inside? name outer?)

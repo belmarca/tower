@@ -58,6 +58,7 @@
 ;; What it defines is not compiled if nobody mentions it. In the debugger and the REPL all is: a procedure that only people call,
 ;; when they look for an error, must be there. In an executable nobody can call it, and places.scm drops what cannot run.
 (define optional-names '())
+(define wasm-method-colds (make-table))  ; --cold: procedures that only methods reach whose selectors nothing names, see r7rs-compile.scm
 (define kept-names '())                  ; those that the program may ask for by name when it runs: see src/r7rs-compile.scm
 (define (optional-in program) (if (or open-calls? interactive? (exports-library? program)) '() optional-names))
 
