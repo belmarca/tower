@@ -88,7 +88,7 @@
   (|##integer->char| integer->char) (|##char<?| char<?) (|##char>?| char>?) (|##char-ci=?| char-ci=?) (|##char-upcase| char-upcase)
   (|##char-downcase| char-downcase) (|##char-foldcase| char-foldcase) (|##assoc| assoc) (|##assq| assq) (|##assv| assv) (|##member| member) (|##memv| memv)
   (|##reverse| reverse) (|##map| map) (|##list->vector| list->vector) (|##vector-copy| vector-copy) (|##set-box!| set-box!)
-  (|##fxnegative?| fxnegative?) (|##u8vector?| u8vector?)
+  (|##fxnegative?| fxnegative?)
   (|##subvector-move!| subvector-move!) (|##f64vector?| f64vector?) (|##f64vector-length| f64vector-length) (|##call-with-values| call-with-values))
 (define (|##u8vector-set!| v i x) (%set-byte! v i x) v)
 ;; a string is a record with its characters: no primitive for this one, as nothing needs it yet

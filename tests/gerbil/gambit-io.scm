@@ -18,7 +18,6 @@
     (if (not (= (|##string->utf8-length| s 0 (string-length s)) (- end start))) (raise (make-gambit-exception 'invalid-utf8-encoding-exception 'procedure 'utf8->string 'arguments (cons b range))))
     s))
 (define (|##utf8->string| b . l) (apply utf8->string b l))
-(define (|##u8vector-length| b) (bytevector-length b))
 (define (|##make-u8vector| n . fill) (make-bytevector n (if (pair? fill) (car fill) 0)))
 (define (|##keyword?| x) (keyword? x))
 (define (|##char->integer| c) (char->integer c))

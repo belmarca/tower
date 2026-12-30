@@ -264,7 +264,6 @@
     ((x y z) (set-kind (vector x y z) 8))
     (l (set-kind (list->vector l) 8))))
 (define (|##values?| x) (eq? (kind-of x) 8))
-(define (|##vector-length| x) (count-words x))
 (define (|##vector->list| x)
   (let loop ((i (- (count-words x) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (|##vector-ref| x i) l)))))
 (define (call-with-values producer consumer)

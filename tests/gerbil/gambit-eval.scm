@@ -213,7 +213,6 @@
 ;; Only loaded files ask for these.
 (define (|##box?| x) (box? x))
 (define (|##unbox| x) (unbox x))
-(define (|##bignum?| x) (and (number? x) (exact? x) (integer? x) (not (fixnum? x))))
 (define (with-input-from-port port thunk) (|##parameterize1| current-input-port port thunk))
 (define (with-output-to-port port thunk) (|##parameterize1| current-output-port port thunk))
 (define (with-input-from-string s thunk) (with-input-from-port (open-input-string s) thunk))

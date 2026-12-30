@@ -89,7 +89,7 @@
   (|##char-set-for-each| |##char-set-for-each|) (|##char-set-hash| |##char-set-hash|) (|##char-set-intersection!| |##char-set-intersection!|) (|##char-set-intersection| |##char-set-intersection|)
   (|##char-set-map| |##char-set-map|) (|##char-set-ref| |##char-set-ref|) (|##char-set-size| |##char-set-size|) (|##char-set-unfold!| |##char-set-unfold!|) (|##char-set-unfold| |##char-set-unfold|)
   (|##char-set-union!| |##char-set-union!|) (|##char-set-union| |##char-set-union|) (|##char-set-xor!| |##char-set-xor!|) (|##char-set-xor| |##char-set-xor|) (|##char-set<=| |##char-set<=|)
-  (|##char-set=| |##char-set=|) (|##char-set?| |##char-set?|) (|##char-set| |##char-set|) (|##char-upper-case?| |##char-upper-case?|) (|##char-whitespace?| |##char-whitespace?|) (|##char?| |##char?|)
+  (|##char-set=| |##char-set=|) (|##char-set?| |##char-set?|) (|##char-set| |##char-set|) (|##char-upper-case?| |##char-upper-case?|) (|##char-whitespace?| |##char-whitespace?|)
   (|##circular-list?| |##circular-list?|) (|##circular-list| |##circular-list|) (|##clear-bit-field| |##clear-bit-field|) (|##command-args| |##command-args|) (|##command-line| |##command-line|)
   (|##command-name| |##command-name|) (|##compilation-target| |##compilation-target|) (|##complex?| |##complex?|) (|##concatenate!| |##concatenate!|) (|##concatenate| |##concatenate|)
   (|##configure-command-string| |##configure-command-string|) (|##conjugate| |##conjugate|) (|##cons*| |##cons*|) (|##continuation-return| |##continuation-return|)
