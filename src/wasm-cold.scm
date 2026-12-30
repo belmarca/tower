@@ -521,7 +521,7 @@
             `((if (global.get depth)
                   ((drop (call path_readlink (i -5) (i32.wrap_i64 ,(wasm-unfix 'reporting)) (i 1) (i32.wrap_i64 ,(wasm-unfix 'what)) (i 0) (i 24)))
                    (set n (i32.load 0 (i 24)))
-                   (if (i32.eq n (i -2)) (,(wasm-return-word (wasm-fix '(i64.extend_i32_s n)))))
+                   (if (i32.or (i32.eqz n) (i32.eq n (i -2))) (,(wasm-return-word (wasm-fix '(i64.extend_i32_s n)))))
                    ,(wasm-space-for '(i 1040))
                    (drop (call path_readlink (i -6) (i32.wrap_i64 ,(wasm-unfix 'what)) (i 0) (i32.add hp (i 8)) (i 1023) (i 24)))
                    (set bytes (i32.load 0 (i 24)))
