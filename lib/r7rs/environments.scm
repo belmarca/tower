@@ -71,10 +71,26 @@
   (%environment '((only (scheme r5rs) ... => _ and begin case cond define define-syntax delay do else if lambda let let*
                     let-syntax letrec letrec-syntax or quasiquote quote set! syntax-rules unquote unquote-splicing))))
 
+;; --lazy-eval: the program's own variables are not there for eval. To ask for one is an error that says so, and also to define one: the program
+;; would not see it.
+(define %hidden '())
+(define (%note-hidden! names) (set! %hidden names))
+(define (%program-name g)                  ; main:x names x
+  (let* ((s (symbol->string g)) (n (string-length s)))
+    (if (and (> n 5) (string=? (substring s 0 5) "main:")) (string->symbol (substring s 5 n)) g)))
+(define (%check-hidden items)
+  (let walk ((x items))
+    (cond ((not (pair? x)) #f)
+          ((eq? (car x) 'quote) #f)
+          ((and (memq (car x) '(global set-global! define)) (pair? (cdr x)) (symbol? (cadr x)) (memq (%program-name (cadr x)) %hidden))
+           (r7:error "eval does not see the program's own variables (built with --lazy-eval); this is one:" (%program-name (cadr x))))
+          (else (walk (car x)) (walk (cdr x))))))
+
 ;; Importing a library may have loaded it: run its body first.
 (define (r7:eval x environment)
   (if (not (module? environment)) (%wrong 'eval "not an environment" environment))
   (let ((items (%expanding (lambda () (expand-with-libraries (list x) environment)))))
+    (if (eq? environment %interaction-environment) (%check-hidden items))
     (fold-left (lambda (result item) (run-item item)) (void) items)))
 
 (define (r7:load path . environment)

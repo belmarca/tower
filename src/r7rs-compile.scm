@@ -555,7 +555,7 @@
           (set! evaluates? #f)
           (set! eval-items (append eval-items
                                    (list (lazy-eval-item library theirs (append eval-items items) unit-items
-                                                         (what-we-contain (filter (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms) '() theirs main)
+                                                         (lazy-contents forms theirs items main)
                                                          (delete-duplicates (append (defined-names theirs) (standard-globals))))))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (when (or later? (and wasm-side-module evaluates?))
@@ -627,6 +627,20 @@
            (quote ,(if open-calls? '() (filter (lambda (name) (not (table-ref assigned name #f))) kept-names)))
            (quote ,(contents (if (null? imports) (usual-libraries) imports) own-syntax
                              (remove (lambda (x) (and (pair? x) (memq (car x) '(import define-library)))) forms))))))
+
+;; --lazy-eval: what eval is told. Of the program only what it imports: it sees none of the program's own variables and macros, and says so
+;; when asked for one of the variables.
+(define (lazy-contents forms theirs items main)
+  (set! kept-names (delete-duplicates (defined-names theirs)))   ; of these, eval may not assign those that the program never does
+  (let ((contents (what-we-contain (filter (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms) '() theirs main))
+        (prefix (module-name main)))
+    (set! kept-names '())
+    (list 'begin contents
+          (list 'call '(global %note-hidden!)
+                (list 'quote (map (lambda (name)
+                                    (let ((s (symbol-name name)))
+                                      (if (string-prefix? prefix s) (string->symbol (substring s (string-length prefix) (string-length s))) name)))
+                                  (remove (lambda (name) (string-prefix? "%" (symbol-name name))) (delete-duplicates (defined-names items)))))))))
 
 ;; There are no syntax objects at run time: the procedures for them are for transformers, and fail if the program calls them.
 (define (at-run-time items)
