@@ -52,6 +52,7 @@ Gerbil 0.19 compiles its own core, 65 modules to 500 files; without gcc, one aft
 | Tower in the morning, `-O2` | 32.4 s | 31.4 s |
 | Tower with the innermost binding of a parameter remembered (docs/LIBRARY.md, *Dynamic binding*) | 23.5 s | 22.6 s |
 | ... and the collector's new policy (docs/RUNTIME.md), and the stand-in keeping hashes of symbols | 20.9 s | 20.5 s |
+| ... and clauses for procedures with rest parameters (docs/PERFORMANCE.md) | 20.2 s | 19.8 s |
 
 Gerbil reads its parameters 180 million times there, on average 35 bindings deep, and 93% of the time in the same state as the last time. The typed R7RS benchmarks of Gerbil
 (git.cons.io/mighty-gerbils/gerbil-benchmarks), translated by its compiler: with Tower, 17 of them take 0.81 of the time that they take with Gambit, by the geometric mean
