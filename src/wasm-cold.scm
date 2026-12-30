@@ -160,21 +160,30 @@
               (table-set! groups key (map cdr (sort (table-ref groups key '()) (lambda (a b) (wasm-numbers<? (car a) (car b)))))))
             (table-keys groups))
   groups)
-;; What --cold-record writes for a procedure: its key, and " k/n" if it is the k-th of n with that key.
+;; Of a group, those of one file.
+(define (wasm-of-file group file)
+  (filter (lambda (name) (equal? (table-ref procedure-files name #f) file)) group))
+;; What --cold-record writes for a procedure: its key; and if others have that key, " k/n file": it is the k-th of the n with that key that come
+;; from that file (the last part of its path). So another file that gains a lambda of the same key, as all of the top level have, changes nothing.
 (define (wasm-list-name groups name)
   (let* ((key (car (wasm-name-key name))) (group (table-ref groups key '())))
     (if (null? (cdr group)) key
-        (let ((k (+ 1 (- (length group) (length (member name group))))))
-          (string-append key " " (number->string k) "/" (number->string (length group)))))))
-;; "key k/n" -> (key k n), else #f
+        (let* ((file (table-ref procedure-files name #f))
+               (group (if file (wasm-of-file group file) group))
+               (k (+ 1 (- (length group) (length (member name group))))))
+          (string-append key " " (number->string k) "/" (number->string (length group)) (if file (string-append " " file) ""))))))
+;; "key k/n" or "key k/n file" -> (key k n file), file #f in the lists of before; else #f
 (define (wasm-numbered-name name)
   (let ((space (string-index name #\space)))
     (and space
          (let* ((rest (substring name (+ space 1) (string-length name)))
+                (end (string-index rest #\space))
+                (file (and end (substring rest (+ end 1) (string-length rest))))
+                (rest (if end (substring rest 0 end) rest))
                 (slash (string-index rest #\/))
                 (k (and slash (string->number (substring rest 0 slash))))
                 (n (and slash (string->number (substring rest (+ slash 1) (string-length rest))))))
-           (and k n (list (substring name 0 space) k n))))))
+           (and k n (list (substring name 0 space) k n file))))))
 
 ;; up to five names, a line each, for a warning
 (define (wasm-first-of l)
@@ -182,8 +191,8 @@
 
 ;; --cold: two tables, of the hot and of those that are forced to be cold. "!name" ran during a call from JavaScript, which cannot wait: it is hot
 ;; whatever else the list says. A name of the list is the procedure of exactly that name; else the one of its key, and among several of one key the
-;; one at its place in their order. Where the list and the program do not have the same number of them, which is which cannot be told: all of them
-;; are hot. What a list names that the program does not have goes into the second file unless something else keeps it: say how many of either,
+;; one at its place in their order among those of its file. Where the list and the program do not have the same number of them, those that the
+;; one of the list may be are taken as it says (below). What a list names that the program does not have goes into the second file unless something else keeps it: say how many of either,
 ;; loudly. None at all of them: it is the list of another program.
 ;; With --cold, a big constant vector of the top level that nothing assigns, say a table of unicode.scm, becomes a procedure that is not inlined,
 ;; and what reads it calls that: so the data go to the second file with it, also when the readers are in the first file and do not come to the
@@ -246,6 +255,8 @@
   (define names 0)
   (define lost '())                       ; the last one first
   (define unsure (make-table))            ; key -> #t
+  (define doubtful (make-table))          ; key -> #t, of names with numbers that are not "k/n"
+  (define numbers (make-table))           ; "key n file" -> (candidates . vector of the marks that the list has for each k)
   (define only-cold? #t)
   (define exact (make-table))
   (define loose (make-table))             ; key -> ((numbers mark . name) ...), of the names that no procedure has
@@ -274,30 +285,58 @@
   (for-each (lambda (entry)
               (let* ((mark (car entry)) (name (cdr entry)) (numbered (wasm-numbered-name name)))
                 (if numbered
-                    (let* ((key (car numbered)) (k (cadr numbered)) (n (caddr numbered)) (g (group key)))
-                      (cond ((null? g) (lost! name))
-                            ((and (= n (length g)) (<= 1 k n)) (take! mark (list-ref g (- k 1))))
-                            (else (table-set! unsure key #t))))
+                    (let* ((key (car numbered)) (k (cadr numbered)) (n (caddr numbered)) (file (car (cdddr numbered)))
+                           (all (group key))
+                           (own (if file (wasm-of-file all file) all))
+                           (g (if (null? own) all own)))       ; the file has another name now
+                      (if (or (null? g) (not (<= 1 k n)))
+                          (lost! name)
+                          (let* ((id (string-append key " " (number->string n) (if file (string-append " " file) "")))
+                                 (of (or (table-ref numbers id #f)
+                                         (let ((of (cons g (make-vector (+ n 1) '())))) (table-set! numbers id of) of))))
+                            (if (not (= n (length g))) (table-set! unsure (if file (string-append key " (" file ")") key) #t))
+                            (vector-set! (cdr of) k (cons mark (vector-ref (cdr of) k))))))
                     (let ((k (wasm-name-key name)))
                       (table-set! loose (car k) (cons (cons (cdr k) entry) (table-ref loose (car k) '())))))))
             later)
+  ;; The k-th of n in the list is, where the program has m with that key in that file, the j-th for j-k between 0 and m-n: exactly it if m = n.
+  ;; With lambdas added or taken away anywhere in the file, the one that was k-th is among these. So the j-th is hot if one of those it may
+  ;; be is hot by the list, and cold by a "-" line only if all of them are.
+  (for-each (lambda (id)
+              (let* ((of (table-ref numbers id #f)) (g (car of)) (marks (cdr of)) (n (- (vector-length marks) 1))
+                     (d (- (length g) n)))
+                (for-each (lambda (name j)
+                            (let* ((from (max 1 (- j (max 0 d)))) (to (min n (- j (min 0 d))))
+                                   (may (let loop ((k to) (may '())) (if (< k from) may (loop (- k 1) (cons (vector-ref marks k) may)))))
+                                   (all (apply append may)))
+                              (if (memv #\! all) (take! #\! name))
+                              (if (memv #f all) (take! #f name))
+                              (if (and (pair? may) (every (lambda (m) (memv #\- m)) may)) (take! #\- name))))
+                          g (map (lambda (j) (+ j 1)) (iota (length g))))))
+            (table-keys numbers))
   (for-each (lambda (key)
               (let ((entries (sort (table-ref loose key '()) (lambda (a b) (wasm-numbers<? (car a) (car b)))))
                     (free (filter (lambda (name) (not (table-ref exact name #f))) (group key))))
                 (cond ((null? (group key)) (for-each (lambda (e) (lost! (cddr e))) entries))
                       ((= (length entries) (length free)) (for-each (lambda (e name) (take! (cadr e) name)) entries free))
-                      (else (table-set! unsure key #t)))))
+                      (else (table-set! doubtful key #t)))))
             (sort (table-keys loose) string<?))
   ;; A list of "-name" lines alone says what is cold, and all else is hot: for what a library knows of all programs.
   (if (and only-cold? (> names 0))
       (for-each (lambda (name) (if (not (table-ref forced name #f)) (table-set! hot name #t))) (table-keys candidates)))
   (for-each (lambda (key)
               (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) (group key)))
-            (table-keys unsure))
+            (table-keys doubtful))
+  (if (pair? (table-keys doubtful))
+      (write-string
+       (string-append "warning: " wasm-cold-names ": " (number->string (length (table-keys doubtful)))
+                      " names with numbers other than the program's are of another number of procedures than it has; all of them are in the first file: "
+                      (apply string-append (map (lambda (k) (string-append k " ")) (sort (table-keys doubtful) string<?))) "\n")
+       stderr))
   (if (pair? (table-keys unsure))
       (write-string
        (string-append "warning: " wasm-cold-names ": " (number->string (length (table-keys unsure)))
-                      " names are of another number of procedures in the program than in the list; all of them are in the first file: "
+                      " names are of another number of procedures in the program than in the list; which are which is guessed by their order: "
                       (apply string-append (map (lambda (k) (string-append k " ")) (sort (table-keys unsure) string<?))) "\n")
        stderr))
   (if (pair? lost)

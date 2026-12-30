@@ -512,6 +512,27 @@ command -v node >/dev/null && (
         done
     done
 ) && echo "tests/wasm/cold-data.scm: ok" || { echo "tests/wasm/cold-data.scm: FAILED"; tail -n 5 "$tmp/cold-data/log"; : >"$tmp/failed"; }
+# A list of --cold keeps its names by the file they come from: the lambdas of the top level have one key in every file, and with one more in one
+# file only that file's are in doubt, and what ran stays in the first file.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-files; mkdir -p "$d" || exit 1
+    for f in a b; do printf '(define %s (vector (lambda () "%s1") (lambda () "%s2") (lambda () "%s3") (lambda () "%s4")))\n' $f $f $f $f $f >"$d/part-$f.scm"; done
+    printf '%s\n' '(include "part-a.scm")' '(include "part-b.scm")' '(define (show v k) (write ((vector-ref v k))) (newline))' \
+        '(show a 1) (show b 2)' '(if (string=? (cadr (command-line)) "all") (begin (show a 0) (show a 3) (show b 0) (show b 3)))' >"$d/p.scm"
+    build() { build/tower-r7rs "$d/p.scm" --library lib/ --wasm --no-eval "$@"; }
+    build --cold-record -o "$d/record.wasm" 2>"$d/log" && TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" few >/dev/null &&
+        build --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" && ! grep -q 'another number' "$d/log" || { cat "$d/log"; exit 1; }
+    # one more lambda, before those of part-b
+    { echo '(define b0 (list (lambda () "b0")))'; cat "$d/part-b.scm"; } >"$d/more" && cp "$d/more" "$d/part-b.scm"
+    build -o "$d/one.wasm" 2>>"$d/log" && build --cold "$d/profile" -o "$d/split.wasm" 2>"$d/said" &&
+        grep 'another number' "$d/said" | grep -q 'part-b.scm' && ! grep -q 'part-a.scm' "$d/said" || { cat "$d/said"; exit 1; }
+    node "$loader" "$d/one.wasm" all >"$d/want" && node "$loader" "$d/split.wasm" all >"$d/got" && cmp -s "$d/want" "$d/got" || { cat "$d/got"; exit 1; }
+    mv "$d/split.cold.wasm" "$d/hidden" && node "$loader" "$d/one.wasm" few >"$d/want" && node "$loader" "$d/split.wasm" few >"$d/got" 2>&1 &&
+        cmp -s "$d/want" "$d/got" || { cat "$d/got"; exit 1; }
+    # and what did not run is still in the second file
+    ! node "$loader" "$d/split.wasm" all >"$d/got" 2>&1
+) >"$tmp/cold-files.said" 2>&1 && echo "tests/wasm: cold lists by file: ok" || { echo "tests/wasm: cold lists by file: FAILED"; cat "$tmp/cold-files.said"; : >"$tmp/failed"; }
 # Big constant tables, which are in the second file unless a start reads them
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
