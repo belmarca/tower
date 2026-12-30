@@ -15,13 +15,14 @@
   (define as-value (make-table))         ; name -> #t: the program uses it other than by calling it
   (define assigned (make-table))         ; name -> #t: somebody assigns it
   (define locals (make-table))           ; name -> variable of %eval-unit, or its place in `vector'
-  (define vector (new-var 'variables))
+  (define vars (new-var 'variables))
   (define places 0)
   (define lambdas '())                   ; its bindings, the last one first
   (define others '())                    ; all that runs, in order, the last one first
   (define symbols (make-table))          ; symbol -> its number: the unit makes them all at once, into one vector
   (define symbol-names '())              ; the last one first
   (define symbol-vector (new-var 'symbols))
+  (define constants '())                 ; (place . datum as encoded) of those that mention symbols
   (define (lambda-item? x) (and (pair? x) (eq? (car x) 'lambda)))
   (define (note-assigned! x)
     (when (pair? x)
@@ -52,8 +53,8 @@
     (set! places (+ places 1))
     (table-set! locals name (- places 1))
     (- places 1))
-  (define (value-of l) (list 'prim 'vector-ref vector (list 'quote l)))
-  (define (store l e) (list 'prim 'vector-set! vector (list 'quote l) e))
+  (define (value-of l) (list 'prim 'vector-ref vars (list 'quote l)))
+  (define (store l e) (list 'prim 'vector-set! vars (list 'quote l) e))
   (define (define-local! l value)        ; the copy first: what it needs comes before it among what runs
     (let ((value (copy value (make-identities))))
       (if (lambda-item? value)
@@ -74,17 +75,23 @@
           ((vector? d) (any has-symbol? (vector->list d)))
           (else #f)))
   (define (global name) (let ((l (local name))) (if l (value-of l) (list 'global name))))
+  (define (symbol-number d)
+    (or (table-ref symbols d #f)
+        (let ((n (length symbol-names)))
+          (set! symbol-names (cons (symbol->string d) symbol-names))
+          (table-set! symbols d n)
+          n)))
+  (define (encoded d)                    ; as lib/r7rs/eval-constants.scm reads it
+    (cond ((symbol? d) (vector (symbol-number d)))
+          ((pair? d) (cons (encoded (car d)) (encoded (cdr d))))
+          ((vector? d) (vector #f (encoded (vector->list d))))
+          (else d)))
   (define (datum d)                      ; an expression for the constant d, which mentions symbols
-    (cond ((symbol? d)
-           (list 'prim 'vector-ref symbol-vector
-                 (list 'quote (or (table-ref symbols d #f)
-                                  (let ((n (length symbol-names)))
-                                    (set! symbol-names (cons (symbol->string d) symbol-names))
-                                    (table-set! symbols d n)
-                                    n)))))
+    (cond ((symbol? d) (list 'prim 'vector-ref symbol-vector (list 'quote (symbol-number d))))
           ((not (has-symbol? d)) (list 'quote d))
-          ((pair? d) (list 'prim 'cons (datum (car d)) (datum (cdr d))))
-          (else (list 'call (global 'list->vector) (datum (vector->list d))))))
+          (else (set! places (+ places 1))
+                (set! constants (cons (cons (- places 1) (encoded d)) constants))
+                (value-of (- places 1)))))
 
   (define (copy x env)                   ; env: variable -> its new one
     (define (bound v) (let ((new (copy-var v))) (identity-set! env v new) new))
@@ -150,6 +157,10 @@
                      entries))
          (result (cons 'call (cons (global 'vector) (map global entries))))
          ;; These run before there is a vector, so they are the program's.
+         (make-constants
+          (list 'call (global '%eval-constants!) vars symbol-vector
+                (list 'quote (list->vector (map car constants)))
+                (list 'quote (list->vector (map cdr constants)))))
          (to-symbol '(global string->symbol))
          (to-list '(global vector->list))
          (to-vector '(global list->vector))
@@ -162,9 +173,9 @@
          (run (chain! (append (reverse others) register)))
          ;; The procedures of the program are made first, and need nothing but the two vectors; also they are made in groups, by procedures.
          (made (chain! (reverse lambdas)))
-         (make-variables (list 'set-local! vector (list 'call make (list 'quote places) (list 'quote #f))))
-         (body (make-begin (append (list make-symbols make-variables) (reverse steps) (list made run contain) enter (list result))))
-         (whole (list 'let (list (list symbol-vector void-constant)) (list 'let (list (list vector void-constant)) body)))
+         (make-variables (list 'set-local! vars (list 'call make (list 'quote places) (list 'quote #f))))
+         (body (make-begin (append (list make-symbols make-variables) (reverse steps) (list made make-constants run contain) enter (list result))))
+         (whole (list 'let (list (list symbol-vector void-constant)) (list 'let (list (list vars void-constant)) body)))
          (source (cons #f #f)))
     (set! wasm-lazy-unit "%eval")
     (identity-set! gambit-unit-of source wasm-lazy-unit)

@@ -538,7 +538,7 @@
              (lazy? (and wasm? wasm-lazy-eval? with-eval? evaluates? (not later?) (not wasm-side-module)))   ; --lazy-eval: see lazy-eval-item
              ;; For that we need to know what eval.scm assigns, and in the second file we need only it.
              (real-eval (if (or later? (and wasm-side-module evaluates?)) (r7rs-library-file "eval.scm" 'in-program) '()))
-             (unit-items (if lazy? (r7rs-library-file "eval.scm" 'in-program) '()))
+             (unit-items (if lazy? (append (r7rs-library-file "eval.scm" 'in-program) (r7rs-library-file "eval-constants.scm" 'in-program)) '()))
              (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
                                (lazy? (r7rs-library-file "eval-lazy.scm" 'in-program))
                                (later? (cons (list 'define '%eval-file (list 'quote wasm-eval-file))
