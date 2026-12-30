@@ -4,7 +4,7 @@ name: web-smoke
 
 on:
   push:
-    branches: [gambit-try-side]
+    branches: ['gerbil-try-*']
     paths: [".github/workflows/web-smoke.yml", "tests/gerbil/web/**"]
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
       - name: The package, and what it is tried with
         run: |
           SCM=$PWD/tests/gerbil/web/smoke/scm GERBIL=$PWD/gerbil-src sh tests/gerbil/web/wasm.sh out/wasm
-          sh tests/gerbil/web/npm/build.sh out/wasm build/compiler.wasm
+          GERBIL=$PWD/gerbil-src sh tests/gerbil/web/npm/build.sh out/wasm build/compiler.wasm
           mkdir -p smoke
           cp -r tests/gerbil/web/npm/package.json tests/gerbil/web/npm/index.js tests/gerbil/web/npm/dist smoke/
           cp -r tests/gerbil/web/smoke/smoke.mjs tests/gerbil/web/smoke/modules tests/gerbil/web/smoke/std smoke/
