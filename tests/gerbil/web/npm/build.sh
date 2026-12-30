@@ -20,4 +20,5 @@ cp "$here"/../../gambit*.s* "$dist/work/"
 cold=$(mktemp -d "$root/build/cold.XXXXXX"); trap 'rm -rf "$cold"' EXIT; trap 'exit 1' HUP INT TERM
 sh "$here/../../cold-list.sh" "$cold"
 cp "$cold/cold-runtime-web.txt" "$dist/cold.txt"
+cp "$cold/hot-runtime-web.txt" "$dist/hot.txt"
 echo '{"type": "commonjs"}' > "$dist/package.json"

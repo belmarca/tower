@@ -43,6 +43,8 @@ comm -23 started names | key | sort -u > starts
 lost=$(key < names | sort -u | comm -13 - starts | wc -l)
 [ "$lost" -eq 0 ] || echo "warning: $web: $lost names not found in this Gerbil's runtime (its own app's procedures are among them)"
 comm -23 names hot | sed 's/^/-/' > "$out/cold-runtime-web.txt"
+# for a build that ships link(): what that list keeps in the first file by name, to be added to an app's own list of what ran
+[ -z "$1" ] || { grep -v '^%main' hot || true; } > "$out/hot-runtime-web.txt"
 # What ran, as keys, for lists of what ran which were recorded before a procedure was there: see wasm-read-profile. Not the top level's
 # lambdas, which are those of each program.
 starts_file=${1:+$out/cold-starts.txt}; starts_file=${starts_file:-$root/lib/cold-starts.txt}

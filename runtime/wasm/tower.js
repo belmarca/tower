@@ -1544,13 +1544,17 @@
     // --cold-record: which procedures have run, written at the end to $TOWER_PROFILE, for --cold
     const record = module => {
         const names = WebAssembly.Module.customSections(module, "profile")[0], file = G.process && G.process.env && G.process.env.TOWER_PROFILE;
-        if (!names || !file) return;
-        process.on("exit", () => {
+        if (!names) return;
+        // the list of the procedures that have run by now
+        const ran = () => {
             const seen = new Uint8Array(exports.memory.buffer, exports["wasm-profile"].value >>> 0);
             // "!name": it ran during a call from JavaScript, which cannot wait for a second file
             const list = new TextDecoder().decode(names).split("\n").map((name, i) => name && seen[i] ? (seen[i] & 2 ? "!" : "") + name : "").filter(name => name);
-            process.getBuiltinModule("node:fs").writeFileSync(file, list.join("\n") + "\n");
-        });
+            return list.join("\n") + "\n";
+        };
+        // a page has no file: it, or its user in the console, asks
+        if (!file) { if (!G.process) G.towerColdList = ran; return; }
+        process.on("exit", () => process.getBuiltinModule("node:fs").writeFileSync(file, ran()));
     };
     let imported;                                  // what the program imports, for the cold file
     const begin = (module, instance) => {

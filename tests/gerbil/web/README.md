@@ -77,3 +77,10 @@ needs a gerbil-scheme with that branch; `tests/gerbil/gxc/build.sh` puts the sam
 gxc-driver.ss finds places with its own, which has none for a relative import of a file that is not there or a name from a macro's template. With gxc as
 WebAssembly an error raised while expanding has no place, and a form that is not closed is said to be where the file ends, not where the form starts.
 `test-errors.mjs` tries it; with `TEST_ERRORS_ALL` set it asserts the places that only LOCATE finds.
+
+## The two files of an app's own
+
+A build splits the program in two by a list of what runs at the start; ours is that of the tutorial's app. An app can record its own, with `link()` (`coldRecord`,
+`coldList`) or `gerbil-web build`: build with `--cold-record`, open the app, use what it does at its start, and take the list from the console,
+`copy(towerColdList())`, into a file; then build with `--cold-list` that file. The first file then has what the list names and what the start of our own
+app ran. A development build says what a start waits for with `--trace-waits` (the names make it larger); `serve` makes one file, where nothing waits.

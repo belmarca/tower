@@ -26,7 +26,7 @@ import { pathToFileURL } from "node:url";
 const usage = () => {
     console.error(`usage: gerbil-web new FOLDER
        gerbil-web serve [project] [--port N] [--host H]
-       gerbil-web build [project] [-o dist]
+       gerbil-web build [project] [-o dist] [--cold-list FILE] [--cold-record] [--trace-waits]
        gerbil-web preview [project] [-o dist] [--port N] [--host H]
 and, where Gerbil's sources are not in the package: --runtime DIR --std DIR`);
     process.exit(2);
@@ -207,7 +207,9 @@ async function build(project, dist, options, read = new Set(), serving = false, 
         }
         return std.get(id) ?? null;
     };
-    const result = await tower.module.link({ modules, entries, library, split: !serving, open });
+    if (options.coldList) read.add(options.coldList);
+    const result = await tower.module.link({ modules, entries, library, split: !serving, open, coldList: options.coldList,
+        coldRecord: options.coldRecord, functionNames: options.traceWaits });
     // warnings: those of the app's modules; those of Gerbil's and our own libraries are not the app's to mend
     for (const w of result.warnings)
         if (w.module === null || names.has(w.module))
@@ -255,7 +257,9 @@ async function build(project, dist, options, read = new Set(), serving = false, 
     write("main.js", `// Written by gerbil web: the JavaScript of the app, then the program
 ${imports.join("")}import * as js from ${JSON.stringify("./" + script)};
 const imports = {};
-${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}, import.meta.url).href, { js, imports });
+${given.join("")}${options.traceWaits && !serving ? `// --trace-waits
+const coldTrace = (what, name) => { if (what === "wait") console.warn("gerbil web: waited for the second file, for " + name); };
+` : ""}await tower(new URL(${JSON.stringify("./" + result.preload[0])}, import.meta.url).href, { js, imports${options.traceWaits && !serving ? ", coldTrace" : ""} });
 `);
     write("index.html", app.page.replace(app.tag, () => `<script src="./tower.js"></script><script type="module" src="./main.js"></script>`));
     took("write dist");
@@ -451,6 +455,9 @@ for (let i = 0; i < args.length; i++) {
     else if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--host") host = args[++i];
     else if (args[i] === "--sealed") options.sealed = true;
+    else if (args[i] === "--cold-list") options.coldList = path.resolve(args[++i]);
+    else if (args[i] === "--cold-record") options.coldRecord = true;
+    else if (args[i] === "--trace-waits") options.traceWaits = true;
     else if (args[i] === "--gxc") options.gxc = path.resolve(args[++i]);
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
