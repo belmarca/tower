@@ -390,8 +390,9 @@
 
 ;; What is called only directly, without a slot, and only from one other file, goes into that file too: the procedures written in wasm that only
 ;; it needs, and what takes up after a collection in its procedures. `along' is filled. We take all that have callers, then drop those that
-;; the first file or two files call, until nothing changes.
+;; the first file or two files call, until nothing changes. Not for a program that loads modules: they ask the first file for functions by name.
 (define (wasm-take-along! all file along)
+  (define needed (list (wasm-runtime-function '$wasm-cold-now)))     ; the stubs, made later, call it
   (define callers (make-table))          ; index -> the functions that call it
   (for-each (lambda (f)
               (for-each (lambda (call)
@@ -399,7 +400,8 @@
                             (table-set! callers i (cons f (table-ref callers i '())))))
                         (wasm-calls f)))
             all)
-  (let* ((candidates (filter (lambda (f) (and (= (file f) 0) (not (wasm-function-slot f)) (pair? (table-ref callers (wasm-function-index f) '()))))
+  (let* ((candidates (filter (lambda (f) (and (not wasm-with-modules?) (not (memq f needed)) (= (file f) 0) (not (wasm-function-slot f))
+                                          (pair? (table-ref callers (wasm-function-index f) '()))))
                              all))
          (guess (make-table))            ; index -> a file, or 0
          (file-or-guess (lambda (f) (let ((g (table-ref guess (wasm-function-index f) #f))) (if g g (file f))))))

@@ -340,7 +340,7 @@ command -v node >/dev/null && (
         build/tower-r7rs "$source" --library lib/ --wasm --eval-on-demand eval-demand.eval.wasm "$@" -o "$to/eval-demand.wasm" 2>>"$tmp/eval.log" &&
             build/tower-r7rs "$source" --library lib/ --wasm --base "$to/eval-demand.wasm" -o "$to/$second" 2>>"$tmp/eval.log"
     }
-    same() { rm -f "$1/eval-demand.eval.wasm"; (timeout 60 node "$loader" "$1/eval-demand.wasm" "$1" 2>&1) | cmp -s - tests/wasm/eval-demand.out; }
+    same() { rm -f "$1/eval-demand.eval.wasm"; (timeout 60 node "$loader" "$1/eval-demand.wasm" "$1" 2>&1) | diff - tests/wasm/eval-demand.out; }
     d=$tmp/eval-demand; mkdir -p "$d/record" "$d/split" "$d/callback" "$d/other" || exit 1
     program tests/wasm/eval-demand.scm "$d" eval-demand.hold && same "$d" || exit 1
     program tests/wasm/eval-demand.scm "$d/record" eval-demand.hold --cold-record &&
@@ -349,7 +349,7 @@ command -v node >/dev/null && (
     c=$d/callback
     build/tower-r7rs tests/wasm/eval-demand-callback.scm --library lib/ --wasm --eval-on-demand c.eval.wasm -o "$c/c.wasm" 2>>"$tmp/eval.log" &&
         build/tower-r7rs tests/wasm/eval-demand-callback.scm --library lib/ --wasm --base "$c/c.wasm" -o "$c/c.eval.wasm" 2>>"$tmp/eval.log" || exit 1
-    timeout 60 node "$loader" "$c/c.wasm" 2>&1 | cmp -s - tests/wasm/eval-demand-callback.out || exit 1
+    timeout 60 node "$loader" "$c/c.wasm" 2>&1 | diff - tests/wasm/eval-demand-callback.out || exit 1
     sed 's/(\* n n)/(+ n n)/g' tests/wasm/eval-demand-callback.scm >"$d/other/c.scm"
     build/tower-r7rs "$d/other/c.scm" --library lib/ --wasm --eval-on-demand c.eval.wasm -o "$d/other/c.wasm" 2>>"$tmp/eval.log" &&
         build/tower-r7rs "$d/other/c.scm" --library lib/ --wasm --base "$d/other/c.wasm" -o "$c/c.eval.wasm" 2>>"$tmp/eval.log" || exit 1
