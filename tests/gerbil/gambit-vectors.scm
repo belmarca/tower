@@ -54,7 +54,7 @@
          (define (to-list x) (elements->list (elements-of x kind 'to-list (list x)) (and low (< low 0))))
          (define (set2 x i y) (set x i y) x)    ; Gambit's ## setters return the vector
          (define-same (is2? is?) (new2 new) (make2 make) (length2 length) (ref2 ref) (from-list2 from-list) (to-list2 to-list))) ...
-       (define readers (list (cons begins from-list) ...))))))
+       (define (readers) (list (cons begins from-list) ...))))))   ; a procedure: a list would keep all of them
 (define-number-vectors number-vector-begins number-vector-readers
   (20 "#s8(" -128 127
     s8vector? |##s8vector?| s8vector |##s8vector| make-s8vector |##make-s8vector| s8vector-length |##s8vector-length| s8vector-ref |##s8vector-ref| s8vector-set! |##s8vector-set!| list->s8vector |##list->s8vector| s8vector->list |##s8vector->list|)
