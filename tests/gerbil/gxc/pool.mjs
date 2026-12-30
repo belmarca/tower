@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const scheme = text => JSON.stringify(text);
 const digest = (...parts) => { const h = crypto.createHash("sha256"); for (const p of parts) h.update(p).update("\0"); return h.digest("hex"); };
-const most = 4;                                     // more bring nothing: the imports of a library are mostly a chain
+const most = 3;                                     // more bring nothing: the imports of a library are mostly a chain
 const perWorker = 1.5e9;                            // of memory: a worker that has compiled a library has about this much
 
 // ---- what a file imports, as its text says: enough to order the work; what it really imports is asked after it is made

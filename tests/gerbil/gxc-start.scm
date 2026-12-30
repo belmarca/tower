@@ -53,6 +53,13 @@
 ;; What every module is optimized with first, the tables of the builtins and of the runtime, is loaded once, and each module gets a copy: it is the same for all, and loading it again was an eighth
 ;; of the whole work. It is in the checkpoint. Its names are numbered apart, as what comes after must not tell whether it was loaded just now.
 (define start#builtin #f)
+(define start#methods '())                           ; the method tables of its classes, which declarations change in place, as they were
+(define (start#table-copy! to from) (hash-clear! to) (hash-for-each (lambda (k v) (hash-put! to k v)) from))
+(define (start#method-tables info)
+  (let ((found '()))
+    (hash-for-each (lambda (k v) (if (gxc#!class? v) (let ((t (gxc#!class-method-table v))) (if (and t (not (assq t found))) (set! found (cons (cons t (hash-copy t)) found))))))
+                   (gxc#optimizer-info-classes info))
+    found))
 (define start#tables
   (list (cons gxc#optimizer-info-type gxc#optimizer-info-type-set!) (cons gxc#optimizer-info-classes gxc#optimizer-info-classes-set!) (cons gxc#optimizer-info-ssxi gxc#optimizer-info-ssxi-set!)
         (cons gxc#optimizer-info-methods gxc#optimizer-info-methods-set!) (cons gxc#optimizer-info-nominal-types gxc#optimizer-info-nominal-types-set!)
@@ -67,12 +74,14 @@
   (lambda (ctx)
     (let ((info (gxc#current-compile-optimizer-info)))
       (cond ((or (start#core? ctx) (> (hash-length (gxc#optimizer-info-ssxi info)) 0)) (load ctx))
-            (start#builtin (for-each (lambda (t table) ((cdr t) info (hash-copy table))) start#tables start#builtin))
+            (start#builtin (for-each (lambda (t table) ((cdr t) info (hash-copy table))) start#tables start#builtin)
+                           (for-each (lambda (p) (start#table-copy! (car p) (cdr p))) start#methods))
             (else (let ((count (%gambit-gensym-count)))
                     (%gambit-gensym-count 8000000000000)
                     (load ctx)
                     (%gambit-gensym-count count)
-                    (set! start#builtin (map (lambda (t) (hash-copy ((car t) info))) start#tables))))))))
+                    (set! start#builtin (map (lambda (t) (hash-copy ((car t) info))) start#tables))
+                    (set! start#methods (start#method-tables info))))))))
 (set! gxc#optimizer-load-builtin-ssxi (start#once gxc#optimizer-load-builtin-ssxi))
 ;; Where the program goes on, the directory, the environment and the arguments are those of the new process
 (define (start#restored!)
