@@ -4,22 +4,30 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const [dist, browser = "chromium"] = process.argv.slice(2);
+if (!fs.existsSync(path.join(dist || "", "index.html"))) { console.log(`FAILED: there is no index.html in ${dist}`); process.exit(1); }
 // drive.js without the lines that start the program there: here main.js of dist does
 const drive = fs.readFileSync(path.join(import.meta.dirname, "../webapp/drive.js"), "utf8")
     .replace(/const js = await import\("\/app\.js"\);[\s\S]*?(?=\n\s*const root =)/, "");
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json" };
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "web."));
-let child, over = false;
+let child, over = false, said = "";
+const asked = [];            // what the browser asked for, to tell why it said nothing
+// ends a program with all that it started
+const stop = child => {
+    if (process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore" });
+    else try { process.kill(-child.pid, "SIGKILL"); } catch (e) { /* it has ended */ }
+};
 const end = ok => {
     if (over) return;
     over = true;
-    try { process.kill(-child.pid, "SIGKILL"); } catch (e) { /* it has ended */ }
+    stop(child);
     setTimeout(() => { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 }); process.exit(ok ? 0 : 1); }, 200);
 };
 const server = http.createServer((request, response) => {
+    asked.push(request.url);
     if (request.method === "POST") {
         let body = "";
         request.on("data", d => body += d).on("end", () => {
@@ -41,6 +49,12 @@ const server = http.createServer((request, response) => {
 });
 server.listen(0, "127.0.0.1", () => {
     child = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking",
-        "--user-data-dir=" + profile, "http://127.0.0.1:" + server.address().port + "/"], { detached: true, stdio: "ignore" });
-    setTimeout(() => { console.log("FAILED: the page said no more for 60 s"); end(false); }, 60000);
+        ...(process.env.CI ? ["--no-sandbox"] : []), "--user-data-dir=" + profile, "http://127.0.0.1:" + server.address().port + "/"],
+        { detached: true, stdio: ["ignore", "ignore", "pipe"] });
+    child.stderr.on("data", data => said = (said + data).slice(-3000));
+    child.on("error", e => said += e.message);
+    setTimeout(() => {
+        console.log(`FAILED: the page said no more for 60 s\nasked for: ${asked.join(" ")}\nthe browser said: ${said}`);
+        end(false);
+    }, 60000);
 });

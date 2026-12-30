@@ -364,6 +364,8 @@
         (byte-set! n "IS_STRING($1) && IS_FIXNUM($2) && (word)$2 < FIX(STRING_LENGTH($1)) && BYTE_OK($3)" "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)")
         (%byte-set! n "(word)$2 < FIX(STRING_LENGTH($1)) && $3 <= FIX(255)" "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)")
         (vector-length w "IS_VECTOR($1)" "FIX(COUNT_OF($1))") (%vector-length w #f "FIX(COUNT_OF($1))")
+        (%vector-index? t #f "IS_VECTOR($1) && INDEX_OK($1, $2)")
+        (%bytes-index? t #f "IS_STRING($1) && IS_FIXNUM($2) && UNFIX($2) >= 0 && (word)UNFIX($2) < STRING_LENGTH($1)")
         (vector-ref w "IS_VECTOR($1) && INDEX_OK($1, $2)" "ELEMENT_AT($1, $2)")
         (%vector-ref w "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "ELEMENT_AT($1, $2)")
         (vector-set! n "IS_VECTOR($1) && INDEX_OK($1, $2)" "STORE(ELEMENT_AT($1, $2), $3)")
