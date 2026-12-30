@@ -78,7 +78,12 @@ async function loadCompiler() {
 
 // keep: a directory that gets what the compiler is given, to compile it with native tools as well
 export async function link({ modules, entries, library, keep }) {
-    const found = await collect(modules, entries, library), linked = await runLinker(found, entries);
+    let last = performance.now();
+    const timings = {}, took = name => { const now = performance.now(); timings[name] = now - last; last = now; };
+    const found = await collect(modules, entries, library);
+    took("collect");
+    const linked = await runLinker(found, entries);
+    took("link");
     const { warnings, errors } = linked, manifest = JSON.parse(linked.manifest);
     const nothing = { files: [], manifest, preload: [], imports: [], warnings, errors };
     if (errors.length) return nothing;
@@ -92,6 +97,7 @@ export async function link({ modules, entries, library, keep }) {
         }
     const made = await (await (compiler ||= loadCompiler())).compile(linked.program,
         { name: "app", files: inputs, coldList: "cold.txt", ...(linked.files && { fileList: "app.files" }) });
+    took("compile");
     const said = made.diagnostics.map(d => ({ module: d.file ?? null, importer: null, message: d.message, severity: d.severity }));
     if (!made.ok) return { ...nothing, errors: said.filter(d => d.severity === "error").map(({ severity, ...d }) => d) };
     const program = JSON.parse(new TextDecoder().decode(made.files["app.json"])).program, stem = program.slice(0, -".wasm".length);
@@ -104,6 +110,6 @@ export async function link({ modules, entries, library, keep }) {
     return {
         files, manifest, preload: [program, stem + ".cold.wasm"].filter(has),
         imports: linked.imports.map(({ file, ...i }) => ({ ...i, fileName: file === null ? program : stem + "." + file + ".wasm" })),
-        warnings, errors,
+        warnings, errors, timings,
     };
 }
