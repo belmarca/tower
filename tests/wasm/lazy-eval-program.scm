@@ -1,5 +1,6 @@
-;;; eval when it is first used (--eval-on-demand, docs/SIDE-MODULES.md): the evaluator and what the program's own code does not use are in
-;;; a second file. The argument is the directory of the program; the second file is there as "eval-demand.hold" and not yet under its name.
+;;; eval in a file of its own (--lazy-eval, docs/SIDE-MODULES.md), in a program with state, types, threads and symbols of its own, which
+;;; evaluated code shares. The argument is the directory of the program; the file is there as "lazy-eval-program.hold" and not yet under
+;;; its name. The names of the program are program.wasm and program.eval.wasm.
 (import (scheme base) (scheme write) (scheme file) (scheme eval) (scheme repl) (scheme process-context) (tower threads) (srfi 18))
 
 (define directory (cadr (command-line)))
@@ -33,9 +34,9 @@
 
 ;; The file is not there: an error that can be caught, and the next call fetches again
 (show (car (try (lambda () (ev '(+ 1 2))))))
-(call-with-port (open-binary-input-file (file "eval-demand.hold"))
+(call-with-port (open-binary-input-file (file "lazy-eval-program.hold"))
   (lambda (in)
-    (call-with-port (open-binary-output-file (file "eval-demand.eval.wasm"))
+    (call-with-port (open-binary-output-file (file "program.eval.wasm"))
       (lambda (to)
         (let loop () (let ((b (read-bytevector 65536 in))) (unless (eof-object? b) (write-bytevector b to) (loop))))))))
 

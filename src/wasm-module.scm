@@ -30,9 +30,7 @@
                                 (map (lambda (g) (list (car g) (cadr g))) wasm-globals)
                                 (map (lambda (name) (wasm-function-signature (wasm-runtime-function name))) (wasm-runtime-names))
                                 (list wasm-more-base wasm-base wasm-modules-table)
-                                wasm-program-assigned wasm-program-libraries wasm-program-own-names))
-                   ;; The second file of --eval-on-demand has copies of the program's own procedures: it fits the one program it was made with.
-                   (if wasm-eval-file (write wasm-eval-digest))))))
+                                wasm-program-assigned wasm-program-libraries wasm-program-own-names))))))
 ;; (name . number of parameters) of the procedures of the library that have code here: modules call them as what they import.
 (define (wasm-exported-entries)
   (map (lambda (name) (cons name (table-ref wasm-parameter-counts name #f)))
@@ -47,28 +45,8 @@
     (with-output-to-string
      (lambda () (write (append (list 'tower-base (wasm-interface-hash) wasm-program-assigned wasm-program-libraries wasm-program-own-names
                                      (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (wasm-exported-entries))
-                                     (and (pair? names-to-keep) (map symbol->string names-to-keep)))
-                               ;; --eval-on-demand: the variables, and the procedures without one that are objects.
-                               (if wasm-eval-file (list (map symbol->string wasm-eval-has) (map symbol->string wasm-eval-procedures)) '()))))))
-  ;; With --eval-on-demand the program is for the web: what only the compiler of the second file reads is in a file beside it.
-  (if wasm-eval-file
-      (begin (let ((out (open-output-file (string-append wasm-output-name ".interface"))))
-               (write-string interface out)
-               (close-output-port out))
-             (list (cons "tower" (string-append "(tower-base " (number->string (wasm-interface-hash)) " )"))))
-      (list (cons "tower" interface))))
-
-;; The second file of --eval-on-demand does not compile again what the program has as code: it takes the program's procedure objects, which are
-;; all in one vector, so that they cost a few words each and no names. Those that the program only calls directly get their object here. Where
-;; the program uses one as a value, it has the object already, and it is the same one under the name in both files.
-(define (wasm-note-eval-procedures!)
-  (define (worth-taking? name)          ; a body of a few bytes costs less in the second file than an object here
-    (let ((f (and (table-ref wasm-eval-code name #f) (table-ref wasm-entries name #f))))
-      (and f (wasm-function-code f) (>= (wasm-bytes-fill (wasm-function-code f)) 50))))
-  (set! wasm-eval-procedures (filter (lambda (name) (or (table-ref (image-closures c-image) name #f) (worth-taking? name))) wasm-eval-procedures))
-  (let ((vector (image-object! (image-data c-image) 2 (map (lambda (name) (image-closure! c-image name)) wasm-eval-procedures)))
-        (symbol (image-symbol! c-image '%eval-closures)))
-    (array-put! (image-symbols-array c-image) (+ (cadr symbol) 1) vector)))
+                                     (and (pair? names-to-keep) (map symbol->string names-to-keep))))))))
+  (list (cons "tower" interface)))
 
 ;; The section "tower" of a program, as a datum. Names of entries are strings: one may start with ##.
 (define (wasm-read-interface path)
@@ -81,7 +59,7 @@
     (let* ((id (byte!)) (size (number!)) (end (+ position size)))
       (if (and (= id 0) (let ((n (number!))) (let ((name (substring bytes position (+ position n)))) (set! position (+ position n)) (string=? name "tower"))))
           (let ((l (cdr (read (open-input-string (substring bytes position end))))))
-            (if (pair? (cdr l)) l (cdr (read (open-input-string (read-file (string-append path ".interface")))))))
+            l)
           (begin (set! position end) (loop))))))
 
 ;; ---- A module ------------------------------------------------------------------------------------------------------------
