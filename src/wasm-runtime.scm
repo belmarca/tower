@@ -47,6 +47,15 @@
 (define wasm-debug #f)
 (define (wasm-debug-apart?) (and (memq wasm-debug '(file none)) #t))
 (define (wasm-debug-globals) '((wasm-debug-there i 0 #t)))
+;; --snapshot: a program can be saved when it says so, and another process goes on from there (runtime/wasm/snapshot.mjs). What is saved is the
+;; memory and these globals; those of `reset' begin anew, as they hold times or a wish of the loader. Every global that can be set is in one of the
+;; two lists: whoever adds one has to say, or the build stops.
+(define wasm-snapshot? #f)
+(define wasm-snapshot-saved
+  '(argc who high dynamic thread gambit-beat open-end limit quiet alarms leaving turns polls ranked here root kept checkpoint-sp
+    space spare size wanted collections live table slots known-symbols free-place free-place-end data-end symbols symbol-count
+    crowded back-sp back-hp inside depth base idle aside descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
+(define wasm-snapshot-reset '(wish since gambit-beat-at breathed))
 (define (wasm-packed-globals at) `((wasm-packed-at i ,at #f)))     ; the run of the static data that is not unpacked yet: see wasm-pack.scm
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
 (define (wasm-cold-globals record) `((wasm-profile i ,record #f)))
@@ -89,7 +98,7 @@
 (define wasm-self-base-field 5) (define wasm-self-rank-field 6) (define wasm-self-lent-field 9) (define wasm-mutex-state-field 2)
 (define (wasm-runtime-globals data-end symbols symbol-count descriptions code-table code-count names-from names-to)
   `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (gambit-beat L 5) (gambit-beat-at L 0) (open-end L #x95)
-    (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
+    (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0) (checkpoint-sp i 0)            ; threads
     (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0) (live i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
@@ -275,7 +284,25 @@
                (set n (i32.load 0 (i 24)))
                (if (i32.eqz n) ((global.set wasm-debug-there (i 1)) (call $adopt-described)))
                ,(wasm-return-word (wasm-fix '(i64.extend_i32_s n))))))
-     (_resume () "" () (i32.store 0 (i ,wasm-left) (i 0))
+     ;; (%wasm-checkpoint), --snapshot: 0 if nobody saves; -1 while another thread is ready or waits. Else the program returns to its loader, with the
+     ;; whole of its stack in memory, is saved, and goes on here by _resume, or in another process that was given what was saved; there the result is 1.
+     ,@(if (not wasm-snapshot?) '()
+           `((procedure (%wasm-checkpoint) ()
+               (if (i32.or (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))
+                           (i32.or ,(wasm-table-count-of wasm-sleepers) ,(wasm-table-count-of wasm-waiters)))
+                   (,(wasm-return-word (wasm-fix '(l -1)))))
+               (drop (call path_readlink (i -9) (i 0) (i 0) (i 0) (i 0) (i 24)))
+               (if (i32.eqz (i32.load 0 (i 24))) (,(wasm-return-word '(l 0))))
+               ;; What is free is left out of what is saved, as zeros are: the other space, and between the heap and the stack
+               (memory.fill (global.get spare) (i 0) (global.get size))
+               (memory.fill hp (i 0) (i32.sub sp hp))
+               (global.set checkpoint-sp sp) (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 1))
+               (return))))
+     (_resume () "" ,(if wasm-snapshot? '((sp i) (hp i)) '()) (i32.store 0 (i ,wasm-left) (i 0))
+       ,@(if (not wasm-snapshot?) '()
+             `((if (global.get checkpoint-sp)
+                   ((set sp (global.get checkpoint-sp)) (set hp (global.get kept)) (global.set checkpoint-sp (i 0))
+                    ,(wasm-return-word (wasm-fix '(l 1)))))))
        ,@(if (null? js-functions) '()
              '((global.set breathed (l 0))
                (if (i64.ne (global.get aside) (l 5)) ((return_call $go-on (global.get kept))))))
@@ -413,6 +440,8 @@
        (if (choose i new (choose i (i32.ne new old) (i32.gt_u (i32.shl old-size (i 1)) (i32.sub (global.get free-place-end) (global.get free-place))) (i 0)) (i 0))
            ((global.set free-place old) (global.set free-place-end (i32.add old (i32.shl old-size (i 1))))
             (memory.fill old (i 0) (i32.shl old-size (i 1)))))
+       ,@(if (not wasm-snapshot?) '()       ; spaces that have been given up are zeros, too
+             '((if (choose i new (i32.ne new old) (i 0)) ((memory.fill old (i 0) (i32.shl old-size (i 1)))))))
        (global.set collections (i32.add (global.get collections) (i 1)))
        ;; If more than 3/8 of a space is alive, it should be three times as large as that: a collection then takes about as long as filling the rest.
        (set new (global.get size))
