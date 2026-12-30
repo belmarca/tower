@@ -139,6 +139,23 @@ async function compilerOf(project, options) {
     return file => gxc.compile(file);
 }
 
+// An error as the terminal and the page show it. One that says where it is (file, line, column, from 1, the column in characters: gxc.mjs, and
+// gerbil-scheme from its branch scheme-error-location): the place first, the line with a mark under the column, then what is wrong. Else its text.
+function describe(e) {
+    if (!(e.file && e.line)) return e.message;
+    // of the compiler's report, what says what is wrong: not its head, the place again, or the backtrace
+    const what = e.message.split("\n--- continuation backtrace")[0].split("\n").filter(l => l.trim() && !/\*\*\* ERROR IN /.test(l) && !/\.ss: *$/.test(l))
+        .map(l => l.replace(/^--- /, "")).join("\n");
+    let line;
+    try { line = fs.readFileSync(e.file, "utf8").split(/\r\n|\n|\r/)[e.line - 1]; } catch { /* not a file of this machine */ }
+    const shown = path.relative(process.cwd(), e.file);
+    const at = `${shown && !shown.startsWith("..") ? shown : e.file}:${e.line}:${e.column}: error`;
+    if (line === undefined || !line.trim()) return `${at}\n${what}`;
+    // tabs stay tabs under the line, so that the mark is under its column whatever their width
+    const under = Array.from(line).slice(0, e.column - 1).map(c => c === "\t" ? "\t" : " ").join("");
+    return `${at}\n  ${line}\n  ${under}^\n${what}`;
+}
+
 // What it read is added to read, which keeps it when the build fails, too. serving: no sizes, and nothing is noted.
 async function build(project, dist, options, read = new Set(), serving = false, open = undefined) {
     const times = {};
@@ -403,7 +420,7 @@ async function serve(project, options, port, host) {
             console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s${compiled ? ` (compiled: ${compiled.join(" ") || "nothing"})` : ""}: ` +
                 Object.entries(times).filter(([, v]) => v >= 50).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
         } catch (e) {
-            live.error = e.message;
+            live.error = describe(e);
             console.error(live.error);
         }
         seen = state();
@@ -469,5 +486,5 @@ process.chdir(project);                 // the compiler keeps its cache in the n
 try {
     if (command === "serve") await serve(project, options, port, host);
     else await build(project, path.resolve(dist ?? "dist"), options);
-} catch (e) { console.error(e.message); process.exit(1); }
+} catch (e) { console.error(describe(e)); process.exit(1); }
 process.exit(0);
