@@ -214,6 +214,9 @@ One program in two files. `--cold-record` makes a program that notes which proce
 `--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
 that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. A list of such lines alone says what is cold, and everything else is hot: what a library knows of all programs that are built on it. `tests/gerbil/cold-runtime.txt` is one for Gerbil's runtime and our (gambit): what a program of two lines does not call (`GERBIL=directory make gerbil-cold-list` writes it anew). A web app's start runs more of the runtime; `cold-runtime-web.txt` is the list for it. A list's names have none of the numbers that gxc and the compiler make, so another build of the program keeps them; `name 2/5 file.scm` is the second of five procedures of one name from that file. Where the program has another number of them, the one of the list may be any of those as far from its place as the numbers differ, and these are all taken as it says; the build says so. A list of before has no file and, older still, the lambdas of the top level with their numbers: it is read too, and the names that gxc numbered say how far those numbers have moved. Names of the list that the program does
 
+A build removes the files that the build before left beside its first file and that it does not write itself, those that carry that build's digest, and
+warns of files of older builds of the same name. It touches no other file.
+
 A big constant table of the top level that nothing assigns, say one of `lib/r7rs/unicode.scm` or a vector of yours, would stay in the first file, as the top level gives the variable its value. With `--cold` and `--no-eval` the compiler makes it a procedure that is not inlined, named as the variable, unless the list says that it is read at a start: then the data go to the second file unless something of the first one needs them. Reading such a table costs a call, so float functions in two files are up to 30% slower; one file and the C back end are as before.
 not have mean that it is stale: the build says how many of how many, with the first of them, goes on with the others, and is an error only if
 it has none of them.
@@ -278,6 +281,11 @@ A handler runs only when something fails, so no recording sees it: with a `!` pr
 error path as a whole, `raise`, `with-exception-catcher` and the handlers, what they call and the lambdas in all of these. Record the clicks and other events whose handlers are `sync`. One that was not recorded and finds the second file not there raises an error in its
 caller, so the event's own action still happens, and the console says which procedure was needed; the program goes on. What raises and reports
 errors is never cold.
+
+A list of what ran cannot name a procedure of the library that came, or was renamed, after its recording; one that runs at every start would make
+each start wait for the second file. So the procedures of the library which ran at the start of the tutorial's web app (`lib/cold-starts.txt`) are not cold
+either, where such a list names none of their name. `tests/gerbil/cold-list.sh` writes that file anew at each release, from the start that
+`tests/gerbil/web-start.sh record` records in a browser; `web-start.sh check` fails if the app's start waits.
 
 In a page: tower.js compiles an address with `compileStreaming` (so the server says `application/wasm`), a page preloads the first file with
 `<link rel="preload" href="app.wasm" as="fetch" crossorigin>`.

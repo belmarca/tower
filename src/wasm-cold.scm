@@ -318,6 +318,11 @@
     (if (eqv? mark #\!) (set! during-calls (cons name during-calls)))
     (table-set! (if (eqv? mark #\-) forced hot) name #t))
   (define (lost! name) (set! lost (cons name lost)))
+  ;; A name that is lost may be a (case-lambda ...) now: its procedures are name:clause1 and so on.
+  (define (clauses mark name)
+    (if (not (eqv? mark #\-))
+        (let ((prefix (string-append name ":clause")))
+          (for-each (lambda (c) (if (string-prefix? prefix c) (take! mark c))) (table-keys candidates)))))
   (define (group key)
     (if (not groups) (set! groups (wasm-name-groups candidates)))
     (table-ref groups key '()))
@@ -340,7 +345,7 @@
                (if (not (eqv? mark #\-)) (set! only-cold? #f))
                (cond ((and moved (not (eqv? mark #\-)) (moved name))
                       => (lambda (may)
-                           (if (null? may) (lost! name) (for-each (lambda (now) (take! mark now)) may))
+                           (if (null? may) (begin (lost! name) (clauses mark name)) (for-each (lambda (now) (take! mark now)) may))
                            (read (cdr l) later)))
                      ((table-ref candidates name #f) (table-set! exact name #t) (take! mark name) (read (cdr l) later))
                      (else (read (cdr l) (cons (cons mark name) later)))))))))
@@ -379,10 +384,25 @@
   (for-each (lambda (key)
               (let ((entries (sort (table-ref loose key '()) (lambda (a b) (wasm-numbers<? (car a) (car b)))))
                     (free (filter (lambda (name) (not (table-ref exact name #f))) (group key))))
-                (cond ((null? (group key)) (for-each (lambda (e) (lost! (cddr e))) entries))
+                (cond ((null? (group key)) (for-each (lambda (e) (lost! (cddr e)) (clauses (cadr e) (cddr e))) entries))
                       ((= (length entries) (length free)) (for-each (lambda (e name) (take! (cadr e) name)) entries free))
                       (else (table-set! doubtful key #t)))))
             (sort (table-keys loose) string<?))
+  ;; A list of what ran does not say what it could not know: a procedure of the library that came or was renamed after the recording, and that
+  ;; runs at every start, would be in the second file, and each start would wait for it. So those that ran at the start of our own program
+  ;; (lib/cold-starts.txt, written by tests/gerbil/cold-list.sh) are hot too, where the list names none of their key.
+  (if (and wasm-cold-names (not only-cold?))
+      (let ((starts (string-append library-directory "cold-starts.txt")) (named (make-table)))
+        (define (key name) (let ((numbered (wasm-numbered-name name))) (if numbered (car numbered) (car (wasm-name-key name)))))
+        (for-each (lambda (l)
+                    (if (not (string=? l ""))
+                        (table-set! named (key (if (memv (string-ref l 0) '(#\- #\!)) (substring l 1 (string-length l)) l)) #t)))
+                  lines)
+        (if (file-exists? starts)
+            (for-each (lambda (k)
+                        (if (not (or (string=? k "") (table-ref named k #f)))
+                            (for-each (lambda (name) (table-set! hot name #t)) (group k))))
+                      (map string-trim (string-split (read-file starts) #\newline))))))
   ;; A list of "-name" lines alone says what is cold, and all else is hot: for what a library knows of all programs.
   (if (and only-cold? (> names 0))
       (for-each (lambda (name) (if (not (table-ref forced name #f)) (table-set! hot name #t))) (table-keys candidates)))
@@ -869,3 +889,74 @@
     (cond ((null? l) (reverse (finished)))
           ((and (pair? run) (= (wasm-function-slot (car l)) (+ (wasm-function-slot (car run)) 1))) (loop (cdr l) (cons (car l) run) segments))
           (else (loop (cdr l) (list (car l)) (finished))))))
+
+;; ---- What earlier builds of the same name left beside the first file ----------------------------------------------
+
+;; A split program is many files. One that this build does not write again stays, and whoever copies or measures the folder takes it along.
+;; Those that are surely ours go: the section "files" of the first file that was there before names them, and each carries that build's digest.
+;; Others of our kind, of a build before that one, are named in a warning. Nothing else in the folder is touched. With names that a digest
+;; makes (--hashed-names, --cold-digest-name) earlier builds are kept on purpose.
+(define (wasm-find-bytes s wanted)       ; the last place of wanted in s, or #f
+  (let ((n (string-length wanted)))
+    (let loop ((i (- (string-length s) n)))
+      (cond ((< i 0) #f)
+            ((and (char=? (string-ref s i) (string-ref wanted 0)) (string=? (substring s i (+ i n)) wanted)) i)
+            (else (loop (- i 1)))))))
+;; What follows the name of a custom section, to the end of the file: #f if there is no such section. Ours hold their text as it is, without its
+;; length, and "cold" is the last one.
+(define (wasm-section-of bytes name)
+  (let* ((mark (string-append (string (integer->char (string-length name))) name))
+         (at (wasm-find-bytes bytes mark)))
+    (and at (substring bytes (+ at (string-length mark)) (string-length bytes)))))
+(define (wasm-digest-of bytes)           ; without the " name" of the first file of --cold-digest-name
+  (let ((text (wasm-section-of bytes "cold")))
+    (and text (car (string-split text #\space)))))
+;; What the first file at `output' says of the files beside it: (digest name ...), or #f.
+(define (wasm-old-build output)
+  (and (string-suffix? ".wasm" output) (file-exists? output)
+       (let* ((bytes (read-file output)) (digest (wasm-digest-of bytes)))
+         (and digest
+              (cons digest
+                    (cons "cold"
+                          ;; lines "NUMBER NAME ...", and then what follows the section
+                          (let loop ((l (let ((files (wasm-section-of bytes "files"))) (if files (string-split files #\newline) '()))) (names '()))
+                            (let ((words (if (pair? l) (string-split (car l) #\space) '())))
+                              (if (and (pair? words) (pair? (cdr words)) (string->number (car words)))
+                                  (loop (cdr l) (cons (cadr words) names))
+                                  names)))))))))
+;; Is it a file beside the first one? It takes the memory of the first, from "main", and says which build it is of.
+(define (wasm-second-file? bytes) (and (wasm-find-bytes bytes (string-append (string (integer->char 4)) "main" (string (integer->char 6)) "memory")) #t))
+
+(define (wasm-say-files what names)
+  (if (pair? names) (write-string (string-append what (string-append* (map (lambda (n) (string-append " " n)) (reverse names))) "\n") stderr)))
+;; A program "stem.other" beside us has files that begin as ours do: those of a first file that is there are its.
+(define (wasm-anothers? start name)
+  (let loop ((i 0))
+    (and (< i (string-length name))
+         (or (and (char=? (string-ref name i) #\.)
+                  (let ((first (string-append start (substring name 0 i) ".wasm")))
+                    (and (file-exists? first) (not (wasm-second-file? (read-file first))))))
+             (loop (+ i 1))))))
+(define (wasm-clear-leftovers! output old)
+  (if (string-suffix? ".wasm" output)
+      (let* ((stem (substring output 0 (- (string-length output) 5)))
+             (directory (let loop ((i (- (string-length stem) 1)))
+                          (cond ((< i 0) "") ((char=? (string-ref stem i) #\/) (substring stem 0 (+ i 1))) (else (loop (- i 1))))))
+             (prefix (string-append (substring stem (string-length directory) (string-length stem)) "."))
+             (now (let ((bytes (and (file-exists? output) (read-file output)))) (and bytes (wasm-digest-of bytes))))
+             (gone '()) (stale '()))
+        (for-each
+         (lambda (entry)
+           (let ((path (string-append directory entry)))
+             (if (and (string-prefix? prefix entry) (string-suffix? ".wasm" entry) (> (string-length entry) (+ (string-length prefix) 5))
+                      (not (member path wasm-files-written))
+                      (eq? (file-type path) 'file))
+                 (let* ((bytes (read-file path)) (digest (and (wasm-second-file? bytes) (wasm-digest-of bytes)))
+                        (name (substring entry (string-length prefix) (- (string-length entry) 5))))
+                   (cond ((or (not digest) (equal? digest now) (wasm-anothers? (string-append directory prefix) name)) #f)
+                         ((and old (equal? digest (car old)) (member name (cdr old)))
+                          (delete-file path) (set! gone (cons entry gone)))
+                         (else (set! stale (cons entry stale))))))))
+         (list-directory (if (string=? directory "") "." directory)))
+        (wasm-say-files "note: removed the files of the build before which this one does not have:" gone)
+        (wasm-say-files (string-append "warning: " (if (string=? directory "") "." directory) " has files of other builds of this name, remove them:") stale))))

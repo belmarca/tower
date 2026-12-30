@@ -26,11 +26,25 @@ node -e 'const fs = require("node:fs"), m = new WebAssembly.Module(fs.readFileSy
 sed 's/^!//' profile | sort -u > ran
 comm -23 names ran | sed 's/^/-/' > "$out/cold-runtime.txt"
 # For a web app, whose start runs more of the runtime (web-start.txt, recorded from the tutorial's): a page must not wait for the cold file.
-# web-start.txt's numbers may be of another Gerbil, so all procedures of one key that it names are hot.
+# A name of web-start.txt that is here is that procedure. One that is not, as its numbers are of another Gerbil, makes all of its key hot.
 key() { sed 's/^!//; s| [0-9]*/[0-9]*.*$||'; }
-key < "$here/web-start.txt" | sort -u > starts
-{ cat ran; awk 'NR == FNR { said[$0] = 1; next } { k = $0; sub(" [0-9]+/[0-9]+.*$", "", k); if (k in said) print }' starts names; } | sed 's/^!//' | sort -u > hot
+# web-start.txt is recorded anew from the tutorial's app in a browser, where that can be done: web-start.sh needs a built Gerbil ($GERBIL_BUILT,
+# else $GERBIL), gerbil-doc ($GERBIL_DOC) and a browser. Else the one that is here is used.
+web=$here/web-start.txt
+if GERBIL=${GERBIL_BUILT:-$GERBIL} sh "$here/web-start.sh" record "$tmp/web-start.txt" > web.log; then
+    web=$tmp/web-start.txt; [ -n "$1" ] || cp "$web" "$here/web-start.txt"
+else
+    [ $? = 3 ] || { cat web.log; exit 1; }
+    echo "cold-list.sh: web-start.txt is not recorded anew (GERBIL_BUILT, GERBIL_DOC, a browser)"
+fi
+sed 's/^!//' "$web" | sort -u > started
+comm -23 started names | key | sort -u > starts
+{ cat ran; comm -12 started names; awk 'NR == FNR { said[$0] = 1; next } { k = $0; sub(" [0-9]+/[0-9]+.*$", "", k); if (k in said) print }' starts names; } | sed 's/^!//' | sort -u > hot
 lost=$(key < names | sort -u | comm -13 - starts | wc -l)
-[ "$lost" -eq 0 ] || echo "warning: $here/web-start.txt: $lost names not found in this Gerbil's runtime (its own app's procedures are among them)"
+[ "$lost" -eq 0 ] || echo "warning: $web: $lost names not found in this Gerbil's runtime (its own app's procedures are among them)"
 comm -23 names hot | sed 's/^/-/' > "$out/cold-runtime-web.txt"
+# What ran, as keys, for lists of what ran which were recorded before a procedure was there: see wasm-read-profile. Not the top level's
+# lambdas, which are those of each program.
+starts_file=${1:+$out/cold-starts.txt}; starts_file=${starts_file:-$root/lib/cold-starts.txt}
+grep -v '^%main' hot | key | sort -u > "$starts_file"
 echo "$out/cold-runtime.txt: $(wc -l < "$out/cold-runtime.txt") of $(wc -l < names) procedures are cold"
