@@ -1533,7 +1533,11 @@
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
   (emit "\n")
-  (if (and native-note (pair? linkage))
+  (if (and native-note native-object?)
+      (emit "__attribute__((used, section(\".tower_note\"))) static const char tower_object_note[] = {"
+            (string-append* (map (lambda (c) (string-append (number->string (char->integer c)) ",")) (string->list native-note)))
+            "0};\n"))
+  (if (and native-note (not native-object?) (pair? linkage))
       (emit "__attribute__((used, visibility(\"default\"))) const char " (if native-module? "tower_module_note" "tower_host_note") "[] = {"
             (string-append* (map (lambda (c) (string-append (number->string (char->integer c)) ",")) (string->list native-note)))
             "0};\n"))

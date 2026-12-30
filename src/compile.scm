@@ -426,7 +426,9 @@
   (if shared-globals? (set-global-sets! (global-info '%uncaught) 1))   ; the program that is made of this, or loads it, does
   (if (loadable-module?)                     ; what the program has set up, it has: and of the literals only those that are still mentioned
       (without-unused-literals (cdr (optimize-parts (linkable library) program kept-names optional)))
-      (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional))))
+      (if (pair? module-objects)
+          (without-unused-literals (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional)))
+          (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional)))))
 
 ;; What a module needs of the library, after all passes: they add calls of their own. Any mention of a name counts, which may be a few
 ;; more than are used.

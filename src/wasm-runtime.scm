@@ -33,6 +33,11 @@
 ;; The same for C (docs/MODULES.md, "Modules loaded into a program"): --loadable-module file.scm -o file.so; the program is one built --with-modules.
 (define native-module? #f)
 (define native-abi #f)                        ; --native-abi: what a module and its program must agree on (bin/tower)
+(define native-object? #f)                    ; a module to be linked into an executable: an object, not a shared object
+(define object-part #f)                       ; gambit or eval: the module is that part of a --gambit program
+(define module-objects '())                   ; the objects to link with this program, in the order their top levels run
+(define object-name #f)                        ; of the table of the object that is made, different for each: the program's refers to it
+(define object-names '())                     ; and the names of their tables
 (define native-note #f)                       ; what the C says for the loader (runtime/c/module.c): lines, the first "tower-abi:..."
 (define (loadable-module?) (or native-module? (and wasm-side-module #t)))
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.

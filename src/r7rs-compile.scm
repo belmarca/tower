@@ -248,26 +248,86 @@
 ;; program are plain variables, found when it is loaded. What it imports, the program must have; only the module's own definitions are compiled.
 (define (compile-r7rs-native-module path)
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
-  (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
+  (set! module-mark (case object-part ((gambit) "g.") ((eval) "e.") (else (string-append (number->string (content-hash (read-file path))) "."))))
+  (set! object-name (string->symbol (string-append "object." module-mark)))
   (set! literal-prefix (string-append "literal:" module-mark))
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
       (set! optional-names '()) (set! keep-all? #t) (set! shared-globals? #t)
-      (set! kept-names (defined-names module-items))
-      ;; As written, before anything is inlined
-      (note-facts (library-mentions (append library module-theirs) module-items #f) (defined-names module-items))
-      (compile-module (append library (without-definitions (defined-again module-theirs) module-theirs)) (append literals module-items)))))
+      (let* ((theirs (if object-part '() module-theirs))         ; described here; in the object of a part, ours
+             (items (case object-part
+                      ((gambit) (append (list '(set-global! %uncaught (global r7:uncaught))) module-theirs))
+                      ((eval) (r7rs-library-file (if no-eval? "no-eval.scm" "eval.scm") 'in-program))
+                      (else module-items)))
+             (literals (if (eq? object-part 'eval) (reverse literal-items) literals)))
+        (set! kept-names (defined-names items))
+        ;; As written, before anything is inlined
+        (note-facts (library-mentions (append library theirs) items #f) (defined-names items))
+        (compile-module (append library (without-definitions (defined-again theirs) theirs)) (append literals items))))))
 ;; What the loader compares (runtime/c/module.c), one fact to a line. v name: a variable of the library; the program says which it assigns, the module
 ;; which it uses, so maybe directly or inlined: the two must not meet. l name hash: a library; the module's must be the program's. d name: what the
 ;; program or module defines, but names with a #; they must not meet.
 (define (note-facts variables defines)
   (define (lines kind names) (map (lambda (n) (string-append kind " " (symbol->string n) "\n")) names))
   (set! native-note
-        (string-append* (cons (string-append "tower-abi:" (or native-abi "") "\n")
+        (string-append* (cons (string-append (if native-object? (string-append "tower-object\nm " (symbol->string object-name) "\n") "")
+                                             "tower-abi:" (or native-abi "") "\n")
                               (append (lines "v" variables)
+                                      ;; all it defines: the program that it is linked with must mean the same by these names
+                                      (if (eq? object-part 'gambit) (lines "a" defines) '())
                                       (map (lambda (name) (string-append "l " (with-output-to-string (lambda () (write name))) " " (number->string (library-hash name)) "\n"))
                                            (table-keys library-forms))
                                       (lines "d" (filter global-name? defines)))))))
+;; What `tower -s' checks of the objects that it links: as module.c does for a module that is loaded, and as early.
+(define (check-objects notes library program)
+  (define names (make-table))              ; defined by an object or the program -> which
+  (define elsewhere (make-table))
+  (define assigned (map symbol->string (library-mentions (append library module-theirs) program #t)))
+  (define (define! name where)
+    (let ((other (table-ref names name #f)))
+      (if (and other (not (equal? other where))) (error (string-append other " and " where " both define:") name))
+      (table-set! names name where)))
+  (for-each (lambda (note path)
+              (let ((abi (map (lambda (l) (car l)) (filter (lambda (l) (string-prefix? "tower-abi:" (car l))) note))))
+                (if (not (equal? abi (list (string-append "tower-abi:" (or native-abi "")))))
+                    (error "compiled by another Tower, C compiler or collector than this program:" path)))
+              (for-each (lambda (name)
+                          (if (member name assigned) (error (string-append path " may have in its code the value of a variable that the program assigns:") name)))
+                        (of-kind "v" note))
+              (for-each (lambda (l)
+                          (if (not (member (cadr l) external-libraries))
+                              (error (string-append path " imports a library that the (gambit) object does not have:") (cadr l))))
+                        (filter (lambda (l) (string=? (car l) "l")) note))
+              (for-each (lambda (name) (define! name path)) (of-kind "d" note))
+              (for-each (lambda (name) (table-set! elsewhere name #t)) (of-kind "a" note)))
+            notes module-objects)
+  (for-each (lambda (name) (define! (symbol->string name) "the program"))
+            (filter global-name? (defined-names (remove (lambda (i) (memq i theirs-elsewhere)) program))))
+  (for-each (lambda (name)
+              (if (not (table-ref elsewhere (symbol->string name) #f))
+                  (error "the (gambit) object does not have what this program means by:" name)))
+            (defined-names theirs-elsewhere)))
+
+;; What an object says, a line each, as lists (kind word ...); see note-facts.
+(define (object-note path)
+  (let* ((bytes (read-file path)) (start (string-search bytes "tower-object\n")))
+    (if (not start) (error "this is not an object of tower --loadable-module:" path))
+    (let loop ((i start) (lines '()))
+      (let line ((j i))
+        (cond ((= (char->integer (string-ref bytes j)) 0) (reverse lines))
+              ((char=? (string-ref bytes j) #\newline)
+               (loop (+ j 1) (cons (note-words (substring bytes i j)) lines)))
+              (else (line (+ j 1))))))))
+(define (note-words line)                 ; "l (srfi 1) 123": ("l" "(srfi 1)" "123"); else kind and the rest
+  (let ((space (string-index line #\space)))
+    (cond ((not space) (list line))
+          ((string-prefix? "l " line)
+           (let back ((k (- (string-length line) 1)))
+             (if (char=? (string-ref line k) #\space) (list "l" (substring line 2 k) (substring line (+ k 1) (string-length line)))
+                 (back (- k 1)))))
+          (else (list (substring line 0 space) (substring line (+ space 1) (string-length line)))))))
+(define (of-kind kind note) (map cadr (filter (lambda (l) (string=? (car l) kind)) note)))
+
 ;; The variables of the library that the program assigns (assigned-only?); or those of which a module may have the value in its code: what it
 ;; mentions, and what the definitions of those mention, which may have been inlined; but not what its own compiler saw assigned, here or in
 ;; `optimize-module'.
@@ -303,6 +363,11 @@
 (define (global-name? name)             ; of the program or a module, and not one that is namespaced
   (let ((s (symbol-name name))) (not (or (string-index s #\#) (string-prefix? "literal:" s)))))
 (define module-theirs '())               ; of the last expansion: what its libraries define, and its own items
+(define external-libraries '())           ; names, written, of the libraries that an object of the program has
+(define external-eval? #f)                ; and `eval' is in an object too: the program still tells it what it consists of
+(define theirs-elsewhere '())             ; what those libraries define: known here, compiled there
+(define (items-of names)                  ; the code of these libraries, as far as this program links it
+  (append-map (lambda (name) (let ((l (table-ref libraries name #f))) (if l (library-code l) '()))) names))
 (define module-items '())
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
@@ -331,17 +396,25 @@
 
 ;; The same for `tower -s', where the library does not contain our front end.
 (define (compile-r7rs-separate path)
+  (define notes (map object-note module-objects))
+  (if (pair? module-objects)
+      (begin
+        (set! external-libraries (append-map (lambda (note) (of-kind "l" note)) (filter (lambda (note) (member "object.g." (of-kind "m" note))) notes)))
+        (set! external-eval? (not no-eval?))
+        (set! shared-globals? #t)
+        (set! object-names (map (lambda (note) (string->symbol (car (of-kind "m" note)))) notes))))
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       (note-library-symbols! library)
+      (if (pair? module-objects) (check-objects notes library program))
       ;; A program that modules are loaded into has all of its libraries, and every variable can be found by name.
       (if wasm-with-modules?
           (begin (set! keep-all? #t) (set! shared-globals? (not wasm?)) (set! optional-names '()) (set! kept-names (delete-duplicates (defined-names (append module-theirs program))))))
       (stage 'core (append literals program)
         (lambda (program)
           (if wasm-with-modules?
-              (note-facts (library-mentions (append library module-theirs) (append library program) #t) (defined-names program)))
-          (compile-module library (then-exit (set-uncaught program))))))))
+              (note-facts (library-mentions (append library module-theirs) (append library program) #t) (defined-names (append module-theirs program))))
+          (compile-module (append library (without-definitions (defined-again theirs-elsewhere) theirs-elsewhere)) (then-exit (if (pair? module-objects) program (set-uncaught program)))))))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
   (compile-library-items (r7rs-library (expand-library #t))))
@@ -429,19 +502,23 @@
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main)) (evaluates? (and (not (loadable-module?)) (uses-eval? items)))
+      (let* ((items (expand-program forms main)) (evaluates? (and (not (loadable-module?)) (or external-eval? (uses-eval? items))))
              (stubs? (and with-eval? no-eval? evaluates?))
-             (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
+             (eval-items (cond (external-eval? '())
+                               (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
                                ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
                                (else '()))))
-        (define theirs (split-clauses (at-run-time (reverse library-items))))
+        (define there (items-of external-libraries))
+        (define theirs
+          (begin (set! theirs-elsewhere (split-clauses (at-run-time (filter (lambda (i) (memq i there)) (reverse library-items)))))
+                 (split-clauses (at-run-time (remove (lambda (i) (memq i there)) (reverse library-items))))))
         (when (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'used) (set! makes-complex? #t))
         (note-program! main (append library-items items))
         ;; From here on, "evaluates" means that code made at run time may ask for anything.
         (if (and with-eval? no-eval?) (set! evaluates? #f))
         (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
-        (set! module-theirs theirs)
+        (set! module-theirs (append theirs-elsewhere theirs))
         (when (loadable-module?)
           (set! module-items (split-clauses (at-run-time items))))
         (f library

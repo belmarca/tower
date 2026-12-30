@@ -135,9 +135,12 @@
   (with-temporary-directory
    (lambda (directory)
      (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (begin (need-c-compiler!) (error "cannot compile the module"))))
-     (shared-object program '() directory "module" shell #f)
+     (if native-object?
+         (begin (write-c program (string-append directory "module.c") object-name)
+                (compile-object directory "module" shell #f))
+         (shared-object program '() directory "module" shell #f))
      ;; over an older file of this name only when whole, and as a new file: a process may have loaded that one
-     (shell "cp " (quoted (string-append directory "module.so")) " " (quoted (string-append output ".new")) " && mv " (quoted (string-append output ".new")) " " (quoted output)))))
+     (shell "cp " (quoted (string-append directory (if native-object? "module.o" "module.so"))) " " (quoted (string-append output ".new")) " && mv " (quoted (string-append output ".new")) " " (quoted output)))))
 
 ;; ---- Compiled modules ---------------------------------------------------------------------------------
 
@@ -464,13 +467,13 @@
       (link-kept (car l) (map (lambda (m) (path-from (directory-of path) (car m))) (cdr l))))
     (set! main-directory (directory-of path))
     (set! for-executable? #t)
-    (let ((l (and (not spec-explain?) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
+    (let ((l (and (not spec-explain?) (null? module-objects) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
       (if l (link-cached l)
           (let ((program (begin (if (not spec-explain?) (compile-modules-ahead! path)) (compile path compile-program report))) (units (used-units)))
             (define (make directory file shell) (main-object shell program units (exact?) directory file (parts-directory path ".main")))
             (if spec-explain?            ; what is there says nothing about modules; the C compiler has nothing to do for this
                 (for-each (lambda (u) (if (not (compiled? (unit-path u) '() "--explain")) (exit 65))) units))
-            (if (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell)))))
+            (if (and (null? module-objects) (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell))))))
                 (link-kept (exact?) (map unit-path units))
                 (or-exit report (lambda () (make-executable shell program units (exact?) (car arguments) (parts-directory path ".main"))))))))))
 
@@ -482,10 +485,11 @@
   (shell (library-archive exact?) "cp \"$library.leaves\" " (quoted leaves))
   (set! library-leaves (car (read-from-string (read-file leaves))))
   (shell "rm " (quoted leaves))
-  (write-c program (string-append directory file ".c") (map unit-name units))
+  (write-c program (string-append directory file ".c") (append (map unit-name units) object-names))
   (compile-object directory file shell kept #t))
 (define (link-executable shell object exact? modules options output)
   (shell (library-archive exact?) (compiler-command) " " (quoted object) (object-files modules)
+         (string-append* (map (lambda (o) (string-append " " (quoted o))) module-objects))
          (if wasm-with-modules? " -Wl,--whole-archive \"$library\" -Wl,--no-whole-archive" " \"$library\"") " $LINK" options
          " -lpthread -lm -o " (quoted output) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted output)))
 (define (make-executable shell program units exact? output kept)

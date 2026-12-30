@@ -85,10 +85,13 @@
                   (port (if (and output (not native-module?)) (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
                    (wasm? (set! wasm-output-name (or output "program")) (wasm-generate program port) (or-exit report (lambda () (js-write-file output))))
-                   (native-module? (if (not output) (usage)) (or-exit report (lambda () (write-loadable-module program output))))
+                   (native-module? (if (not output) (usage))
+                                   (or-exit report (lambda () (write-loadable-module program output))))
                    (else (generate-c program port)))
              (if (not native-module?) (close-output-port port))))
-          ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
+          ((and (string=? (car l) "-o") (pair? (cdr l)))
+           (if (and native-module? (string-suffix? ".o" (cadr l))) (set! native-object? #t))      ; after --loadable-module
+           (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--repl") (before-command) (set! always-safe? #t) (start-repl (cdr l)))
@@ -105,6 +108,12 @@
           ((and (string=? (car l) "--backtraces") (pair? (cdr l)))
            (set! wasm-debug (cond ((assoc (cadr l) '(("full" . inline) ("separate" . file) ("none" . none))) => cdr) (else (usage)))) (loop (cddr l) input output ir?))
           ((and (string=? (car l) "--native-abi") (pair? (cdr l))) (set! native-abi (cadr l)) (loop (cddr l) input output ir?))
+          ((member (car l) '("--gambit-object" "--eval-object"))
+           (set! native-module? #t) (set! native-object? #t)
+           (set! object-part (if (string=? (car l) "--gambit-object") 'gambit 'eval)) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--module-object")
+           (if (null? (cdr l)) (usage))
+           (set! module-objects (append module-objects (list (cadr l)))) (loop (cddr l) input output ir?))
           ((string=? (car l) "--loadable-module") (set! native-module? #t) (loop (cdr l) input output ir?))   ; -o file.so; R7RS only
           ((string=? (car l) "--with-modules") (set! wasm-with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only

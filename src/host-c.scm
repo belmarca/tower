@@ -316,7 +316,7 @@
                       functions)
             (for-each (lambda (t) (if (host-type-release t) (emit "void " (release-name t) "(void *);\n"))) types)
             (emit "\n#if !defined(PART) || PART == 0\n")
-            (if (or native-module?        ; it has the declarations of the libraries, but not all that they are for
+            (if (or (or native-module? (pair? module-objects))        ; it has the declarations of the libraries, but not all that they are for
                     (any (lambda (f) (any (lambda (t) (eq? t 'any)) (cons (host-function-result f) (map cdr (host-function-params f)))))
                          functions))
                 (emit "#include \"word.h\"\n"))
