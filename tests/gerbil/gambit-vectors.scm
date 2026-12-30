@@ -109,6 +109,7 @@
 (define (|##port-name| port) (if (source? port) (source-name port) #f))
 (define (|##port-name->container| name) name)
 (define (|##make-filepos| line column offset) (+ line (* column 65536)))
+(define (|##position->filepos| position) (if (fixnum? position) position 0))
 (define (|##make-locat| container start end) (vector container start (or end start)))
 (define (|##for-each| f l . more)        ; anything that is not a pair ends the list: the display of an error without irritants has #f there
   (if (pair? more) (apply for-each f l more) (let loop ((l l)) (if (pair? l) (begin (f (car l)) (loop (cdr l)))))))

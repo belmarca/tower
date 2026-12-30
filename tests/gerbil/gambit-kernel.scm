@@ -154,6 +154,8 @@
   (if (not (procedure? handler)) (raise-type-error 'PROCEDURE 'with-exception-catcher (list handler thunk) 1))
   (if (not (procedure? thunk)) (raise-type-error 'PROCEDURE 'with-exception-catcher (list handler thunk) 2))
   (|##continuation-capture| (lambda (k) (|##with-exception-handler| (lambda (e) (|##continuation-graft| k handler e)) thunk))))
+(define (|##with-exception-catcher| handler thunk)    ; without the checks
+  (|##continuation-capture| (lambda (k) (|##with-exception-handler| (lambda (e) (|##continuation-graft| k handler e)) thunk))))
 (define (display-exception e . port) (|##default-display-exception| e (if (pair? port) (car port) (current-output-port))))
 (define (public-field x kind field who) (if (exception-kind? x kind) (exception-field x field) (raise-type-error kind who (list x) 1)))
 (define-syntax define-public-accessors    ; one by one: Tower's syntax-rules has no variable of less depth inside an ellipsis

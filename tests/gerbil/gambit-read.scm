@@ -213,7 +213,7 @@
 ;; and, for procedures of the readtable, |##read-datum-or-label|, its two relatives and |##read-sharp-bang| (which takes read-token along).
 (define datum-reader #f)
 (define reader-messages
-  '((datum-or-eof-expected . "Datum or EOF expected") (datum-expected . "Datum expected") (incomplete-form-eof-reached . "Incomplete form, EOF reached")
+  '((datum-or-eof-expected . "Datum or EOF expected") (datum-expected . "Datum expected") (incomplete-form-eof-reached . "Incomplete form, EOF reached") (incomplete-form . "Incomplete form")
     (invalid-token . "Invalid token") (invalid-character-name . "Invalid '#\\' name:") (invalid-sharp-bang-name . "Invalid '#!' name:") (missing-label-definition . "Missing definition for label:") (illegal-label-definition . "Illegal definition of label:")
     (duplicate-label-definition . "Duplicate definition for label:") (inexact-real-expected . "Inexact real expected")
     (u8-expected . "Unsigned 8 bit exact integer expected") (s8-expected . "Signed 8 bit exact integer expected") (u16-expected . "Unsigned 16 bit exact integer expected")
@@ -257,14 +257,19 @@
              (else c)))
           (else c))))
 (define (skip-block! s re)
+  (define start (position s))
   (next-of! s) (next-of! s)
   (let loop ((depth 1))
     (let ((c (next-of! s)))
-      (cond ((eof-object? c) (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re))
+      (cond ((eof-object? c) (incomplete! re start))
             ((and (eqv? c #\|) (eqv? (peek-source s) #\#)) (next-of! s) (if (> depth 1) (loop (- depth 1))))
             ((and (eqv? c #\#) (eqv? (peek-source s) #\|)) (next-of! s) (loop (+ depth 1)))
             (else (loop depth))))))
 
+;; At the end of the file, as in Gambit, the place of the exception is where the innermost thing that is still open starts.
+(define (incomplete! re start)
+  (macro-readenv-filepos-set! re start)
+  (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re))
 (define (read-item re)                    ; wrapped data, or one of the markers, or the end of the file
   (let* ((s (macro-readenv-port re)) (c (skip-blanks! s re)) (start (position s)))
     (macro-readenv-filepos-set! re start)
@@ -365,14 +370,15 @@
         (string->symbol name))))
 
 (define (read-items re close)             ; up to the parenthesis; the last cdr may be something else after a dot
-  (let ((s (macro-readenv-port re)))
+  (let ((s (macro-readenv-port re)) (start (macro-readenv-filepos re)))
     (define (end! x)
-      (if (not (eqv? (skip-blanks! s re) close)) (|##raise-datum-parsing-exception| 'invalid-token re))
-      (next-of! s)
-      x)
+      (let ((c (skip-blanks! s re)))
+        (cond ((eqv? c close) (next-of! s) x)
+              ((eof-object? c) (incomplete! re start))
+              (else (macro-readenv-filepos-set! re start) (|##raise-datum-parsing-exception| 'incomplete-form re)))))
     (let loop ((l '()))
       (let ((x (read-item re)))
-        (cond ((eq? x end-marker) (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re))
+        (cond ((eq? x end-marker) (incomplete! re start))
               ((eq? x none-marker) (end! (reverse l)))
               ((eq? x dot-marker) (let ((x (|##read-datum-or-label| re))) (end! (append-reverse l x))))
               (else (loop (cons x l))))))))
@@ -417,6 +423,7 @@
               ((string=? line end) (if (null? l) "" (apply string-append (cdr (reverse l)))))
               (else (loop (cons line (cons "\n" l)))))))))
 (define (read-character s re)             ; after #\
+  (if (eof-object? (peek-source s)) (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re))
   (let* ((first (next-of! s)) (name (if (delimiter? (peek-source s)) (string first) (car (read-token s re (string first))))))
     (cond ((= (string-length name) 1) first)
           ((assoc (if (readenv-fold? re) (string-foldcase name) name) '(("space" . 32) ("newline" . 10) ("linefeed" . 10) ("nul" . 0) ("null" . 0) ("tab" . 9) ("return" . 13) ("page" . 12) ("alarm" . 7) ("backspace" . 8)
@@ -437,7 +444,7 @@
 (define (|##read-datum-or-label-or-none| re) (let ((x (datum-reader re))) (if (eq? x dot-marker) (|##raise-datum-parsing-exception| 'invalid-token re) x)))
 (define (|##read-datum-or-label| re)
   (let ((x (|##read-datum-or-label-or-none| re)))
-    (cond ((eq? x end-marker) (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re)) ((eq? x none-marker) (|##raise-datum-parsing-exception| 'datum-expected re)) (else x))))
+    (if (or (eq? x end-marker) (eq? x none-marker)) (|##raise-datum-parsing-exception| 'datum-expected re) x)))
 ;; A label that is used before its datum is complete stands for it, and is replaced by it when all is read
 (define-record-type label (new-label number value defined used) label? (number label-number) (value label-value set-label-value!) (defined label-defined? set-label-defined!) (used label-used? set-label-used!))
 (define (label-of re n)
