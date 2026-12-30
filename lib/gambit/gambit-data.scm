@@ -22,7 +22,7 @@
 (define (|##eqv?| a b) (eqv? a b))
 (define-same (|##list| list) (|##append| append) (|##vector| vector))
 (define (|##vector-set!| v i x) (%set-record-word! v i x) v)
-(define (|##make-vector| n . fill) (make-vector n (if (pair? fill) (car fill) 0)))
+(define |##make-vector| (case-lambda ((n) (make-vector n 0)) ((n fill) (make-vector n fill))))     ; no list of the fill for each call
 (define (no-vector? x) #f)                ; s8vector? and other types that Tower does not have
 (define (u8vector? x) (bytevector? x))
 (define (u8vector-length x) (bytevector-length x))
@@ -192,7 +192,7 @@
 (define (keyword->string k) (if (keyword? k) (%keyword->string k) (raise-type-error 'KEYWORD 'keyword->string (list k) 1)))
 (define (keyword-hash k) (hash-of-text (keyword->string k)))
 (define (string->uninterned-keyword s) (make-%keyword (string-copy s)))
-(define (|##find-interned-keyword| s) (tower:table-ref %keywords (string->utf8 s) #f))
+(define (|##find-interned-keyword| s) (%find-keyword (string->utf8 s)))
 (define (uninterned-keyword? x) (and (keyword? x) (not (eq? x (|##find-interned-keyword| (keyword->string x))))))
 (define (string->uninterned-symbol s . hash) (tower:make-symbol (string->utf8 s)))
 (define (uninterned-symbol? x) (and (symbol? x) (not (eq? x (string->symbol (symbol->string x))))))
@@ -236,6 +236,7 @@
 (define (|##structure?| x) (and (tower:record? x) (gambit-structure? x)))
 (define (|##structure-type| x) (|##vector-ref| x 0))
 (define (|##structure-length| x) (count-words x))
+(define (|##vector-length| x) (%vector-length x))
 (define (|##make-structure| type n)     ; n words with the type; as in Gambit, the fields are the type until they are set
   (let ((s (%make-record type (- n 1))))
     (let loop ((i 1)) (if (|##fx<| i n) (begin (|##vector-set!| s i type) (loop (|##fx+| i 1)))))
@@ -269,7 +270,6 @@
     ((x y z) (set-kind (vector x y z) 8))
     (l (set-kind (list->vector l) 8))))
 (define (|##values?| x) (eq? (kind-of x) 8))
-(define (|##vector-length| x) (count-words x))
 (define (|##vector->list| x)
   (let loop ((i (- (count-words x) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (|##vector-ref| x i) l)))))
 (define (call-with-values producer consumer)

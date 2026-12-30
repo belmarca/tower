@@ -240,7 +240,7 @@
             (convert l)))
         (cond ((and (eqv? (peek-source s) #\() (string=? name "#u8")) (wrap-at re start (numbers (lambda (l) (apply bytevector l)))))
               ((and (eqv? (peek-source s) #\() (string=? name "#f64")) (wrap-at re start (numbers list->f64vector)))
-              ((and (eqv? (peek-source s) #\() (assoc (string-append name "(") number-vector-readers)) => (lambda (p) (wrap-at re start (numbers (cdr p)))))
+              ((and (eqv? (peek-source s) #\() (assoc (string-append name "(") (number-vector-readers))) => (lambda (p) (wrap-at re start (numbers (cdr p)))))
               ((member name '("#t" "#true" "#T")) (wrap-at re start #t))
               ((member name '("#f" "#false" "#F")) (wrap-at re start #f))
               ((and (> (string-length name) 2) (char=? (string-ref name 1) #\:) (not (cdr t)))        ; #:a is a symbol that is not interned, #:a: a keyword

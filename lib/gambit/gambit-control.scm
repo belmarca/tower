@@ -34,6 +34,21 @@
 
 ;; ---- Exceptions of Gambit: a kind and fields. Conditions of Tower are translated when somebody asks.
 (define-record-type gambit-exception (new-exception kind fields) gambit-exception? (kind exception-kind) (fields exception-fields))
+;; Gambit's own procedures that raise, which code that is shared with other back ends calls (Gernel's kernel leaves): a handler may return
+;; As Gambit's, they leave #!absent out of the arguments that they report, and arg-id still counts it. Gambit does that in the list
+;; that it is given; the caller's list stays here as it is.
+(define (%gambit-present arguments)
+  (if (memq (|##absent-object|) arguments)
+      (let loop ((l arguments))
+        (cond ((null? l) '()) ((eq? (car l) (|##absent-object|)) (loop (cdr l))) (else (cons (car l) (loop (cdr l))))))
+      arguments))
+(define (|##raise-type-exception| arg-id type-id procedure arguments)
+  (raise-continuable (make-gambit-exception 'type-exception 'arg-id arg-id 'type-id type-id 'procedure procedure 'arguments (%gambit-present arguments))))
+(define (|##raise-range-exception| arg-id procedure . arguments)
+  (raise-continuable (make-gambit-exception 'range-exception 'arg-id arg-id 'procedure procedure 'arguments (%gambit-present arguments))))
+
+(define (|##eof-object|) (eof-object))
+
 (define (make-gambit-exception kind . fields)
   (new-exception kind (let loop ((l fields)) (if (null? l) '() (cons (cons (car l) (cadr l)) (loop (cddr l)))))))
 (define (macro-exception? x) (or (gambit-exception? x) (condition? x) (s:abandoned-mutex-exception? x)))
@@ -51,7 +66,8 @@
           ((read syntax) (make-gambit-exception 'error-exception 'message (text (condition-message x)) 'parameters irritants))      ; syntax: from `eval'
           (else                           ; the kind is the primitive that failed
            (let* ((m (text (condition-message x))) (n (string-length m)) (k (+ (string-length (symbol->string kind)) 2)) (m (if (< k n) (substring m k (- n 1)) m)))     ; "car: not a pair:"
-             (cond ((host-problem? m) (make-gambit-exception 'cfun-conversion-exception 'procedure kind 'arguments irritants 'code #f 'message m))
+             (cond ((diagnosis kind m irritants))
+                   ((host-problem? m) (make-gambit-exception 'cfun-conversion-exception 'procedure kind 'arguments irritants 'code #f 'message m))
                    ((string=? m "division by zero") (make-gambit-exception 'divide-by-zero-exception 'procedure kind 'arguments irritants))
                    ((string=? m "index out of range") (make-gambit-exception 'range-exception 'arg-id 2 'procedure kind 'arguments irritants))
                    ((assoc m '(("not a number" . NUMBER) ("not both numbers" . NUMBER) ("not a pair" . PAIR) ("not a list" . LIST) ("not a string" . STRING) ("not a symbol" . SYMBOL)
@@ -61,11 +77,35 @@
                                        (make-gambit-exception 'type-exception 'arg-id (wrong-one (cdr p) irritants) 'type-id (cdr p) 'procedure kind 'arguments irritants))))
                    ((error-of-library (string-append (symbol->string kind) ": " m) irritants))
                    (else (make-gambit-exception 'error-exception 'message (string-append (symbol->string kind) ": " m) 'parameters irritants)))))))))
+;; Gambit's own diagnosis of a call that one of our procedures refused: its checks in its order, from what we say is wrong and the operands that the
+;; message shows. Only asked for after an error, so with --cold it is in the cold file; where that has not come, as in a synchronous call from
+;; JavaScript, what we say stands.
+(define (diagnosis who what operands) (with-exception-catcher (lambda (e) #f) (lambda () (gambit-diagnosis who what operands))))
+(define (gambit-diagnosis kind what operands)
+  (define who (let ((s (symbol->string kind))) (if (prefix? "r7:" s) (string->symbol (substring s 3 (string-length s))) kind)))
+  (define (refuse kind i . type)
+    (apply make-gambit-exception kind 'arg-id i 'procedure who 'arguments operands (if (pair? type) (list 'type-id (car type)) '())))
+  (define (whole? x) (and (integer? x) (exact? x)))
+  (define (bad-type i type) (refuse 'type-exception i type))
+  (define (out i) (refuse 'range-exception i))
+  (define (index i x) (if (whole? x) (out i) (bad-type i 'EXACT-INTEGER)))      ; an index that we refused
+  (define (range i)                     ; start and end, the arguments i and i + 1; %range-size is the length that they are for
+    (let ((start (car operands)) (end (cadr operands)))
+      (cond ((not (whole? start)) (bad-type i 'EXACT-INTEGER))
+            ((not (<= 0 start %range-size)) (out i))
+            (else (index (+ i 1) end)))))
+  (case who
+    ((vector-ref vector-set!)           ; the vector and the index
+     (and (pair? operands) (pair? (cdr operands)) (vector? (car operands)) (index 2 (cadr operands))))
+    ((make-vector) (and (pair? operands) (index 1 (car operands))))
+    ((vector-copy) (and (equal? what "start or end out of range") (range 2)))
+    (else #f)))
 (define (error-of-library m irritants)    ; the procedures of R7RS say what is wrong in words: "string-ref: not an index of"
   (let* ((m (if (string? m) m "")) (at (|##string-contains| m ": " 0)) (who (and at (string->symbol (substring m 0 at)))) (what (if at (substring m (+ at 2) (string-length m)) "")))
     (define (range i) (make-gambit-exception 'range-exception 'arg-id i 'procedure who 'arguments irritants))
     (define (type i id) (make-gambit-exception 'type-exception 'arg-id i 'type-id id 'procedure who 'arguments irritants))
-    (cond ((and (string=? what "not the number of a character") (pair? irritants) (not (and (integer? (car irritants)) (exact? (car irritants))))) (type 1 'EXACT-INTEGER))
+    (cond ((diagnosis who what irritants))
+          ((and (string=? what "not the number of a character") (pair? irritants) (not (and (integer? (car irritants)) (exact? (car irritants))))) (type 1 'EXACT-INTEGER))
           ((member what '("not an index of" "start or end out of range")) (range 2))
           ((member what '("not a length" "not the number of a character")) (range 1))
           ((member what '("there is no such part in")) (type 1 'PAIR))
@@ -109,8 +149,15 @@
        (let* ((s (symbol->string name)) (s (if (prefix? "(gambit)" s) (substring s 8 (string-length s)) s))) (string->symbol (if (prefix? "n:" s) (substring s 2 (string-length s)) s)))))
 (define (type-text type)
   (case type
-    ((EXACT-INTEGER) "Exact INTEGER") ((character-input-port) "Character INPUT PORT") ((character-output-port) "Character OUTPUT PORT") ((object-input-port) "Object INPUT PORT")
-    ((object-output-port) "Object OUTPUT PORT") ((byte-input-port) "Byte INPUT PORT") ((byte-output-port) "Byte OUTPUT PORT") (else type)))
+    ((EXACT-INTEGER exact-integer) "Exact INTEGER") ((character-input-port) "Character INPUT PORT") ((character-output-port) "Character OUTPUT PORT") ((object-input-port) "Object INPUT PORT")
+    ((object-output-port) "Object OUTPUT PORT") ((byte-input-port) "Byte INPUT PORT") ((byte-output-port) "Byte OUTPUT PORT")
+    ;; as Gambit's own ids, which shared code gives to ##raise-type-exception
+    ((vector) "VECTOR") ((string) "STRING") ((u8vector) "U8VECTOR") ((char) "CHARACTER") ((list) "LIST") ((pair) "PAIR") ((procedure) "PROCEDURE") ((fixnum) "FIXNUM")
+    ((symbol) "SYMBOL") ((real) "REAL") ((flonum) "FLONUM") ((number) "NUMBER") ((port) "PORT") ((keyword) "KEYWORD")
+    ((mutable) "MUTABLE object") ((exact-unsigned-int8) "Unsigned 8 bit exact INTEGER") ((exact-signed-int8) "Signed 8 bit exact INTEGER")
+    (else type)))
+;; an argument's position, or (position . name)
+(define (argument-text id) (if (pair? id) (string-append (number->string (car id)) ", " (symbol->string (cdr id))) id))
 ;; The texts of the reader's errors. They come with the reader (gambit-read.scm): without one there is no such error.
 (define datum-parsing-messages '())
 (define (|##default-display-exception| x port)
@@ -134,7 +181,7 @@
           ((unbound-global-exception) (say "Unbound variable: " (ref 'variable) "\n"))
           ((unbound-key-exception) (call "Unbound key"))
           ((divide-by-zero-exception) (call "Divide by zero")) ((fixnum-overflow-exception) (call "FIXNUM overflow"))
-          ((range-exception) (say "(Argument " (ref 'arg-id) ") ") (call "Out of range"))
+          ((range-exception) (say "(Argument " (argument-text (ref 'arg-id)) ") ") (call "Out of range"))
           ((invalid-utf8-encoding-exception) (say "Invalid UTF-8 encoding\n")) ((unbound-os-environment-variable-exception) (call "Unbound OS environment variable"))
           ((file-exists-exception) (call "File exists")) ((permission-denied-exception) (call "Permission denied")) ((started-thread-exception) (call "Thread is started"))
           ((unknown-keyword-argument-exception) (call "Unknown keyword argument passed to procedure")) ((uninitialized-thread-exception) (call "Thread is not initialized")) ((join-timeout-exception) (call "'thread-join!' timed out")) ((mailbox-receive-timeout-exception) (call "mailbox receive timed out"))
@@ -146,7 +193,7 @@
           ((no-such-file-or-directory-exception) (say "No such file or directory\n") (show-call (ref 'procedure) (ref 'arguments)))
           ((type-exception)
            (let ((type (ref 'type-id)))
-             (say "(Argument " (ref 'arg-id) ") ")
+             (say "(Argument " (argument-text (ref 'arg-id)) ") ")
              (if (|##type?| type) (say "Instance of ") #f)
              (if (|##type?| type) (begin (write type port) (say " expected\n")) (say (type-text type) " expected\n"))
              (show-call (ref 'procedure) (ref 'arguments))))

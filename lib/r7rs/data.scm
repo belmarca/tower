@@ -124,6 +124,9 @@
     ("#s64" 27 #f #f) ("#u64" 28 #f #f)))
 (define %keywords (make-table))         ; the bytes of a name -> keyword
 (define %keywords-lock (new-mutex))
+;; The keyword of that name (its bytes) if there is one; makes none.
+(define (%find-keyword name)
+  (with-mutex %keywords-lock (table-ref %keywords name #f)))
 (define (%string->keyword t)
   (let ((name (text->utf8 t)))
     (with-mutex %keywords-lock

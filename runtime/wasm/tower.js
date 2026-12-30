@@ -181,7 +181,7 @@
         for (let d = directory; !directories.has(d); d = above(d)) directories.add(d);
         let at = 0;
         return {
-            args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldAtIdle: options.coldAtIdle,
+            args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldAtIdle: options.coldAtIdle, debug: options.debug,
             compile: options.compile && (path => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path))) : options.compile(options.base ? new URL(path, options.base) : path)),
             // Side modules: from `files', else from the network, beside the program
             load: path => files.get(find(path)),
@@ -292,7 +292,8 @@
             // Where its modules are: beside it, if we have its address
             const base = options.base || address(program) && G.location && new URL(program, G.location.href);
             const cold = options.cold || typeof program === "string" && program.replace(/\.wasm$/, "") + ".cold.wasm";      // a split program
-            return new Promise((ended, failed) => start(browserHost(module, { ...options, compile, ...(base && { base }), ...(cold && { cold }) }, ended, failed)));
+            const debug = options.debug || typeof program === "string" && program.replace(/\.wasm$/, "") + ".debug";
+            return new Promise((ended, failed) => start(browserHost(module, { ...options, compile, ...(base && { base }), ...(cold && { cold }), ...(debug && { debug }) }, ended, failed)));
         };
         return;
     }
@@ -839,6 +840,7 @@
     // The cold file of a program that is split (--cold): beside it, with the same imports and what the program exports. A stub asks for it (-4):
     // if it can be had at once it is loaded, else the thread waits (-5), while it comes.
     let cold, coldThere = false;                  // cold: { id, idle, error }, while it comes, and until its error is told
+    let debugWanted, debugThere = false;          // the same for the descriptions (--debug-file)
     // A split program's two files say what build they are: the digest, and in the first "name" if the second has it in its name (--cold-digest-name)
     const build = module => { const [s] = WebAssembly.Module.customSections(module, "cold"); return s ? text(new Uint8Array(s)).split(" ") : [""]; };
     const otherBuild = new Error("it is of another build than the program");
@@ -889,6 +891,30 @@
         if (error && (!cannotWait || error === otherBuild)) { cold = undefined; return error === otherBuild ? -2 : -1; }
         if (cannotWait) return 1;
         return cold ? cold.id : coldFetch(false);
+    }
+    // What backtraces need, in a file of its own (--debug-file): fetched when first wanted, and written where the program expects it. The section
+    // "debug" of the program says which build and where. 0: there; -1: it cannot be had (a failure is told once); else its promise. canWait: not
+    // during a call from JavaScript.
+    function debugLoad(canWait) {
+        if (debugThere) return 0;
+        const [section] = WebAssembly.Module.customSections(program.module, "debug");
+        if (!section) return -1;
+        const [digest, address] = text(new Uint8Array(section)).split(" "), head = utf8("tower-debug " + digest + "\n");
+        const path = host.debug || host.args[0].replace(/\.wasm$/, "") + ".debug";
+        const put = file => {
+            const b = new Uint8Array(file.buffer || file, file.byteOffset || 0, file.byteLength);
+            if (!head.every((c, i) => b[i] === c)) throw new Error("another build");
+            bytesAt(Number(address), b.length - head.length).set(b.subarray(head.length));
+            debugThere = true;
+        };
+        try { put(host.load(path)); return 0; } catch (e) { /* then it is fetched */ }
+        if (debugWanted && debugWanted.error) { debugWanted = undefined; return -1; }
+        if (!canWait || !host.fetch) return -1;
+        if (debugWanted) return debugWanted.id;
+        const c = debugWanted = { id: 0 };
+        const coming = expect(Promise.resolve().then(() => host.fetch(path)).then(put)
+            .catch(error => { c.error = error || true; }).then(() => { promises.delete(coming.id); }));
+        return c.id = coming.id;
     }
     // The name of the procedure whose stub is in a slot: a function's own `name' is its number in the module, and the section "name" says the rest.
     function coldName(slot, buffer, size) {
@@ -1006,6 +1032,7 @@
             if (directory === -4) { put32(result, coldNow()); return; }
             if (directory === -5) { put32(result, coldWait(p !== 0, n !== 0)); return; }
             if (directory === -6) { put32(result, coldName(p, buffer, size)); return; }
+            if (directory === -8) { put32(result, debugLoad(p !== 0)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);

@@ -154,10 +154,17 @@
                     (set! strings (cons (cons s word) strings)))))
             image-described-symbols)
   (set! image-described-symbols '())
-  (set! wasm-names-from (+ wasm-base (* 8 (array-size (image-data c-image)))))
-  (for-each (lambda (e) (set-car! (cdr (cdr e)) (cadr (image-new-string! c-image (symbol->string (car e))))))
-            strings)
-  (set! wasm-names-to (+ wasm-base (* 8 (array-size (image-data c-image))))))
+  ;; Where the strings are, in words: of the program's data, or of the descriptions if these are apart
+  (let ((before (image-names c-image))
+        (array (if (wasm-debug-apart?) wasm-info (image-data c-image))))
+    (if (wasm-debug-apart?) (set-image-names! c-image wasm-info))
+    (set! wasm-names-from (array-size array))
+    (for-each (lambda (e)            ; the word becomes (pointer index 2 array), of the string
+                (set-car! (cdr (cdr e)) (cadr (image-new-string! c-image (symbol->string (car e)))))
+                (set-car! (cdddr (cdr e)) array))
+              strings)
+    (set! wasm-names-to (array-size array))
+    (set-image-names! c-image before)))
 (define (wasm-name-symbols!)
   (for-each (lambda (u)
               (array-put! (cadr u) (+ (cddr u) 2)
@@ -233,6 +240,25 @@
                     (else (wasm-put-word! data (place (cdr r)) (place (car r))))))
             (vector->list rows))
   (vector-length rows))
+
+;; The descriptions and the code table, the bytes of data from `from' to `to', leave the program: zeros stay in their place, which the
+;; program does not look at until it has them again. Writes them beside the program, unless they are to be left out; returns the custom section
+;; "debug" that says which file and where its bytes belong.
+(define (wasm-debug-apart! data from to)
+  (define bytes (substring (wasm-bytes-string data) from to))
+  (define digest (number->string (bitwise-and (content-hash bytes) #xffffffffffff) 16))
+  (let loop ((i from)) (when (< i to) (byte-set! (wasm-bytes-string data) i 0) (loop (+ i 1))))
+  (if (eq? wasm-debug 'file)
+      (let ((out (open-output-file (string-append (if (string-suffix? ".wasm" wasm-output-name)
+                                                      (substring wasm-output-name 0 (- (string-length wasm-output-name) 5))
+                                                      wasm-output-name)
+                                                  ".debug"))))
+        (write-string (string-append "tower-debug " digest "\n") out)
+        (write-string bytes out)
+        (close-output-port out)))
+  (if (eq? wasm-debug 'file)
+      (wasm-custom-section "debug" (string-append digest " " (number->string (+ wasm-base from))))
+      #f))
 
 ;; ---- The current function -------------------------------------------------------------------------------------------
 
@@ -457,6 +483,8 @@
      (%byte-set! n (i64.store8 6 ,byte-at ,(wasm-unfix '$3))) (%set-byte! n (i64.store8 6 ,byte-at ,(wasm-unfix '$3)))
      ;; Vectors
      (vector-length w ,length) (%vector-length w ,length)
+     ,@(map (lambda (name kind) (list name 't (wasm-both (wasm-kind? '$1 kind) (wasm-both (wasm-tag? '$2 0) `(i64.lt_u $2 ,(wasm-fix (wasm-count-of '$1)))))))
+            '(%vector-index? %bytes-index?) '(2 16))
      (vector-ref w (i64.load 6 ,word-at)) (%vector-ref w (i64.load 6 ,word-at)) (%element w (i64.load 6 ,word-at))
      (vector-set! n (i64.store 6 ,word-at $3)) (%vector-set! n (i64.store 6 ,word-at $3)) (%set-element! n (i64.store 6 ,word-at $3))
      (f64vector-length w ,length) (%f64vector-length w ,length)
@@ -878,7 +906,8 @@
   (set! image-described-array #f)
   (set! wasm-info (new-array 'info 0)) (set! wasm-debug-entries '()) (set! wasm-descriptions (make-table)) (set! wasm-restarts (make-table))
   (set! wasm-frame-name-words (make-table))
-  (if (not (or wasm-with-modules? wasm-side-module (wasm-splitting?))) (set! image-described-array wasm-info))
+  (if (not (or wasm-with-modules? wasm-side-module)) (set! image-described-array wasm-info))
+  (set! image-described-strings (and (wasm-debug-apart?) (make-table)))
   (set! wasm-no-names (wasm-among-descriptions (lambda () (info-constant! '()))))
   (set! wasm-entries (make-table)) (set! wasm-general (make-table)) (set! wasm-named (make-table))
   (set! wasm-rest-labels (make-table)) (set! wasm-parameter-counts (make-table)) (set! wasm-retries (make-table))
@@ -900,6 +929,7 @@
         (if wasm-cold-record?
             (set! wasm-prologue (lambda (f) (wasm-record-statements candidates (wasm-function-name f))))
             (set! wasm-note-calls wasm-note-calls!))))
+  (if (wasm-debug-apart?) (set! wasm-globals (append wasm-globals (wasm-debug-globals))))
   (if wasm-side-module (wasm-start-side-module!))
   (wasm-add-operations!)
   (wasm-define-templates!)
@@ -935,7 +965,8 @@
                                             (lambda (f) (or (table-ref wasm-named (string->symbol (wasm-function-name f)) #f)
                                                             (string-prefix? "retry " (wasm-function-name f)) (string-prefix? "restart " (wasm-function-name f)))))))
                       #f))
-           (array (image-data c-image)) (data (wasm-new-bytes)))
+           (array (image-data c-image)) (data (wasm-new-bytes))
+           (debug-section #f))
       ;; Closures in the data can be the only ones to mention a function; so words are made until there is nothing new.
       (define (words)
         (for-each (lambda (s) (array-put! (cadddr s) (+ (cadr s) 3) (fixnum-word 0)))      ; the hashes: see $adopt-symbol
@@ -967,9 +998,13 @@
         (let* ((table (+ wasm-info-place (* 8 (array-size wasm-info)))) (functions (wasm-code-table data))
                (record (+ table (* 8 functions)))
                (record-bytes (if wasm-cold-record? (* 8 (quotient (+ (length wasm-recorded) 7) 8)) 0)))
+          (if (wasm-debug-apart?) (set! debug-section (wasm-debug-apart! data (- wasm-info-place wasm-base) (wasm-bytes-fill data))))
           (let loop ((i 0)) (when (< i (quotient record-bytes 8)) (wasm-put-word! data 0 0) (loop (+ i 1))))
-          (set! wasm-globals (wasm-runtime-globals (+ record record-bytes) end n wasm-info-place table functions wasm-names-from wasm-names-to))
-          (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record))))))
+          (let ((names-base (if (wasm-debug-apart?) wasm-info-place wasm-base)))
+            (set! wasm-globals (wasm-runtime-globals (+ record record-bytes) end n wasm-info-place table functions
+                                                     (+ names-base (* 8 wasm-names-from)) (+ names-base (* 8 wasm-names-to)))))
+          (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record))))
+          (if (wasm-debug-apart?) (set! wasm-globals (append wasm-globals (wasm-debug-globals))))))
       (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
                                              (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())))))
@@ -981,4 +1016,5 @@
                         (else (entry-points)))
                   (cond (wasm-with-modules? (wasm-program-sections))
                         (wasm-cold-record? (list (cons "profile" (string-append* (map (lambda (name) (string-append name "\n")) (reverse wasm-recorded))))))
-                        (else '())))))))))
+                        (else '()))))
+      (if debug-section (write-string debug-section port)))))))

@@ -225,7 +225,7 @@
         symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic! %dynamic-binding)
    ((a b) cons set-car! set-cdr! eq? + - * / = < > <= >= quotient remainder
           bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*
-          %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap* %root? %index?  ; src/arithmetic.scm, src/r7rs.scm
+          %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap* %root? %index? %vector-index? %bytes-index?  ; src/arithmetic.scm, src/r7rs.scm
           make-flonum byte-ref vector-ref f64vector-ref set-symbol-value! %record? %record-ref)
    ((a b c) byte-set! vector-set! f64vector-set! %record-set!)))
 

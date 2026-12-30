@@ -1,5 +1,9 @@
 ;; Where the stand-in answers otherwise than Gambit, what it answers, and why that is accepted. same.py fails when another difference comes, or one of these goes.
 
+;; Not compared, on purpose (tests/gerbil/cycles.scm): writing data with a cycle that Gambit's write follows for ever, as a list entered through
+;; a cdr, (write (cons 0 x)), writes labels here: (0 . #0=(1 2 . #0#)). In a page, in a server or at a prompt the loop would be a hang.
+;; Where Gambit ends, the text is its own. write-shared labels all that is met twice, shared tails too, which Gambit's loses.
+
 ; The same kind of error in other words: Tower names no arguments, and reports the call that failed inside, or only some of its arguments
 (fx-) => exception: Wrong number of arguments passed to procedure | (fx- 0)
 (fxmin) => exception: Wrong number of arguments passed to procedure | (fxmin 0)
@@ -33,8 +37,8 @@
 (vector-ref (vector 1) 1.) => exception: (Argument 2) Exact INTEGER expected | (vector-ref #(1) 1.)
 (vector-set! (vector 1) 1 0) => exception: (Argument 2) Out of range | (vector-set! #(1) 1)
 (make-vector -1) => exception: (Argument 1) Out of range | (make-vector -1)
-(subvector '#(1 2 3) 2 1) => exception: (Argument 2) Out of range | (vector-copy 2 1)
-(subvector '#(1 2 3) 1 5) => exception: (Argument 2) Out of range | (vector-copy 1 5)
+(subvector '#(1 2 3) 2 1) => exception: (Argument 3) Out of range | (vector-copy 2 1)
+(subvector '#(1 2 3) 1 5) => exception: (Argument 3) Out of range | (vector-copy 1 5)
 (list->vector '(1 . 2)) => exception: (Argument 1) LIST expected | (list->vector '(1 . 2))
 (u8vector 256) => exception: (Argument 1) Exact INTEGER expected | (bytevector 256)
 (u8vector 'a) => exception: (Argument 1) Exact INTEGER expected | (bytevector 'a)
@@ -269,3 +273,6 @@
 (read-all (open-input-string "1 2") 5) => exception: (Argument 2) PROCEDURE expected | (read-all #<input-port #N (string)> 5)
 (read-all (open-output-string)) => exception: (Argument 1) Object INPUT PORT expected | (read-all #<output-port #N (string)>)
 (read-all (open-output-string) list) => exception: (Argument 1) Object INPUT PORT expected | (read-all #<output-port #N (string)> '#<procedure #N list>)
+
+; ##raise-type-exception and ##raise-range-exception report a list without #!absent. Gambit takes it out of the list that it was given; ours makes another one.
+(let ((l (list 2 1 (##absent-object)))) (with-exception-catcher seen (lambda () (##raise-type-exception 3 'number car l))) (length l)) => 3
