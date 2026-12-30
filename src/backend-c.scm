@@ -204,11 +204,11 @@
 (define (word-c w)
   (match w
     (('pointer index tag array)
-     (if (eq? (array-name array) 'symbols)
+     (if (and (eq? (array-name array) 'symbols) (not for-module?))
          (symbol-c "SYM" (table-ref (array-places array) index #f))
          (string-append (cadr (assq (array-name array)
                                     (if (= tag 1) '((data "PAIR(") (info "INFO_PAIR("))
-                                        '((data "OBJECT_AT(") (names "NAME_AT(") (info "INFO_AT(")))))
+                                        '((data "OBJECT_AT(") (symbols "SYMBOL_AT(") (names "NAME_AT(") (info "INFO_AT(")))))
                         (number->string (array-piece array)) ", " (number->string index) ")")))
     (('code label) (string-append "ENTRY(" (closure-entry label) ")"))
     (('other-code label) (string-append "ENTRY(" (procedure-name label) ")"))
@@ -1465,7 +1465,7 @@
       (emit "\n" (cadr (assq (array-name array) '((data "DATA") (symbols "SYMBOLS") (names "NAMES") (info "INFO"))))
             (if (assembler-data?) "_ASM(" "(") (array-piece array) (if (assembler-data?) "," ") = {"))
       (emit-words array)
-      (emit (cond ((assembler-data?) ");\n") (for-module? "\n    0};\n") (else "\n    };\n")))))     ; its only array, never empty
+      (emit (cond ((assembler-data?) ");\n") (for-module? "\n    0};\n") (else "\n    };\n")))))     ; never empty
   (define places '())                    ; in assembler: text for one statement, as gcc takes 0.3 s for our 12,000
   (define (place-is place array i)
     (if (assembler-data?)
@@ -1479,6 +1479,7 @@
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
   (emit "\n")
+  (if for-module? (emit "#pragma GCC visibility push(hidden)\nPIECE_DATA(0);\n#pragma GCC visibility pop\n"))         ; they refer to each other
   (for-each emit-array (reverse (image-arrays c-image)))
   (if (not (divided?)) (emit-rows)
       (begin (emit "\nEVERYTHING(")
