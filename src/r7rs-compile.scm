@@ -315,14 +315,18 @@
             (defined-names theirs-elsewhere)))
 
 ;; Of (gambit), what another file may define again: no value of it is in the code of a module, and calls look at the variable. Not so what
-;; Gambit's compiler knows as primitives, under (declare (standard-bindings) (extended-bindings)): that stays inline, as there.
+;; Gambit's compiler knows as primitives, in a file that declares that it may: (standard-bindings) for the names without ##, (extended-bindings)
+;; for those with. That stays inline, as there. In a file without them another file's definition is the one that is called.
 (define (redefinable items)
-  (define (primitive? name)
-    (any (lambda (p) (string-prefix? p name))
-         '("(gambit)##fx" "(gambit)##fl" "(gambit)fx" "(gambit)fl" "(gambit)n:##fx" "(gambit)n:##fl" "(gambit)n:fx"  ; (gambit.sld renames those of any number of arguments)
-           "(gambit)##car" "(gambit)##cdr" "(gambit)##cadr" "(gambit)##cddr" "(gambit)##cons" "(gambit)##char"
-           "(gambit)##set-c" "(gambit)##vector" "(gambit)##u8vector" "(gambit)##f64vector" "(gambit)##structure"
-           "(gambit)##unchecked" "(gambit)##direct" "(gambit)##mutable?")))
+  (define (under declaration prefixes)
+    (if (memq declaration declared-bindings) prefixes '()))
+  (define inline
+    (append (under 'standard-bindings '("(gambit)fx" "(gambit)fl" "(gambit)n:fx"))      ; n: gambit.sld renames those of any number of arguments
+            (under 'extended-bindings '("(gambit)##fx" "(gambit)##fl" "(gambit)n:##fx" "(gambit)n:##fl"
+                                        "(gambit)##car" "(gambit)##cdr" "(gambit)##cadr" "(gambit)##cddr" "(gambit)##cons" "(gambit)##char"
+                                        "(gambit)##set-c" "(gambit)##vector" "(gambit)##u8vector" "(gambit)##f64vector" "(gambit)##structure"
+                                        "(gambit)##unchecked" "(gambit)##direct" "(gambit)##mutable?"))))
+  (define (primitive? name) (any (lambda (p) (string-prefix? p name)) inline))
   (filter (lambda (n) (let ((s (symbol->string n))) (and (string-prefix? "(gambit)" s) (not (primitive? s))))) (delete-duplicates (defined-names items))))
 
 ;; What an object says, a line each, as lists (kind word ...); see note-facts.
@@ -498,14 +502,15 @@
             forms)
       forms))
 
-;; Is there a (declare (block)) at the top level?
-(define (declares-block? forms)
+;; Is there a (declare (name)) at the top level?
+(define (declares? name forms)
   (any (lambda (x) (and (pair? x) (list? x)
                         (case (car x)
-                          ((declare) (member '(block) (cdr x)))
-                          ((begin) (declares-block? (cdr x)))
+                          ((declare) (member (list name) (cdr x)))
+                          ((begin) (declares? name (cdr x)))
                           (else #f))))
        forms))
+(define declared-bindings '())            ; which of standard-bindings and extended-bindings the file declares
 
 ;; Give the parts of the program to f, as core language: the library, definitions of
 ;; literals, the program with its own libraries; and names needed at run time.
@@ -526,7 +531,8 @@
     (set! gambit-program? (eq? compiler-language 'r7rs-gambit))
     (set! static-cells? gambit-program?)
     (let ((forms (if (list? source) source (gambit-imports (read-source-file path #f gambit-program?)))))
-      (set! block-declared? (and gambit-program? (declares-block? forms)))
+      (set! block-declared? (and gambit-program? (declares? 'block forms)))
+      (set! declared-bindings (filter (lambda (name) (declares? name forms)) '(standard-bindings extended-bindings)))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (usual-libraries) main))
