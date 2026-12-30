@@ -14,3 +14,5 @@
                      (%gambit-unit "p1" (lambda () (show (one 4))))))
 (show (page-one 1))
 (for-each (lambda (t) (t)) thunks)
+(define (fails-here how-many) (car how-many))     ; with an argument: an error, whose backtrace names it
+(if (pair? (cdr (command-line))) (fails-here 5))
