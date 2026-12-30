@@ -107,7 +107,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4        # the command (web.mjs) and its tests only
+      # the command (web.mjs) and its tests only: the whole tree has files that Windows cannot name (bench/.../srfi/:1.sls)
+      - run: git config --global core.protectNTFS false
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tests/gerbil/web
+            tests/gerbil/webapp
       - uses: actions/setup-node@v4
         with:
           node-version: 24
