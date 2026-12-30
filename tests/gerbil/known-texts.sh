@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -63,6 +63,11 @@ else echo "modules of an app: FAILED"; modules; exit 1; fi
 paged() { (cd "$tmp" && timeout 60 node "$root/runtime/wasm/tower.js" js-page-files.wasm 2>&1); }
 if paged | cmp -s - js-page-files.out; then echo "an app in several files: ok"
 else echo "an app in several files: FAILED"; paged; exit 1; fi
+# Everything cold: the files of which nothing is hot are not written, only their cold ones, and an import finds that
+: >"$tmp/nothing"
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-page-files.scm --library "$root/lib/" --wasm --files js-page-files.files --cold nothing -o js-page-files.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+if paged | cmp -s - js-page-files.cold.out; then echo "an app in several files, all cold: ok"
+else echo "an app in several files, all cold: FAILED"; paged; exit 1; fi
 # What JavaScript and the program hold of each other is released, and only then
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-memory.scm --library "$root/lib/" --wasm -o js-memory.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 if timeout 300 node --max-old-space-size=200 "$root/runtime/wasm/tower.js" "$tmp/js-memory.wasm" >"$tmp/memory.out" 2>&1; then echo "what JavaScript holds is released: ok"

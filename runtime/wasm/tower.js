@@ -790,7 +790,8 @@
             if (!s) parts.set(1, parts.get(0));    // --cold without --files: stubs ask for file 1, and there is no list
         }
         let f = parts.get(key);
-        if (!f) parts.set(key, f = { name: String(key), after: [], there: false });
+        // A name that the list lacks, where there is one: a file of which nothing is hot has only its cold one, or nothing at all
+        if (!f) parts.set(key, f = { name: String(key), after: [], there: typeof key === "string" && parts.has(1) });
         return f;
     };
     let debugWanted, debugThere = false;           // as for a file of the program: the descriptions (--debug-file)
@@ -844,7 +845,7 @@
     // A promise that it is there, for preload and the "after" of others; its error is that of the fetch
     function fileLater(key, idle = true) {
         const f = part(key);
-        if (f.there) return Promise.resolve();
+        if (f.there) { coldToo(f); return Promise.resolve(); }
         if (!f.coming || f.coming.error) fileFetch(f, idle);
         const c = f.coming, done = c.done.then(() => { if (!f.there) throw c.error; });
         done.catch(() => {});
@@ -853,7 +854,7 @@
     // %wasm-load-file (-7): 0, it is there; the number of its promise; or -1, it cannot be had, -2, of another build
     function fileByName(name) {
         const f = part(name);
-        if (f.there) return 0;
+        if (f.there) { coldToo(f); return 0; }
         const c = f.coming;
         if (c && c.error) { f.coming = undefined; return c.error === otherBuild ? -2 : -1; }
         if (!c) return fileFetch(f, false);
