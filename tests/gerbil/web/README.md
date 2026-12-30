@@ -70,3 +70,17 @@ until gerbil-scheme ships them (`--runtime`, `--std` name others). `test-web.mjs
 A trial: `--gxc DIR` (or `GERBIL_WEB_GXC`) compiles the modules with gxc as WebAssembly (`gxc.mjs`, `gxc-driver.ss`) instead of gerbil-scheme's compiler in JavaScript: then gerbil-scheme,
 gambit-scheme and gerbil-loader are not loaded, and need not be installed. DIR is made by `../gxc/build.sh` from a built Gerbil; nothing of it is published. It gives the same code but for
 generated numbers and line layout. It does not yet build with a Gerbil that has `gerbil/compiler/js` (newer than 72a47718a): that reads Gambit's own library as std/js is compiled.
+
+An error in a source file is shown as file:line:column, the line with a mark under the column, then the message, in the terminal and on the page. Lines
+and columns count from 1, the column in characters. The places are those of gerbil-scheme's LOCATE (its branch scheme-error-location): the JavaScript way
+needs a gerbil-scheme with that branch; `tests/gerbil/gxc/build.sh` puts the same code into the image when the Gerbil it is given has it, and until then
+gxc-driver.ss finds places with its own, which has none for a relative import of a file that is not there or a name from a macro's template. With gxc as
+WebAssembly an error raised while expanding has no place, and a form that is not closed is said to be where the file ends, not where the form starts.
+`test-errors.mjs` tries it; with `TEST_ERRORS_ALL` set it asserts the places that only LOCATE finds.
+
+## The two files of an app's own
+
+A build splits the program in two by a list of what runs at the start; ours is that of the tutorial's app. An app can record its own, with `link()` (`coldRecord`,
+`coldList`) or `gerbil-web build`: build with `--cold-record`, open the app, use what it does at its start, and take the list from the console,
+`copy(towerColdList())`, into a file; then build with `--cold-list` that file. The first file then has what the list names and what the start of our own
+app ran. A development build says what a start waits for with `--trace-waits` (the names make it larger); `serve` makes one file, where nothing waits.

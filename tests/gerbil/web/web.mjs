@@ -26,7 +26,7 @@ import { pathToFileURL } from "node:url";
 const usage = () => {
     console.error(`usage: gerbil-web new FOLDER
        gerbil-web serve [project] [--port N] [--host H]
-       gerbil-web build [project] [-o dist]
+       gerbil-web build [project] [-o dist] [--cold-list FILE] [--cold-record] [--trace-waits]
        gerbil-web preview [project] [-o dist] [--port N] [--host H]
 and, where Gerbil's sources are not in the package: --runtime DIR --std DIR`);
     process.exit(2);
@@ -139,6 +139,23 @@ async function compilerOf(project, options) {
     return file => gxc.compile(file);
 }
 
+// An error as the terminal and the page show it. One that says where it is (file, line, column, from 1, the column in characters: gxc.mjs, and
+// gerbil-scheme from its branch scheme-error-location): the place first, the line with a mark under the column, then what is wrong. Else its text.
+function describe(e) {
+    if (!(e.file && e.line)) return e.message;
+    // of the compiler's report, what says what is wrong: not its head, the place again, or the backtrace
+    const what = e.message.split("\n--- continuation backtrace")[0].split("\n").filter(l => l.trim() && !/\*\*\* ERROR IN /.test(l) && !/\.ss: *$/.test(l))
+        .map(l => l.replace(/^--- /, "")).join("\n");
+    let line;
+    try { line = fs.readFileSync(e.file, "utf8").split(/\r\n|\n|\r/)[e.line - 1]; } catch { /* not a file of this machine */ }
+    const shown = path.relative(process.cwd(), e.file);
+    const at = `${shown && !shown.startsWith("..") ? shown : e.file}:${e.line}:${e.column}: error`;
+    if (line === undefined || !line.trim()) return `${at}\n${what}`;
+    // tabs stay tabs under the line, so that the mark is under its column whatever their width
+    const under = Array.from(line).slice(0, e.column - 1).map(c => c === "\t" ? "\t" : " ").join("");
+    return `${at}\n  ${line}\n  ${under}^\n${what}`;
+}
+
 // What it read is added to read, which keeps it when the build fails, too. serving: no sizes, and nothing is noted.
 async function build(project, dist, options, read = new Set(), serving = false, open = undefined) {
     const times = {};
@@ -190,7 +207,9 @@ async function build(project, dist, options, read = new Set(), serving = false, 
         }
         return std.get(id) ?? null;
     };
-    const result = await tower.module.link({ modules, entries, library, split: !serving, open });
+    if (options.coldList) read.add(options.coldList);
+    const result = await tower.module.link({ modules, entries, library, split: !serving, open, coldList: options.coldList,
+        coldRecord: options.coldRecord, functionNames: options.traceWaits });
     // warnings: those of the app's modules; those of Gerbil's and our own libraries are not the app's to mend
     for (const w of result.warnings)
         if (w.module === null || names.has(w.module))
@@ -238,7 +257,9 @@ async function build(project, dist, options, read = new Set(), serving = false, 
     write("main.js", `// Written by gerbil web: the JavaScript of the app, then the program
 ${imports.join("")}import * as js from ${JSON.stringify("./" + script)};
 const imports = {};
-${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}, import.meta.url).href, { js, imports });
+${given.join("")}${options.traceWaits && !serving ? `// --trace-waits
+const coldTrace = (what, name) => { if (what === "wait") console.warn("gerbil web: waited for the second file, for " + name); };
+` : ""}await tower(new URL(${JSON.stringify("./" + result.preload[0])}, import.meta.url).href, { js, imports${options.traceWaits && !serving ? ", coldTrace" : ""} });
 `);
     write("index.html", app.page.replace(app.tag, () => `<script src="./tower.js"></script><script type="module" src="./main.js"></script>`));
     took("write dist");
@@ -403,7 +424,7 @@ async function serve(project, options, port, host) {
             console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s${compiled ? ` (compiled: ${compiled.join(" ") || "nothing"})` : ""}: ` +
                 Object.entries(times).filter(([, v]) => v >= 50).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
         } catch (e) {
-            live.error = e.message;
+            live.error = describe(e);
             console.error(live.error);
         }
         seen = state();
@@ -434,6 +455,9 @@ for (let i = 0; i < args.length; i++) {
     else if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--host") host = args[++i];
     else if (args[i] === "--sealed") options.sealed = true;
+    else if (args[i] === "--cold-list") options.coldList = path.resolve(args[++i]);
+    else if (args[i] === "--cold-record") options.coldRecord = true;
+    else if (args[i] === "--trace-waits") options.traceWaits = true;
     else if (args[i] === "--gxc") options.gxc = path.resolve(args[++i]);
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
@@ -469,5 +493,5 @@ process.chdir(project);                 // the compiler keeps its cache in the n
 try {
     if (command === "serve") await serve(project, options, port, host);
     else await build(project, path.resolve(dist ?? "dist"), options);
-} catch (e) { console.error(e.message); process.exit(1); }
+} catch (e) { console.error(describe(e)); process.exit(1); }
 process.exit(0);

@@ -8,6 +8,7 @@
 #   STD       src/std
 #   SIX       src/gambit/lib/_six/six-expand.scm
 #   RUNTIME   src/bootstrap/gerbil/runtime
+#   LOCATEJS  src/gerbil/js/gerbil-scheme/src/compile.js, if it has LOCATE, which finds the places of errors; else gxc-driver.ss has its own
 set -e
 [ -n "$1" ] || { echo "usage: GERBIL=tree build.sh OUT"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); mkdir -p "$1"; out=$(cd "$1" && pwd)
@@ -48,6 +49,13 @@ cp "$root/runtime/wasm/tower.js" "$root/runtime/wasm/snapshot.mjs" "$here/../std
 # the core: interfaces and the Scheme of the modules, no native code; std: its sources, without the tests
 rm -rf "$out/lib" "$out/std" "$out/runtime"; mkdir -p "$out/lib/gerbil" "$out/std"
 cp -r "$RUNTIME" "$out/runtime"
+# LOCATE, the text of a template string: the same code as the JavaScript way's, with names that Tower has not got put by what they are
+LOCATEJS=${LOCATEJS:-${GERBIL:+$GERBIL/src/gerbil/js/gerbil-scheme/src/compile.js}}
+rm -f "$out/locate.scm"
+if [ -n "$LOCATEJS" ] && grep -q '^const LOCATE = `$' "$LOCATEJS" 2>/dev/null; then
+    awk '/^const LOCATE = `$/ { on = 1; next } on && sub(/`;$/, "") { print; exit } on' "$LOCATEJS" \
+        | sed 's/##with-exception-catcher/with-exception-catcher/g; s/(##position->filepos (\(##locat-start-position locat\)))/(\1)/' > "$out/locate.scm"
+fi
 # for npm pack; no "type": gxc.js is a module and std-test-locks.js is not
 echo '{ "name": "gerbil-gxc", "version": "0.0.0", "private": true }' > "$out/package.json"
 (cd "$LIBGERBIL" && find . -type f \( -name '*.ssi' -o -name '*.ssxi' -o -name '*.scm' \) | tar -cf - -T -) | tar -xf - -C "$out/lib/gerbil"

@@ -2,7 +2,8 @@
 ;;; imports, (compile "path" "outdir") compiles it. A reply is one line that begins with @; all else on the standard output is the compiler's talk.
 (extern namespace: #f gxc#compile-module gx#import-module gx#current-compilation-target gx#current-expander-compiling?
         gx#expander-context-id gx#module-context? gx#module-context-path gx#module-context-import
-        gx#module-import? gx#module-import-source gx#module-export? gx#module-export-context gx#import-set? gx#import-set-source start#begin-module!)
+        gx#module-import? gx#module-import-source gx#module-export? gx#module-export-context gx#import-set? gx#import-set-source
+        SyntaxError? __AST-source start#begin-module!)
 
 (def (import-module path reload?)
   (parameterize ((gx#current-compilation-target 'js) (gx#current-expander-compiling? #t))
@@ -30,6 +31,39 @@
 (def (reply . x) (newline) (display "@") (for-each write x) (newline) (force-output))
 
 (def expanded #f)
+;; Where an error is, (file line column) counted from 1 and the column in characters, or #f: as LOCATE in gerbil-scheme's compile.js
+(def (locate exn)
+  (def (place locat)
+    (and locat
+         (string? (##locat-container locat))
+         ;; a position is line + 65536*column, from 0: Gambit's ##filepos-line and the others are not in this runtime
+         (let (pos (##locat-start-position locat))
+           (list (##container->path (##locat-container locat))
+                 (+ (remainder pos 65536) 1)
+                 (+ (quotient pos 65536) 1)))))
+  (def (source stx)
+    (let (locat (__AST-source stx))
+      (and locat (place locat))))
+  (def (in-context where)
+    (and (pair? where)
+         (or (match (car where) (['@ stx] (source stx)) (else #f))
+             (in-context (cdr where)))))
+  ;; the reader's: (path message (line: line col: column)), counted from 0
+  (def (read-error irritants)
+    (match irritants
+      ([path _ [_ line _ column]]
+       (and (string? path) (fixnum? line) (fixnum? column)
+            (list path (##fx+ line 1) (##fx+ column 1))))
+      (else #f)))
+  (cond
+   ((SyntaxError? exn)
+    (let (irritants (slot-ref exn 'irritants))
+      (or (and (eq? (slot-ref exn 'where) 'read-module) (read-error irritants))
+          (ormap source irritants)
+          (in-context (slot-ref exn 'where)))))
+   ((datum-parsing-exception? exn)
+    (place (##readenv->locat (datum-parsing-exception-readenv exn))))
+   (else #f)))
 
 (def (request form)
   (case (car form)
@@ -47,10 +81,33 @@
        (gxc#compile-module (cadr form) [target: 'js output-dir: (caddr form) keep-scm: #t optimize: #t generate-ssxi: #t invoke-gsc: #f]))
      (reply 'ok '()))))
 
+;; LOCATE of gerbil-scheme's compile.js, where the image's build took it from the Gerbil (locate.scm), so that both ways find places with the same
+;; code. It is (located procedure file argument ...), and (located #f) says the place as a vector. Without it, locate above.
+(def located
+  (let (file (path-expand "locate.scm" (getenv "GERBIL_HOME" ".")))
+    (and (file-exists? file) (eval (call-with-input-file file read)))))
+
+;; thunk, about the file; fail has the exception and the place or #f
+(def (with-place file fail thunk)
+  (if located
+    (with-catch (lambda (e) (fail e (let (found (located #f)) (and found (vector->list found)))))
+                (lambda () (located (lambda (file) (thunk)) file)))
+    (let (found #f)
+      (with-catch
+       (lambda (e) (fail e found))
+       (lambda ()
+         ;; the place is taken where the error is raised: with-catch adds a backtrace to what is raised again
+         (with-exception-handler
+          (lambda (e) (set! found (with-catch false (cut locate e))) (raise e))
+          thunk))))))
+
 (let loop ()
   (let (line (read-line))
     (unless (eof-object? line)
-      (with-catch
-       (lambda (e) (reply 'error (call-with-output-string (lambda (port) (display-exception e port)))))
-       (lambda () (request (read (open-input-string line)))))
+      (let (form (read (open-input-string line)))
+        (with-place (cadr form)
+         (lambda (e found)
+           (reply 'error (cons (call-with-output-string (lambda (port) (display-exception e port)))
+                               (if found (list (car found) (number->string (cadr found)) (number->string (caddr found))) '()))))
+         (lambda () (request form))))
       (loop))))

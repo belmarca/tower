@@ -70,7 +70,10 @@ export function createGxc({ dir, std, cache }) {
         try {
             const reply = await new Promise((resolve, reject) => { waiting = { resolve, reject }; child.stdin.write(request + "\n"); });
             const strings = (reply.match(/"(?:\\.|[^"\\])*"/g) || []).map(s => JSON.parse(s.replace(/\\x([0-9a-f]+);/gi, (m, h) => "\\u" + h.padStart(4, "0"))));
-            if (!reply.startsWith("ok")) throw new Error(`${strings[0] ?? reply}\n${errors}`.trim());
+            if (!reply.startsWith("ok")) {
+                const [text, file, line, column] = strings;
+                throw Object.assign(new Error(`${text ?? reply}\n${errors}`.trim()), file && { file, line: Number(line), column: Number(column) });
+            }
             return strings;
         } finally {
             child?.unref();
@@ -103,7 +106,7 @@ export function createGxc({ dir, std, cache }) {
                 ({ id, imports } = await info(file));
                 key = await keyOf(imports);
                 await ask(`(compile ${scheme(file)} ${scheme(out)})`);
-            } catch (e) { e.message = `${file}: ${e.message}`; delete kept[file]; throw e; }
+            } catch (e) { if (!e.named) { e.message = `${file}: ${e.message}`; e.named = true; } delete kept[file]; throw e; }
             kept[file] = { id, imports, key };
         }
         const found = { id, key, imports };

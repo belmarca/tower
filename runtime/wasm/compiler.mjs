@@ -27,12 +27,18 @@ let runner;
 
 export function diagnosticsOf(log) {
     const found = [];
+    let open;                                   // a message that ends with ":" goes on in the indented lines after it
     for (const line of log.split("\n")) {
+        if (open && line.startsWith("  ")) { open.message += "\n" + line; continue; }
+        open = undefined;
         const at = /^(?:(error|warning): )?([^\s:][^:]*):(\d+)(?::(\d+))?: (?:(error|warning): )?(.*)$/.exec(line);
         const plain = !at && /^(error|warning): (.*)$/.exec(line);
         if (at && (at[1] || at[5]))
             found.push({ file: at[2], line: Number(at[3]), ...(at[4] && { column: Number(at[4]) }), message: at[6], severity: at[1] || at[5] });
-        else if (plain) found.push({ message: plain[2], severity: plain[1] });
+        else if (plain) {
+            found.push({ message: plain[2], severity: plain[1] });
+            if (plain[2].endsWith(":")) open = found.at(-1);
+        }
     }
     return found;
 }

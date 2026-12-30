@@ -133,7 +133,19 @@ async function compileOpen(linked, inputs, kept) {
 
 // split: false makes no cold file: one file of what runs at the start and later, which compiles faster: for a page on this machine.
 // keep: a directory that gets what the compiler is given, to compile it with native tools as well
-export async function link({ modules, entries, library, keep, split = true, open }) {
+// coldList: a file, or its text, of the procedures that the app runs, as a recording build of it says (below). With it the first file has what that
+// list names and what the start of our own app ran (dist/hot.txt): "hot" is what either says ran. All else goes into the second file.
+// coldRecord: true: a build that records. The page has globalThis.towerColdList(), which gives the list of what has run by then; node writes it to
+// $TOWER_PROFILE at its end.
+// functionNames: true: the procedures keep their names, so that the coldTrace option of tower() says which one a start waits for.
+function coldOf(coldList) {
+    if (coldList === undefined) return fs.readFileSync(at("cold.txt"));
+    const text = typeof coldList === "string" && coldList.includes("\n") ? coldList : fs.readFileSync(coldList, "utf8");
+    // the bare %main is the program itself
+    const own = text.split(/\r?\n/).filter(line => line && line !== "%main" && line !== "!%main");
+    return [...new Set([...own, ...fs.readFileSync(at("hot.txt"), "utf8").split("\n").filter(Boolean)])].join("\n") + "\n";
+}
+export async function link({ modules, entries, library, keep, split = true, open, coldList, coldRecord = false, functionNames = false }) {
     let last = performance.now();
     const timings = {}, took = name => { const now = performance.now(); timings[name] = now - last; last = now; };
     const found = await collect(modules, entries, library);
@@ -143,7 +155,7 @@ export async function link({ modules, entries, library, keep, split = true, open
     const { warnings, errors } = linked, manifest = JSON.parse(linked.manifest);
     const nothing = { files: [], manifest, preload: [], imports: [], warnings, errors };
     if (errors.length) return nothing;
-    const inputs = { "cold.txt": fs.readFileSync(at("cold.txt")) };
+    const inputs = { "cold.txt": coldOf(coldList) };
     for (const { name, module } of linked.includes) inputs[name] = found.get(module);
     if (linked.files) inputs["app.files"] = linked.files;
     if (keep)
@@ -174,7 +186,8 @@ export async function link({ modules, entries, library, keep, split = true, open
             imports: linked.imports.map(({ file, ...i }) => ({ ...i, fileName: "app.wasm" })), warnings, errors, timings };
     }
     const made = await (await (compiler ||= loadCompiler())).compile(linked.program,
-        { name: "app", files: inputs, ...(split && { coldList: "cold.txt" }), ...(linked.files && { fileList: "app.files" }) });
+        { name: "app", files: inputs, ...(split && !coldRecord && { coldList: "cold.txt" }), ...(linked.files && { fileList: "app.files" }),
+            args: [...(coldRecord ? ["--cold-record"] : []), ...(functionNames ? ["--function-names"] : [])] });
     took("compile");
     const said = made.diagnostics.map(d => ({ module: d.file ?? null, importer: null, message: d.message, severity: d.severity }));
     if (!made.ok) return { ...nothing, errors: said.filter(d => d.severity === "error").map(({ severity, ...d }) => d) };
