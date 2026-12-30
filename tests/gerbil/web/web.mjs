@@ -157,7 +157,7 @@ async function build(project, dist, options, read = new Set(), serving = false) 
         }
         return std.get(id) ?? null;
     };
-    const result = await tower.module.link({ modules, entries, library });
+    const result = await tower.module.link({ modules, entries, library, split: !serving });
     // warnings: those of the app's modules; those of Gerbil's and our own libraries are not the app's to mend
     for (const w of result.warnings)
         if (w.module === null || names.has(w.module))
@@ -255,13 +255,13 @@ new EventSource("/@gerbil-web").onmessage = event => {
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".json": "application/json",
                 ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".txt": "text/plain" };
 
+// serve makes no cold file: the page is on this machine, and the compiler has less to do.
 // The page is served from memory, so that a request never meets a build half written: after a failed one, what the last good one made
 async function serve(project, options, port, host) {
     const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), pages = new Set(), read = new Set();
     let files = new Map(), error = null, seen;
     const tell = () => { for (const page of pages) page.write(`data: ${JSON.stringify(error)}\n\n`); };
-    // Each file that the last builds read, and those of public/, with its time and size: looked at 5 times a second, which works everywhere,
-    // also where an editor saves by renaming
+    // Each file that the last builds read, and those of public/, with its time and size
     const state = () => {
         const list = [...read, ...publicFiles(project).map(([, file]) => file)];
         return new Map(list.map(file => {
@@ -269,6 +269,20 @@ async function serve(project, options, port, host) {
             return [file, stat ? `${stat.mtimeMs} ${stat.size}` : ""];
         }));
     };
+    // A save is heard of at once where fs.watch works on the folders of those files; the look every 200 ms finds it where it does not (a network
+    // folder, a system out of watches)
+    const watched = new Map();
+    let wake = () => {};
+    const watch = () => {
+        for (const dir of new Set([...seen.keys()].map(file => path.dirname(file)))) {
+            if (watched.has(dir)) continue;
+            try { watched.set(dir, fs.watch(dir, () => wake()).on("error", () => {})); } catch { /* the look finds it */ }
+        }
+    };
+    const change = () => new Promise(resolve => {
+        const timer = setTimeout(resolve, 200);
+        wake = () => { clearTimeout(timer); setTimeout(resolve, 10); };        // a moment for the rest of the save
+    });
     const again = async () => {
         const began = performance.now(), clock = Date.now();
         try {
@@ -330,7 +344,8 @@ async function serve(project, options, port, host) {
     const at = everywhere ? "127.0.0.1" : net.isIPv6(host) ? `[${host}]` : host;
     console.log(`http://${at}:${server.address().port}/`);
     for (;;) {
-        await new Promise(resolve => setTimeout(resolve, 200));
+        watch();
+        await change();
         const now = state();
         const changed = [...now].filter(([file, at]) => seen.get(file) !== at).map(([file]) => file);
         const gone = [...seen.keys()].filter(file => !now.has(file));

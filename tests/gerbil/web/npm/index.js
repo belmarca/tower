@@ -76,8 +76,9 @@ async function loadCompiler() {
     return createCompiler({ compilerWasm: fs.readFileSync(at("compiler.wasm")), libraryFiles, options: { gambit: true, level: "small", hashedNames: true } });
 }
 
+// split: false makes no cold file: one file of what runs at the start and later, which compiles faster: for a page on this machine.
 // keep: a directory that gets what the compiler is given, to compile it with native tools as well
-export async function link({ modules, entries, library, keep }) {
+export async function link({ modules, entries, library, keep, split = true }) {
     let last = performance.now();
     const timings = {}, took = name => { const now = performance.now(); timings[name] = now - last; last = now; };
     const found = await collect(modules, entries, library);
@@ -96,7 +97,7 @@ export async function link({ modules, entries, library, keep }) {
             fs.writeFileSync(path.join(keep, name), text);
         }
     const made = await (await (compiler ||= loadCompiler())).compile(linked.program,
-        { name: "app", files: inputs, coldList: "cold.txt", ...(linked.files && { fileList: "app.files" }) });
+        { name: "app", files: inputs, ...(split && { coldList: "cold.txt" }), ...(linked.files && { fileList: "app.files" }) });
     took("compile");
     const said = made.diagnostics.map(d => ({ module: d.file ?? null, importer: null, message: d.message, severity: d.severity }));
     if (!made.ok) return { ...nothing, errors: said.filter(d => d.severity === "error").map(({ severity, ...d }) => d) };
