@@ -22,4 +22,4 @@
 (define (|##make-u8vector| n . fill) (apply make-bytevector n fill))
 (define (|##set-box!| b x) (set-box! b x))
 (define (u8vector->list v) (let loop ((i (- (bytevector-length v) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (bytevector-u8-ref v i) l)))))
-(define |##continuation-return| (case-lambda ((k x) ((continuation-go k) x)) ((k . l) ((continuation-go k) (apply values l)))))
+(define |##continuation-return| (case-lambda ((k x) ((continuation-go k) x)) ((k . l) (apply (continuation-go k) l))))

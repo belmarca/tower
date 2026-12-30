@@ -12,14 +12,19 @@
 (define (|##parameterize1| p x thunk) (%with-binding p (p %convert x) thunk))
 
 ;; ---- Continuations. What we call one is a procedure that takes a thunk to call there.
-(define (call/cc f)
-  (r7:call/cc (lambda (k) (f (case-lambda ((x) (k x)) (l (k (apply values l))))))))
+(define (call/cc f) (%call/cc-or f arrive))
+;; Tower's runtime goes to a continuation by itself if that gets one value, in the dynamic state in which it was made. Otherwise it calls this (lib/r7rs/control.scm).
+;; Several values are one object, as in Gambit; and those that begin with this mark are a procedure to call there: `##continuation-graft'.
+(define graft-mark (list 'graft))
+(define (arrive k l state)
+  (if (and (pair? l) (eq? (|##car| l) graft-mark))
+      (if k (%leave k state (cadr l)) (begin (%go-to #f '(#f) state) ((cadr l))))       ; no k: the compiler has made a jump of it, after this
+      (%go-to k (if (and (pair? l) (null? (|##cdr| l))) l (list (apply values l))) state)))
 (define (call-with-current-continuation f) (call/cc f))
 (define-record-type continuation (make-continuation go) continuation? (go continuation-go))
-(define-record-type graft (make-graft thunk) graft? (thunk graft-thunk))       ; as the value of a continuation: call this there
-(define (|##continuation-capture| f) (let ((x (r7:call/cc (lambda (k) (f (make-continuation k)))))) (if (graft? x) ((graft-thunk x)) x)))
+(define (|##continuation-capture| f) (%call/cc-or (lambda (k) (f (make-continuation k))) arrive))
 (define (continuation-capture f) (|##continuation-capture| f))
-(define (|##continuation-graft| k f . arguments) ((continuation-go k) (make-graft (lambda () (apply f arguments)))))
+(define (|##continuation-graft| k f . arguments) ((continuation-go k) graft-mark (lambda () (apply f arguments))))
 (define (|##continuation-next| k) k)
 (define (|##continuation-last| k) k)
 (define (display-continuation-backtrace k . port) #f)

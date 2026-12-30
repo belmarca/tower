@@ -126,9 +126,13 @@
 (define (|##structure-copy| x)
   (let* ((n (count-words x)) (s (%make-record (|##vector-ref| x 0) (- n 1))))
     (let loop ((i 1)) (if (< i n) (begin (|##vector-set!| s i (|##vector-ref| x i)) (loop (+ i 1))) s))))
-(define (|##structure-instance-of?| x id) (and (|##structure?| x) (below? (|##vector-ref| x 0) id)))
-(define (below? t id) (cond ((eq? (|##type-id| t) id) #t) ((|##type-super| t) => (lambda (t) (below? t id))) (else #f)))
-(define (|##structure-direct-instance-of?| x id) (and (|##structure?| x) (eq? (|##type-id| (|##vector-ref| x 0)) id)))
+;; Is x of the type that has this name? Nearly always it is, so the names are compared first. In a descriptor of Tower's the name of the record is at the same place;
+;; none is called like a type of Gerbil's (mop.ss#object::t). But what comes behind it is something else, so only a type of Gambit's is asked for the one above it.
+(define-syntax type-of-record (syntax-rules () ((_ x) (|##vector-ref| x 0))))       ; a record; or #f, if x is a descriptor of ours
+(define (|##structure-instance-of?| x id)
+  (and (tower:record? x) (let ((t (type-of-record x))) (and t (or (eq? (|##type-id| t) id) (and (|##vector-ref| t 0) (above? t id)))))))
+(define (above? t id) (let ((t (|##type-super| t))) (and t (or (eq? (|##type-id| t) id) (above? t id)))))
+(define (|##structure-direct-instance-of?| x id) (and (tower:record? x) (let ((t (type-of-record x))) (and t (eq? (|##type-id| t) id)))))
 (define (|##type?| x) (|##structure-instance-of?| x (|##type-id| |##type-type|)))
 (define (|##unchecked-structure-ref| x i type who) (|##vector-ref| x i))
 (define (|##unchecked-structure-set!| x v i type who) (|##vector-set!| x i v))
