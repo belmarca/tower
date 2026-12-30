@@ -200,7 +200,7 @@
         (wasm-define-function! save '() '()
           `((set 0 (i32.sub (local.get 0) (i ,size)))
             (i64.store 0 (local.get 0) ,(wasm-frame-word (table-ref wasm-restarts signature #f)))
-            (i64.store 8 (local.get 0) (local.get ,(+ k 2)))
+            (i64.store 8 (local.get 0) (i64.and (local.get ,(+ k 2)) (l (fix 16777215))))     ; the slot, without the file's number
             ,@(map (lambda (i) `(i64.store ,(* 8 (+ i 2)) (local.get 0) (local.get ,(+ i 2)))) (iota k))
             (return_call ,wait (local.get 0) (local.get 1) (l 5) (local.get ,(+ k 2)))))        ; which slot it is
         save)))
