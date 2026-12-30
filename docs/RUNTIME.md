@@ -214,7 +214,7 @@ The static data of a program or a module is in several arrays, so that a collect
 pairs and vectors, all of which it scans, `symbols` the symbols, of which it scans the values, `names` strings and numbers, and
 `info`, a constant, the descriptions of procedures, which it never looks at. For that reason `procedure-source` returns a copy.
 (Modules had all of it in one array until 30 December, and each collection read all of it: 4 MB in a small program with a large library, 12 MB in Gerbil's HTTP server, while a few hundred KB were
-alive. Benchmarks of Gerbil spent up to a quarter of their time on that; three of them take 11 to 20% less now, docs/PERFORMANCE.md. In such a small program 1 MB is left to be read.)
+alive. Of six benchmarks of Gerbil, the three that allocate much take 12, 19 and 23% less time without that, the others the same. In such a small program 1 MB is left to be read.)
 
 Modules ([MODULES.md](MODULES.md)) are the same thing. A shared object can contain several, and an executable, too:
 the program made from the library then ends by linking the modules it finds in its table `linked_modules`, and running

@@ -54,8 +54,9 @@ Gerbil 0.19 compiles its own core, 65 modules to 500 files; without gcc, one aft
 | ... and clauses for procedures with rest parameters (docs/PERFORMANCE.md) | 20.2 s | 19.8 s |
 
 Gerbil reads its parameters 180 million times there, on average 35 bindings deep, and 93% of the time in the same state as the last time. The typed R7RS benchmarks of Gerbil
-(git.cons.io/mighty-gerbils/gerbil-benchmarks), translated by its compiler: with Tower, 17 of them take 0.81 of the time that they take with Gambit, by the geometric mean
-(from `mbrotZ` 0.18 and `mbrot` 0.60 to `triangl` 1.18 and `ctak` 1.22); of the other two, `ray` takes 1.2 times as long, and `wc` needs a procedure of Gambit that we do not have.
+(git.cons.io/mighty-gerbils/gerbil-benchmarks), translated by its compiler: with Tower, all 19 take 0.76 of the time that they take with Gambit, by the geometric mean (30 December; from
+`mbrotZ` 0.16 and `matrix` 0.59 to `deriv` 0.83 and `ctak` 0.96). Three are slower: `tak` 1.05, `wc` 1.15, which reads character by character, and `ray` 1.19, whose structures have fields
+declared as flonums: the analysis of our compiler does not follow the procedures that make Gerbil's structures, so each number is still tested.
 
 ## The library and the tools (29 December)
 
@@ -92,7 +93,7 @@ Gambit's threads use one core, so for several there are as many processes that s
 
 Differences of a few percent are within the spread of the rounds: with `/hello` on kept connections all three are the same. **The slowest answers are in places slower with Tower**, 99th percentile, against Gambit and Gambit
 with the large heap: `/hello` on one core 3.1 ms against 2.1 and 1.4, `/json` on four 9.2 against 7.1 and 6.6, `/file` on four 2.5 against 2.5 and 1.4; `/hello` on four 1.1 against 1.4 and 0.6. Part of it was the collector, which
-stops all processors at once: when it no longer read all constants each time (docs/RUNTIME.md), 4.4 ms became 3.1 for `/hello` on one core, and 5.9 became 4.3 for `/file`.
+stops all processors at once: when it no longer read all constants each time (docs/RUNTIME.md; with some smaller changes to the stand-in), 4.4 ms became 3.1 for `/hello` on one core, and 5.9 became 4.3 for `/file`.
 With 16 processors and 200 connections, 800,000 answers in three mixes of pages were right to the last byte.
 
 Clients and server were on one machine of 8 cores, on different ones. Its clock is slow (`hpet`: some 0.8 µs for each reading, one at a time for all cores), and Gerbil's server reads it three times for each request, with both systems.
