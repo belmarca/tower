@@ -1093,6 +1093,10 @@
                                              ;; for who measures (the option measure of tower.js)
                                              (map (lambda (name global) (list name 3 (wasm-global-index global)))
                                                   '("wasm-live" "wasm-collections" "wasm-space") '(live collections size))
+                                             ;; for the loader, which has its own turns: see $breath-due
+                                             (if (js-bridged?)
+                                                 (map (lambda (g) (list (symbol->string g) 3 (wasm-global-index g))) '(held long-breath))
+                                                 '())
                                              (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())
                                              (if wasm-snapshot?
                                                  (map (lambda (g) (list (string-append "=" (symbol->string (car g))) 3 (wasm-global-index (car g))))

@@ -718,7 +718,7 @@
     // Instead of its start, a program goes on where another one was saved
     const restore = (module, instance, state) => {
         program = { module, exports: instance.exports }; exports = instance.exports;
-        memory = exports.memory; resume = exports._resume; record(module);
+        memory = exports.memory; resume = exports._resume; record(module); holdTurns();
         const begins = memory.buffer.byteLength, pages = (state.size - begins) / 65536;
         if (pages > 0) memory.grow(pages);
         const m = new Uint8Array(memory.buffer);
@@ -742,6 +742,10 @@
     // Since when the program has run on without a turn of the event loop between: `idle' once the probe that we send when it leaves to wait
     // has come back, so whatever wakes it after that starts a new run.
     let began = 0, idle = false, probing = false;
+    // Only a page has something to draw: there a handler gets its turn after this long, in nanoseconds
+    const holdTurns = () => { if (G.document && exports["long-breath"]) exports["long-breath"].value = 100000000n; };
+    // Milliseconds without a turn that a handler of the page, or the program's start, gets while it holds the turns back; else 0
+    const longAfter = () => exports.held && exports.held.value !== 5n ? Number(exports["long-breath"].value) / 1e6 : 0;
     const probe = () => { probing = false; idle = true; };
     // Run the program until it ends, or leaves
     const run = enter => {
@@ -1271,7 +1275,10 @@
                 turns.just = false;
                 if (just) ready = ready.concat(slow);
                 turns.wait = ready.length ? 0 : slow.length ? Math.min(time, 2) : time;
-                if (turns.wait > 0 || !just && Date.now() - turns.last > 10) return LEAVE;       // if it is busy, we have a turn now and then
+                // If it is busy, we have a turn now and then. Not while it runs what an event started, or its start, until that waits: then
+                // after longAfter() as its own breaths do, see $breath-due in src/wasm-runtime.scm
+                const after = longAfter(), since = after ? Math.max(turns.last, began) : turns.last;
+                if (turns.wait > 0 || !just && Date.now() - since > (after || 10)) return LEAVE;
                 ms = 0;
             } else {
                 ms = ready.length ? 0 : slow.length ? Math.min(time, 2) : time;
@@ -1555,7 +1562,7 @@
     let imported;                                  // what the program imports, for the cold file
     const begin = (module, instance) => {
         program = { module, exports: instance.exports }; exports = instance.exports;
-        memory = exports.memory; resume = exports._resume; record(module);
+        memory = exports.memory; resume = exports._resume; record(module); holdTurns();
         // A page: the second file of a split program comes while the program runs, so that it is there, or on its way, when it is needed
         const has = name => WebAssembly.Module.customSections(module, name).length;
         if (host.compile && !host.coldLazy && has("cold") && (!has("files") || part("cold").index)) coldWanted("cold");
