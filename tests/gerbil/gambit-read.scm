@@ -82,11 +82,9 @@
               (advance! s i line start column))))))
 ;; 1: a byte that ends a token, 2: one that a run cannot take, the bar and all beyond ASCII; else 0. A table, as `eqv?' is a call.
 (define byte-classes
-  (let ((v (make-bytevector 256 0)))
-    (do ((b 0 (+ b 1))) ((= b 256) v)
-      (cond ((or (<= b 32) (memv b '(34 39 40 41 44 59 91 93 96 123 125))) (bytevector-u8-set! v b 1))
-            ((or (= b 124) (> b 127)) (bytevector-u8-set! v b 2))))))
-(define (byte-class b) (bytevector-u8-ref byte-classes b))
+  #u8(1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 0 0 0 0 1 1 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0
+      0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 2 1 0 0))
+(define (byte-class b) (if (< b 128) (bytevector-u8-ref byte-classes b) 2))
 (define (word-run! s)                     ; a token up to its delimiter, without bars; #f and nothing is taken if it is not that
   (declare (not safe) (fixnum))
   (and (ready? s)
@@ -250,7 +248,6 @@
   (skip-run! s)
   (let ((c (peek-source s)))
     (cond ((eof-object? c) c)
-          ((let ((n (char->integer c))) (and (> n 32) (< n 128) (not (= n 59)) (not (= n 35)))) c)      ; most often: a datum begins here
           ((or (char<=? c #\space) (and (char>? c #\x7f) (char-whitespace? c))) (next-of! s) (skip-blanks! s re))
           ((eqv? c #\;) (let loop () (let ((c (next-of! s))) (if (not (or (eof-object? c) (eqv? c #\newline))) (loop)))) (skip-blanks! s re))
           ((eqv? c #\#)
@@ -268,23 +265,9 @@
             ((and (eqv? c #\#) (eqv? (peek-source s) #\|)) (next-of! s) (loop (+ depth 1)))
             (else (loop depth))))))
 
-(define special-bytes                     ; what begins something else than a word
-  (let ((v (make-bytevector 128 0)))
-    (for-each (lambda (c) (bytevector-u8-set! v (char->integer c) 1)) '(#\( #\[ #\{ #\) #\] #\} #\' #\` #\, #\" #\# #\\))
-    v))
-(define (special-char? c) (let ((n (char->integer c))) (and (< n 128) (= (bytevector-u8-ref special-bytes n) 1))))
 (define (read-item re)                    ; wrapped data, or one of the markers, or the end of the file
   (let* ((s (macro-readenv-port re)) (c (skip-blanks! s re)) (start (position s)))
     (macro-readenv-filepos-set! re start)
-    (cond ((eof-object? c) end-marker)
-          ((special-char? c) (read-special re s c start))
-          (else (read-word re s start)))))
-(define (read-word re s start)
-  (let* ((t (read-token s re "")) (name (car t)))
-    (cond ((and (not (cdr t)) (string=? name ".")) dot-marker)
-          ((and (not (cdr t)) (case (string-ref name 0) ((#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\+ #\- #\.) #t) (else #f)) (string->number name)) => (lambda (n) (wrap-at re start n)))
-          (else (wrap-at re start (name->datum t (readenv-fold? re)))))))
-(define (read-special re s c start)
     (define (prefix name) (let* ((head (wrap-at re start name)) (x (|##read-datum-or-label| re))) (wrap-at re start (list head x))))
     (define (after-comma name splicing)
       (next-of! s) (if (eqv? (peek-source s) #\@) (begin (next-of! s) (prefix splicing)) (prefix name)))
@@ -340,17 +323,24 @@
               ((and (> (string-length name) 1) (memv (string-ref name 1) '(#\x #\b #\o #\d #\e #\i #\X #\B #\O #\D #\E #\I)) (string->number name)) => (lambda (n) (wrap-at re start n)))
               ;; No labels, no symbols: Gerbil finds out by this exception, with the place where the word starts, that a file begins with #lang.
               (else (macro-readenv-filepos-set! re start) (|##raise-datum-parsing-exception| 'invalid-token re name)))))
-    (case c
-      ((#\() (grouped #\) #f))
-      ((#\[) (grouped #\] (readtable-bracket (macro-readenv-readtable re))))
-      ((#\{) (grouped #\} (readtable-brace (macro-readenv-readtable re))))
-      ((#\) #\] #\}) none-marker)
-      ((#\') (next-of! s) (prefix 'quote))
-      ((#\`) (next-of! s) (prefix 'quasiquote))
-      ((#\,) (after-comma 'unquote 'unquote-splicing))
-      ((#\") (next-of! s) (let ((x (read-text s re #\"))) (wrap-at re start x)))
-      ((#\#) (next-of! s) (sharp))
-      (else (next-of! s) (wrap-at re start (list (wrap-at re start 'six.infix) (|##read-six| re))))))
+    (if (eof-object? c) end-marker
+        (case c
+          ((#\() (grouped #\) #f))
+          ((#\[) (grouped #\] (readtable-bracket (macro-readenv-readtable re))))
+          ((#\{) (grouped #\} (readtable-brace (macro-readenv-readtable re))))
+          ((#\) #\] #\}) none-marker)
+          ((#\') (next-of! s) (prefix 'quote))
+          ((#\`) (next-of! s) (prefix 'quasiquote))
+          ((#\,) (after-comma 'unquote 'unquote-splicing))
+          ((#\") (next-of! s) (let ((x (read-text s re #\"))) (wrap-at re start x)))
+          ((#\#) (next-of! s) (sharp))
+          ((#\\) (next-of! s) (wrap-at re start (list (wrap-at re start 'six.infix) (|##read-six| re))))
+          (else
+           (let* ((t (read-token s re "")) (name (car t)))
+             (cond ((and (not (cdr t)) (string=? name ".")) dot-marker)
+                   ((and (not (cdr t)) (memv (string-ref name 0) '(#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\+ #\- #\.)) (string->number name)) => (lambda (n) (wrap-at re start n)))
+                   (else (wrap-at re start (name->datum t (readenv-fold? re)))))))))))
+
 ;; A token: its text, and #f, or if a part was between bars the length of the text at the end of the last such part
 (define (read-token s re begin)
   (let ((run (word-run! s)))

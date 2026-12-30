@@ -1,4 +1,3 @@
--%gambit-present
 -%2/pi
 -%abandon!
 -%abandon-all!
@@ -367,7 +366,8 @@
 -(gambit)path-strip-directory
 -(gambit)peek-char:clause1
 -(gambit)peek-source
--(gambit)peek-source/lambda
+-(gambit)peek-source/lambda 1/2 gambit-read.scm
+-(gambit)peek-source/lambda 2/2 gambit-read.scm
 -(gambit)plain-name
 -(gambit)port-instance-of?
 -(gambit)port-kind
@@ -395,16 +395,13 @@
 -(gambit)##read-datum-or-label
 -(gambit)##read-datum-or-label-or-none
 -(gambit)readenv-wrapper
--(gambit)read-line
--(gambit)read-line:clause1
--(gambit)read-line:clause2
--(gambit)read-line:clause3
--(gambit)read-line:clause4
+-(gambit)##read-line:clause5
 -(gambit)read-line-from
 -(gambit)##read-sharp-bang
 -(gambit)read-text
 -(gambit)read-text/digits
 -(gambit)read-token
+-(gambit)read-token-by-character
 -(gambit)##repl-exception-handler-hook
 -(gambit)same-graph?
 -(gambit)same-graph?/root
@@ -447,6 +444,7 @@
 -(gambit)terminated-thread-exception?
 -(gambit)terminated-thread-exception-arguments
 -(gambit)terminated-thread-exception-procedure
+-(gambit)text-run!
 -(gambit)thread-condvar
 -(gambit)##thread-end-with-uncaught-exception!
 -(gambit)thread-group-name
@@ -488,6 +486,7 @@
 -(gambit)wait-in!/enter
 -(gambit)wide-ref
 -(gambit)with-returns
+-(gambit)word-run!
 -(gambit)write
 -(gambit)write-char
 -(gambit)write-char:clause1
