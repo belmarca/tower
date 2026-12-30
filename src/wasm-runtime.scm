@@ -25,6 +25,7 @@
 (define wasm-base (+ wasm-more-base (* 8 wasm-max-more)))
 (define wasm-first-space #x200000)            ; bytes; spaces grow with what is alive. A page has two, and most keep little
 (define wasm-large-space #x10000000)         ; a space from this size on grows with care: there is no room for waste below 4 GB
+(define wasm-place-reserve #x40000)          ; bytes, before a page's spaces, for what it places while it runs: see _start
 (define wasm-held-back (quotient wasm-first-space 32))       ; of a space: for the handler of the error that memory is full
 (define wasm-roots 1024)                      ; where $collect puts the values of globals
 
@@ -207,6 +208,11 @@
          (global.set slots (i32.shl (global.get slots) (i 1)))
          (br again)))
        (global.set table (call $place (i32.shl (global.get slots) (i 3))))
+       ;; Spaces that are last in memory grow where they are. A page places a few small things while it runs: with room for them before its
+       ;; spaces, they do not come to lie behind these. When that room is full, they do, and the spaces then move.
+       ,@(if (not (js-bridged?)) '()
+             `((if (call $more-memory (i ,wasm-place-reserve))
+                   ((global.set free-place-end (i32.add (global.get free-place-end) (i ,wasm-place-reserve)))))))
        (set hp (call $more-memory (i ,(* 2 wasm-first-space))))
        (if (i32.eqz hp) ((call $no-memory)))
        (set sp (i32.add hp (i ,(- wasm-first-space wasm-held-back))))

@@ -39,15 +39,15 @@ check() {                               # check program argument engine ...
         timeout 60 $engine "$loader" $end "$out.wasm" $size >"$out.got" 2>&1; echo "status $?" >>"$out.got"
         case $engine in *jsc) sed -i '/^Exception: Error: the program ends with status /{s/.*status /status /;q}' "$out.got" ;; esac       # its own is always 3
         if cmp -s "$out.want" "$out.got"; then echo "$program, $engine: ok"
-        else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300; : >"$tmp/failed"; fi
+        else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300 | sed "s|^|FAILED $program: |"; : >"$tmp/failed"; fi
     done
 }
 
-# Is what comes in what the file says?
+# Is what comes in what the file says? Each line of a difference says FAILED too: a log that shows only such lines shows them.
 same() {
     [ -f "$1" ] || { echo "$1: no expected output"; return 1; }
     cat >"$tmp/said"
-    cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300; return 1; }
+    cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300 | sed "s|^|FAILED $1: |"; return 1; }
 }
 
 jobs=0
@@ -93,6 +93,7 @@ tests/wasm/numbers.scm
 tests/wasm/host.scm
 tests/wasm/eval.scm
 tests/wasm/no-eval.scm
+tests/wasm/apply-limit.scm
 tests/wasm/small.scm
 tests/wasm/small-c.scm
 tests/r7rs/4.3-macros.scm
@@ -118,8 +119,8 @@ for name in memory javascript; do
     done
 done
 # Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
-for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-breathe js-callback-guard js-handler js-texts js-sync js-library; do
-    compiler=tower-compiler; case $test in js-r7rs|js-library|js-callback-guard) compiler=tower-r7rs ;; esac
+for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-breathe js-callback-guard js-handler js-texts js-sync js-library js-places; do
+    compiler=tower-compiler; case $test in js-r7rs|js-library|js-callback-guard|js-places) compiler=tower-r7rs ;; esac
     build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
     for engine; do
         case $engine in *jsc|*browser.py*) continue ;; esac
