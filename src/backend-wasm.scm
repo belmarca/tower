@@ -985,13 +985,12 @@
   (set! wasm-function-named (lambda (name) (if (pair? name) (wasm-entry-function (cadr name)) (wasm-runtime-function name))))
   (for-each wasm-write-procedure! procs)
   (for-each (lambda (s) (image-constant! c-image (image-data c-image) (car s))) (cadr program))      ; a program may ask for these by a name that it computes
-  (if wasm-eval-file (wasm-note-eval-procedures!))
   (if wasm-side-module (wasm-finish-side-module! port)
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
         (back (and (pair? js-signatures) (wasm-runtime-function '_back)))
         (sync (and (pair? js-signatures) (wasm-runtime-function '_sync))))
     (if wasm-with-modules? (wasm-keep-all-runtime!))
-    (if (wasm-moving?) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-entry-function '%cold-wait)))
+    (if (wasm-moving?) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-runtime-function '$cold-general) (wasm-entry-function '%cold-wait)))
     (wasm-run-todo!)
     (let* ((split (if (wasm-moving?)
                       (begin

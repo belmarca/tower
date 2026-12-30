@@ -33,7 +33,7 @@
                       ((and (string=? (car words) "unit") (= (length words) 3) (table-ref wasm-file-after (caddr words) #f))
                        (table-set! wasm-unit-files (cadr words) (caddr words)))
                       (else (wrong line)))))
-            (string-split (read-file wasm-files-list) #\newline)))
+            (if (string=? wasm-files-list "") '() (string-split (read-file wasm-files-list) #\newline))))
 
 ;; Procedures that are never cold. The wait for the file and everything that it refers to, in any way, but raising errors: it must not need
 ;; what it is waiting for. And raising errors, what the compiler itself calls, and what the runtime calls, with what these call directly.
@@ -385,6 +385,13 @@
   `(($wasm-cold-now ((n i)) "i" ()
       (drop (call path_readlink (i -4) n (i 0) (i 0) (i 0) (i 24)))
       (return (i32.load 0 (i 24))))
+    ;; What the stub of a function does whose arguments are in `more': others use that place while the thread waits. As $retry-general; what: as in %wasm-cold-load.
+    ($cold-general ((sp i) (hp i) (self L) (what L)) "" ((n i))
+      (set n (i32.shl (global.get argc) (i 3)))
+      (set sp (i32.sub sp n))
+      (memory.copy sp (i ,wasm-more-base) n)
+      ,(wasm-push-frame '$start-general '(i64.and what (l (fix 16777215))) 'self '(i64.extend_i32_u n))
+      (return_call (procedure %cold-wait) sp hp (l 5) what))
 ;; (%wasm-cold-load what reporting), what: the file's number * 2^24 + slot,, for lib/cold.scm, when the stub of that slot could not load the file at once: 0, it is there; -1, it cannot
     ;; be had; -2, it is of another build; else the number of a promise for it (-5, which gets the slot too, to say what waits). reporting: 1 while the error that it could not be loaded is
     ;; reported; if the file cannot be had then, outside a call, the program ends. During a call from JavaScript, where nothing can wait: -2, or the name of the procedure (-6).
@@ -424,13 +431,17 @@
         save)))
 (define wasm-cold-saves (make-table))
 
+;; Has f its arguments in `more'? A signature does not tell: that of a procedure without parameters is the same.
+(define (wasm-general-function? f)
+  (or (eq? f (table-ref wasm-named '$apply-many #f)) (string-suffix? " (any arguments)" (wasm-function-name f))))
 (define (wasm-make-stub! f file)
   (let* ((signature (wasm-function-signature f)) (slot (wasm-slot-of f)) (there (wasm-there-global file))
          (parameters (map (lambda (i) `(local.get ,i)) (iota (- (string-length signature) 1)))))
     (wasm-define-function! f '() '()
       `((if (i32.eqz (global.get ,there))
             ((if (i32.eqz (call $wasm-cold-now (i ,file)))
-                 ((return_call ,(wasm-cold-save-function signature) ,@parameters (l (fix ,(+ (* file 16777216) slot))))))
+                 ((return_call ,(if (wasm-general-function? f) (wasm-runtime-function '$cold-general) (wasm-cold-save-function signature))
+                               ,@parameters (l (fix ,(+ (* file 16777216) slot))))))
              (global.set ,there (i 1))))
         (return_call_indirect ,signature ,@parameters (i ,slot))))))
 
@@ -575,7 +586,7 @@
 ;; it needs, and what takes up after a collection in its procedures. `along' is filled. We take all that have callers, then drop those that
 ;; the first file or two files call, until nothing changes. Not for a program that loads modules: they ask the first file for functions by name.
 (define (wasm-take-along! all file along)
-  (define needed (list (wasm-runtime-function '$wasm-cold-now)))     ; the stubs, made later, call it
+  (define needed (map wasm-runtime-function '($wasm-cold-now $cold-general)))     ; the stubs, made later, call them
   (define callers (make-table))          ; index -> the functions that call it
   (for-each (lambda (f)
               (for-each (lambda (call)
