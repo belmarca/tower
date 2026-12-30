@@ -1055,6 +1055,6 @@
                         l))
                   (append (if wasm-with-modules? (wasm-program-sections) '())
                           (if wasm-cold-record?
-                              (list (cons "profile" (string-append* (map (lambda (name) (string-append name "\n")) (reverse wasm-recorded)))))
+                              (list (cons "profile" (wasm-recorded-lines)))
                               '()))))
       (if debug-section (write-string debug-section port)))))))

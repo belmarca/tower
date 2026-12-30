@@ -6,15 +6,15 @@ current-thread
 %enter-receivers!
 for-each:clause1
 (gambit)##continuation-capture
-(gambit)##continuation-capture/lambda-1
-(gambit)##continuation-capture/lambda-2
-(gambit)##continuation-capture/lambda-3
+(gambit)##continuation-capture/lambda 1/3
+(gambit)##continuation-capture/lambda 2/3
+(gambit)##continuation-capture/lambda 3/3
 (gambit)equal?
 (gambit)hold
 (gambit)identity
 (gambit)js-adapter
-(gambit)js-adapter/lambda-1
-(gambit)js-adapter/lambda-3
+(gambit)js-adapter/lambda 1/3
+(gambit)js-adapter/lambda 3/3
 (gambit)js-box-result
 (gambit)js-chain-length
 (gambit)js-function-of
@@ -22,27 +22,27 @@ for-each:clause1
 (gambit)js-number
 (gambit)js-procedure
 (gambit)js-request
-(gambit)js-request/number-3
-(gambit)js-request/put-6
-(gambit)js-request/room-1
-(gambit)js-request/text-4
-(gambit)js-request/write-byte-2
+(gambit)js-request/number
+(gambit)js-request/put
+(gambit)js-request/room
+(gambit)js-request/text
+(gambit)js-request/write-byte
 (gambit)js-send
-(gambit)js-send/lambda-4
+(gambit)js-send/lambda 2/2
 (gambit)js-take
 (gambit)js-value
-(gambit)js-value/many-2
-(gambit)js-value/number-1
-(gambit)js-value/value-3
+(gambit)js-value/many
+(gambit)js-value/number
+(gambit)js-value/value
 (gambit)js-wrapper
-(gambit)js-wrapper/lambda-1
-(gambit)js-wrapper/lambda-2
+(gambit)js-wrapper/lambda 1/2
+(gambit)js-wrapper/lambda 2/2
 (gambit)number->string
 (gambit)primordial!
 (gambit)unbox
 (gambit)unpin
 (gambit)with-exception-catcher
-(gambit)with-exception-catcher/lambda-1
+(gambit)with-exception-catcher/lambda 1/2
 %has-ended!
 host-value?
 %joined
@@ -51,25 +51,25 @@ host-value?
 %js-forget-dropped
 %js-pump
 %js-run-event
-%js-run-event/lambda-2
-%js-run-event/lambda-3
+%js-run-event/lambda 1/2
+%js-run-event/lambda 2/2
 %js-start
 %lock-port
 main:__direct-method-ref
 main:__find-method
-%main/(gambit)box-18
+%main/(gambit)box
 main:raw-table-ref
-%main/__tmp226418-144
-%main/__tmp226419-145
-%main/void-56
+%main/__tmp 3/8
+%main/__tmp 4/8
+%main/void
 main:__with-catch
 main:with-catch
-main:__with-catch/lambda-1
+main:__with-catch/lambda
 main:__with-exception-handler
 %new-thread
-%new-thread/start-2
+%new-thread/start
 %not-busy!
-%not-busy!/loop-2
+%not-busy!/loop
 %number->bytes
 %partners?
 r7:bytevector-copy
@@ -78,12 +78,12 @@ r7:memv
 r7:number->string:clause1
 r7:string->utf8
 %receive!
-%receive!/lambda-2
+%receive!/lambda
 spawn
 (srfi 69)eqv-code
 try
-try/lambda-1
+try/lambda 1/3
 %try-receive
 vector-for-each
 %wait-for
-%wait-for/lambda-2
+%wait-for/lambda

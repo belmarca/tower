@@ -397,6 +397,23 @@ command -v node >/dev/null && (
     timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
     [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
 ) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+# A list of --cold on another build of the program: its names are without numbers, so other numbers of gxc lose nothing; where the program has
+# another number of procedures of one name than the list, all of them stay in the first file, and it says so.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-names; mkdir -p "$d" &&
+        build() { build/tower-r7rs "$1" --library lib/ --wasm $2 $3 -o "$4" 2>"$d/said"; } &&
+        build tests/wasm/cold-names.scm --cold-record "" "$d/record.wasm" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" all >/dev/null || exit 1
+    grep -q '10[12]%_' "$d/profile" && exit 1
+    sed 's/101%_/505%_/g; s/102%_/606%_/g' tests/wasm/cold-names.scm >"$d/renumbered.scm"
+    sed 's/^;; added$/(define more (list (lambda (x) (- x 1))))(show ((car more) 1))/' "$d/renumbered.scm" >"$d/grown.scm"
+    build "$d/renumbered.scm" --cold "$d/profile" "$d/renumbered.wasm" || exit 1
+    grep -q "names not found\|another number" "$d/said" && exit 1
+    [ "$(node "$loader" "$d/renumbered.wasm" all | tr '\n' ' ')" = "8111 (4 8 12)12 " ] || exit 1
+    build "$d/grown.scm" --cold "$d/profile" "$d/grown.wasm" && grep -q "another number" "$d/said" &&
+        [ "$(node "$loader" "$d/grown.wasm" all | tr '\n' ' ')" = "0 8111 (4 8 12)12 " ]
+) && echo "tests/wasm/cold-names.scm: ok" || { echo "tests/wasm/cold-names.scm: FAILED"; : >"$tmp/failed"; }
 # Names of global variables that --no-eval leaves out, in one file and with --cold: the program sees what it sees with them
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

@@ -80,6 +80,7 @@
 (define wasm-rooted '())                  ; labels that trees of the runtime take the slot of
 (define wasm-recorded '())                ; --cold-record: names of procedures, the last one first
 (define wasm-recorded-number (make-table))
+(define wasm-record-candidates (make-table))  ; all that could have been noted
 
 ;; The name of a function without what says which of the procedure's functions it is. A library's name may have a space: "(srfi 69)add!".
 (define (wasm-procedure-name-of function-name)
@@ -99,8 +100,14 @@
               (let loop ((l wasm-late-calls)) (if (eq? l before) '() (cons (car l) (loop (cdr l)))))))
 (define (wasm-calls f) (table-ref wasm-calls-of (wasm-function-index f) '()))
 
+;; --cold-record: the lines of the custom section "profile", which the loader writes to TOWER_PROFILE with what ran.
+(define (wasm-recorded-lines)
+  (let ((groups (wasm-name-groups wasm-record-candidates)))
+    (string-append* (map (lambda (name) (string-append (wasm-list-name groups name) "\n")) (reverse wasm-recorded)))))
+
 ;; --cold-record: the statements that come first in a procedure's function, if it is one of the candidates.
 (define (wasm-record-statements candidates name)
+  (set! wasm-record-candidates candidates)
   (let ((procedure (wasm-procedure-name-of name)))
     (if (not (table-ref candidates procedure #f)) '()
         (let ((n (or (table-ref wasm-recorded-number procedure #f)
@@ -114,33 +121,130 @@
                              `(i32.or (i32.load8_u ,n (global.get wasm-profile))
                                       (i32.add (i 1) (i32.shl (i32.ne (global.get depth) (i 0)) (i 1)))))))))))
 
-;; The list of --cold: two tables, of the hot and of those that are forced to be cold. "!name" ran during a call from JavaScript, which cannot
-;; wait: it is hot whatever else the list says. Names are what the compiler makes, so some are lost when the program changes, and what they
-;; named goes into the second file unless something else keeps it: say how many, loudly. None at all of them: it is the list of another program.
+;; The names of a list are what the compiler makes, and some of that is numbers that another build of the same program does not have: gxc numbers
+;; what it makes (_%err190550%_, __tmp226418), and the compiler the lambdas of a procedure (f/lambda-4). The key of a name is without them; its
+;; numbers say in which order the procedures of one key are, the lambdas' first: (key number ...).
+(define (wasm-name-key name)
+  (define end (string-length name))
+  (define slash (let find ((i 0)) (if (or (= i end) (char=? (string-ref name i) #\/)) i (find (+ i 1)))))
+  (define (is? i . chars) (and (< i end) (memv (string-ref name i) chars)))
+  (let loop ((i 0) (from 0) (parts '()) (lambdas '()) (others '()))
+    (cond ((= i end)
+           (cons (string-append* (reverse (cons (substring name from end) parts))) (append (reverse lambdas) (reverse others))))
+          ((not (char-numeric? (string-ref name i))) (loop (+ i 1) from parts lambdas others))
+          (else
+           (let* ((j (let past ((j i)) (if (and (< j end) (char-numeric? (string-ref name j))) (past (+ j 1)) j)))
+                  (number (string->number (substring name i j))))
+             (cond ((and (> i slash) (char=? (string-ref name (- i 1)) #\-) (or (= j end) (is? j #\/ #\:)))
+                    (loop j j (cons (substring name from (- i 1)) parts) (cons number lambdas) others))
+                   ((or (and (is? j #\%) (is? (+ j 1) #\_)) (and (>= i 5) (string=? (substring name (- i 5) i) "__tmp")))
+                    (loop j j (cons (substring name from i) parts) lambdas (cons number others)))
+                   (else (loop j from parts lambdas others))))))))
+(define (wasm-numbers<? a b)
+  (cond ((null? b) #f)
+        ((null? a) #t)
+        (else (or (< (car a) (car b)) (and (= (car a) (car b)) (wasm-numbers<? (cdr a) (cdr b)))))))
+;; key -> the names of the candidates that have it, in their order
+(define (wasm-name-groups candidates)
+  (define groups (make-table))
+  (for-each (lambda (name)
+              (let ((k (wasm-name-key name)))
+                (table-set! groups (car k) (cons (cons (cdr k) name) (table-ref groups (car k) '())))))
+            (sort (table-keys candidates) string<?))
+  (for-each (lambda (key)
+              (table-set! groups key (map cdr (sort (table-ref groups key '()) (lambda (a b) (wasm-numbers<? (car a) (car b)))))))
+            (table-keys groups))
+  groups)
+;; What --cold-record writes for a procedure: its key, and " k/n" if it is the k-th of n with that key.
+(define (wasm-list-name groups name)
+  (let* ((key (car (wasm-name-key name))) (group (table-ref groups key '())))
+    (if (null? (cdr group)) key
+        (let ((k (+ 1 (- (length group) (length (member name group))))))
+          (string-append key " " (number->string k) "/" (number->string (length group)))))))
+;; "key k/n" -> (key k n), else #f
+(define (wasm-numbered-name name)
+  (let ((space (string-index name #\space)))
+    (and space
+         (let* ((rest (substring name (+ space 1) (string-length name)))
+                (slash (string-index rest #\/))
+                (k (and slash (string->number (substring rest 0 slash))))
+                (n (and slash (string->number (substring rest (+ slash 1) (string-length rest))))))
+           (and k n (list (substring name 0 space) k n))))))
+
+;; up to five names, a line each, for a warning
+(define (wasm-first-of l)
+  (apply string-append (let first ((l l) (k 5)) (if (or (null? l) (= k 0)) '() (cons (string-append "  " (car l) "\n") (first (cdr l) (- k 1)))))))
+
+;; --cold: two tables, of the hot and of those that are forced to be cold. "!name" ran during a call from JavaScript, which cannot wait: it is hot
+;; whatever else the list says. A name of the list is the procedure of exactly that name; else the one of its key, and among several of one key the
+;; one at its place in their order. Where the list and the program do not have the same number of them, which is which cannot be told: all of them
+;; are hot. What a list names that the program does not have goes into the second file unless something else keeps it: say how many of either,
+;; loudly. None at all of them: it is the list of another program.
 (define (wasm-read-profile candidates)
   (define hot (make-table))
   (define forced (make-table))
   (define during-calls '())
   (define names 0)
   (define lost '())                       ; the last one first
-  (for-each (lambda (line)
-              (if (not (string=? line ""))
-                  (let* ((mark (string-ref line 0))
-                         (name (if (or (char=? mark #\-) (char=? mark #\!)) (substring line 1 (string-length line)) line)))
-                    (set! names (+ names 1))
-                    (cond ((not (table-ref candidates name #f)) (set! lost (cons name lost)))
-                          (else (if (char=? mark #\!) (set! during-calls (cons name during-calls)))
-                                (table-set! (if (char=? mark #\-) forced hot) name #t))))))
-            (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
+  (define unsure (make-table))            ; key -> #t
+  (define only-cold? #t)
+  (define exact (make-table))
+  (define loose (make-table))             ; key -> ((numbers mark . name) ...), of the names that no procedure has
+  (define groups #f)
+  (define (take! mark name)
+    (if (eqv? mark #\!) (set! during-calls (cons name during-calls)))
+    (table-set! (if (eqv? mark #\-) forced hot) name #t))
+  (define (lost! name) (set! lost (cons name lost)))
+  (define (group key)
+    (if (not groups) (set! groups (wasm-name-groups candidates)))
+    (table-ref groups key '()))
+  (define later
+    (let read ((l (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '())) (later '()))
+      (cond ((null? l) (reverse later))
+            ((string=? (car l) "") (read (cdr l) later))
+            (else
+             (let* ((line (car l)) (first (string-ref line 0))
+                    (mark (and (or (char=? first #\-) (char=? first #\!)) first))
+                    (name (if mark (substring line 1 (string-length line)) line)))
+               (set! names (+ names 1))
+               (if (not (eqv? mark #\-)) (set! only-cold? #f))
+               (cond ((table-ref candidates name #f) (table-set! exact name #t) (take! mark name) (read (cdr l) later))
+                     (else (read (cdr l) (cons (cons mark name) later)))))))))
+  (for-each (lambda (entry)
+              (let* ((mark (car entry)) (name (cdr entry)) (numbered (wasm-numbered-name name)))
+                (if numbered
+                    (let* ((key (car numbered)) (k (cadr numbered)) (n (caddr numbered)) (g (group key)))
+                      (cond ((null? g) (lost! name))
+                            ((and (= n (length g)) (<= 1 k n)) (take! mark (list-ref g (- k 1))))
+                            (else (table-set! unsure key #t))))
+                    (let ((k (wasm-name-key name)))
+                      (table-set! loose (car k) (cons (cons (cdr k) entry) (table-ref loose (car k) '())))))))
+            later)
+  (for-each (lambda (key)
+              (let ((entries (sort (table-ref loose key '()) (lambda (a b) (wasm-numbers<? (car a) (car b)))))
+                    (free (filter (lambda (name) (not (table-ref exact name #f))) (group key))))
+                (cond ((null? (group key)) (for-each (lambda (e) (lost! (cddr e))) entries))
+                      ((= (length entries) (length free)) (for-each (lambda (e name) (take! (cadr e) name)) entries free))
+                      (else (table-set! unsure key #t)))))
+            (sort (table-keys loose) string<?))
   ;; A list of "-name" lines alone says what is cold, and all else is hot: for what a library knows of all programs.
-  (if (and (pair? (table-keys forced)) (null? (table-keys hot)))
+  (if (and only-cold? (> names 0))
       (for-each (lambda (name) (if (not (table-ref forced name #f)) (table-set! hot name #t))) (table-keys candidates)))
+  (for-each (lambda (key)
+              (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) (group key)))
+            (table-keys unsure))
+  (if (pair? (table-keys unsure))
+      (write-string
+       (string-append "warning: " wasm-cold-names ": " (number->string (length (table-keys unsure)))
+                      " names are of another number of procedures in the program than in the list; all of them are in the first file: "
+                      (apply string-append (map (lambda (k) (string-append k " ")) (sort (table-keys unsure) string<?))) "\n")
+       stderr))
   (if (pair? lost)
       (let* ((n (length lost)) (none? (= n names)))
         (write-string
          (string-append (if none? "error: " "warning: ") wasm-cold-names ": " (number->string n) " of " (number->string names)
                         " names not found in the program; the list is stale: record it again. The first of them:\n"
-                        (apply string-append (let first ((l (reverse lost)) (k 5)) (if (or (null? l) (= k 0)) '() (cons (string-append "  " (car l) "\n") (first (cdr l) (- k 1)))))))
+                        (wasm-first-of (reverse lost)))
          stderr)
         (if none? (exit 65))))
   (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) during-calls)

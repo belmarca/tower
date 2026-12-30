@@ -19,9 +19,10 @@ cp "$here"/gambit*.s* "$tmp"; cd "$tmp" || exit 1
 options="--gambit two.scm --library $root/lib/ --wasm --no-eval --short-backtraces --small --backtraces separate"
 "$root/build/tower-r7rs" $options --no-function-names --cold-record -o record.wasm 2> log || { grep -v ': warning' log | head; exit 1; }
 TOWER_PROFILE=$tmp/profile node "$root/runtime/wasm/tower.js" record.wasm > out || { cat out; exit 1; }
-"$root/build/tower-r7rs" $options --ir > ir 2> log || { grep -v ': warning' log | head; exit 1; }
-# a procedure's line of --ir begins "(proc name ("; "!name" in a profile: it ran during a call from JavaScript
-sed -n 's/^(proc \(.*\)$/\1/p' ir | sed 's/ (.*//; s/|//g' | grep -v '^%main$' | sort -u > names
+# Every procedure as a list names it: the record file's section "profile", of which the run wrote those that ran.
+node -e 'const fs = require("node:fs"), m = new WebAssembly.Module(fs.readFileSync("record.wasm"));
+         process.stdout.write(Buffer.from(WebAssembly.Module.customSections(m, "profile")[0]))' | grep -v '^%main$' | sort -u > names
+[ -s names ] || { echo "cold-list.sh: no names in record.wasm"; exit 1; }
 sed 's/^!//' profile | sort -u > ran
 comm -23 names ran | sed 's/^/-/' > "$out/cold-runtime.txt"
 # For a web app, whose start runs more of the runtime (web-start.txt, recorded from the tutorial's): a page must not wait for the cold file.
