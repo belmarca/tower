@@ -2,6 +2,7 @@
 // gerbil web, a prototype, in JavaScript alone: no Gerbil, gxc, gsc or C compiler on the machine.
 //
 //     node web.mjs new FOLDER
+//     node web.mjs preview [project] [-o dist] [--port N] [--host H]
 //     node web.mjs build [project] [-o dist] [--runtime DIR --std DIR]
 //     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] [--runtime DIR --std DIR]
 //
@@ -25,22 +26,11 @@ const usage = () => {
     console.error(`usage: gerbil-web new FOLDER
        gerbil-web serve [project] [--port N] [--host H]
        gerbil-web build [project] [-o dist]
+       gerbil-web preview [project] [-o dist] [--port N] [--host H]
 and, where Gerbil's sources are not in the package: --runtime DIR --std DIR`);
     process.exit(2);
 };
 
-// A new project in folder, which is not there or empty: the files of template/, and a package.json
-function create(folder) {
-    if (fs.existsSync(folder) && fs.readdirSync(folder).length) throw new Error(`gerbil web: ${folder} is not empty`);
-    const own = path.join(import.meta.dirname, "package.json"), version = fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, "utf8")).version : "0.0.0";
-    fs.cpSync(path.join(import.meta.dirname, "template"), folder, { recursive: true });
-    const name = path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[._]+/, "") || "app";
-    fs.writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name, private: true, type: "module",
-        scripts: { dev: "gerbil-web serve", build: "gerbil-web build" }, devDependencies: { "gerbil-web": `^${version}` } }, null, 2) + "\n");
-    // not a file of template/: npm leaves .gitignore out of a package
-    fs.writeFileSync(path.join(folder, ".gitignore"), "node_modules/\ndist/\n");
-    console.log(`${folder} is made. Next:\n\n  cd ${path.relative(process.cwd(), folder) || "."}\n  npm install\n  npm run dev`);
-}
 
 // Where a package of the project is, as node finds it from there
 function packageOf(project, name) {
@@ -278,11 +268,69 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
                 ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".txt": "text/plain" };
 
 // serve makes no cold file: the page is on this machine, and the compiler has less to do.
+// The files of a folder, by the address of each. A link is no file of it.
+const folderFiles = dir => new Map(fs.readdirSync(dir, { recursive: true }).filter(name => fs.lstatSync(path.join(dir, name)).isFile())
+    .map(name => ["/" + name.split(path.sep).join("/"), fs.readFileSync(path.join(dir, name))]));
+
+// Answers over http with files(), a map as of folderFiles: this machine only, unless --host says otherwise; the next port if that one is taken.
+// live, for serve: the pages that want to hear of builds, and the error of the last one.
+async function answer(port, host, files, live) {
+    // Only requests that name this server: a page of another site whose name points here (DNS rebinding) sends its own name, and gets nothing.
+    // Where all addresses are served, any address as a number, and the machine's name.
+    const everywhere = host === "0.0.0.0" || host === "::";
+    const names = new Set(["localhost", "127.0.0.1", "[::1]", (net.isIPv6(host) ? `[${host}]` : host).toLowerCase(),
+        ...(everywhere ? [os.hostname().toLowerCase()] : [])]);
+    const ours = asked => {
+        const m = /^(\[[^\]]*\]|[^:\[\]]*)(?::(\d+))?$/.exec(asked ?? "");
+        if (!m || Number(m[2] ?? 80) !== server.address().port) return false;
+        const name = m[1].toLowerCase();
+        return names.has(name) || everywhere && net.isIP(name.replace(/^\[|\]$/g, "")) > 0;
+    };
+    const server = http.createServer((request, response) => {
+        if (!ours(request.headers.host)) { response.writeHead(403).end("not this server's name"); return; }
+        let url, asked;
+        try { url = new URL(request.url, "http://localhost"); asked = decodeURIComponent(url.pathname); }
+        catch { response.writeHead(400).end("bad address"); return; }
+        if (live && url.pathname === "/@gerbil-web") {
+            response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+            response.write("retry: 500\n\n");
+            live.pages.add(response);
+            if (live.error !== null) response.write(`data: ${JSON.stringify(live.error)}\n\n`);
+            request.on("close", () => live.pages.delete(response));
+            return;
+        }
+        // only what is in files(), by its name there: no path of the request is looked up in the file system
+        const name = asked === "/" ? "/index.html" : asked;
+        let body = files().get(name);
+        if (live && name === "/index.html")
+            body = Buffer.from((body ?? "<!doctype html><body></body>").toString().replace(/<\/body>|$/, at => RELOAD + at));
+        if (body === undefined) { response.writeHead(404).end("not found"); return; }
+        response.writeHead(200, { "content-type": TYPES[path.extname(name)] ?? "application/octet-stream", "cache-control": "no-store" });
+        response.end(body);
+    });
+    await new Promise((resolve, reject) => {
+        let tries = 0;
+        server.on("error", e => e.code === "EADDRINUSE" && ++tries < 20 ? server.listen(++port, host) : reject(e));
+        server.on("listening", resolve);
+        server.listen(port, host);
+    });
+    const at = everywhere ? "127.0.0.1" : net.isIPv6(host) ? `[${host}]` : host;
+    console.log(`http://${at}:${server.address().port}/`);
+}
+
+// What build wrote to dist, as a server would give it, to see it before it goes to one
+async function preview(dist, port, host) {
+    if (!fs.existsSync(path.join(dist, "index.html"))) throw new Error(`gerbil web: there is no index.html in ${dist}: build first`);
+    const files = folderFiles(dist);
+    await answer(port, host, () => files);
+    await new Promise(() => {});
+}
+
 // The page is served from memory, so that a request never meets a build half written: after a failed one, what the last good one made
 async function serve(project, options, port, host) {
-    const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), pages = new Set(), read = new Set();
-    let files = new Map(), error = null, seen;
-    const tell = () => { for (const page of pages) page.write(`data: ${JSON.stringify(error)}\n\n`); };
+    const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), live = { pages: new Set(), error: null }, read = new Set();
+    let files = new Map(), seen;
+    const tell = () => { for (const page of live.pages) page.write(`data: ${JSON.stringify(live.error)}\n\n`); };
     // Each file that the last builds read, and those of public/, with its time and size
     const state = () => {
         const list = [...read, ...publicFiles(project).map(([, file]) => file)];
@@ -309,62 +357,21 @@ async function serve(project, options, port, host) {
         const began = performance.now(), clock = Date.now();
         try {
             const times = await build(project, made, options, read, true);
-            files = new Map(fs.readdirSync(made, { recursive: true }).filter(name => fs.statSync(path.join(made, name)).isFile())
-                .map(name => ["/" + name.split(path.sep).join("/"), fs.readFileSync(path.join(made, name))]));
-            error = null;
+            files = folderFiles(made);
+            live.error = null;
             console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s: ` +
                 Object.entries(times).filter(([, v]) => v >= 50).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
         } catch (e) {
-            error = e.message;
-            console.error(error);
+            live.error = e.message;
+            console.error(live.error);
         }
         seen = state();
         // saved while we built: once more
         for (const [file, at] of seen) if (parseFloat(at) > clock) seen.set(file, "?");
         tell();
     };
-    // Only requests that name this server: a page of another site whose name points here (DNS rebinding) sends its own name, and gets nothing.
-    // Where all addresses are served, any address as a number, and the machine's name.
-    const everywhere = host === "0.0.0.0" || host === "::";
-    const names = new Set(["localhost", "127.0.0.1", "[::1]", (net.isIPv6(host) ? `[${host}]` : host).toLowerCase(),
-        ...(everywhere ? [os.hostname().toLowerCase()] : [])]);
-    const ours = asked => {
-        const m = /^(\[[^\]]*\]|[^:\[\]]*)(?::(\d+))?$/.exec(asked ?? "");
-        if (!m || Number(m[2] ?? 80) !== server.address().port) return false;
-        const name = m[1].toLowerCase();
-        return names.has(name) || everywhere && net.isIP(name.replace(/^\[|\]$/g, "")) > 0;
-    };
-    const server = http.createServer((request, response) => {
-        if (!ours(request.headers.host)) { response.writeHead(403).end("not this server's name"); return; }
-        let url, asked;
-        try { url = new URL(request.url, "http://localhost"); asked = decodeURIComponent(url.pathname); }
-        catch { response.writeHead(400).end("bad address"); return; }
-        if (url.pathname === "/@gerbil-web") {
-            response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-            response.write("retry: 500\n\n");
-            pages.add(response);
-            if (error !== null) response.write(`data: ${JSON.stringify(error)}\n\n`);
-            request.on("close", () => pages.delete(response));
-            return;
-        }
-        // only what the build wrote, by its name there: no path of the request is looked up in the file system
-        const name = asked === "/" ? "/index.html" : asked;
-        let body = files.get(name);
-        if (name === "/index.html") body = Buffer.from((body ?? "<!doctype html><body></body>").toString().replace(/<\/body>|$/, at => RELOAD + at));
-        if (body === undefined) { response.writeHead(404).end("not found"); return; }
-        response.writeHead(200, { "content-type": TYPES[path.extname(name)] ?? "application/octet-stream", "cache-control": "no-store" });
-        response.end(body);
-    });
     await again();
-    // this machine only, unless --host says otherwise; the next port if that one is taken
-    await new Promise((resolve, reject) => {
-        let tries = 0;
-        server.on("error", e => e.code === "EADDRINUSE" && ++tries < 20 ? server.listen(++port, host) : reject(e));
-        server.on("listening", resolve);
-        server.listen(port, host);
-    });
-    const at = everywhere ? "127.0.0.1" : net.isIPv6(host) ? `[${host}]` : host;
-    console.log(`http://${at}:${server.address().port}/`);
+    await answer(port, host, () => files, live);
     for (;;) {
         watch();
         await change();
@@ -389,8 +396,15 @@ for (let i = 0; i < args.length; i++) {
 }
 if (command === "new") {
     if (project === ".") usage();
+    // beside us in Tower's tree, else the package
+    const own = new URL("./create/create.mjs", import.meta.url);
+    const { create } = await import(fs.existsSync(own) ? own.href : "create-gerbil-web");
     try { create(path.resolve(project)); } catch (e) { console.error(e.message); process.exit(1); }
     process.exit(0);
+}
+if (command === "preview") {
+    project = path.resolve(project);
+    try { await preview(path.resolve(project, dist ?? "dist"), port, host); } catch (e) { console.error(e.message); process.exit(1); }
 }
 // the sources that the package carries
 for (const name of ["runtime", "std"])

@@ -38,7 +38,7 @@ Not yet: page files whose `import-js` come from a function, the address of the `
 You need node 22 or later, or bun. No Gerbil, no C compiler.
 
 ```sh
-npx gerbil-web new my-app
+npm create gerbil-web my-app
 cd my-app
 npm install
 npm run dev
@@ -52,12 +52,12 @@ the page reloads with the change in a few seconds, and an error of the build is 
 - `src/app.ss` is Gerbil. `(import :std/js)` gives JavaScript: `\x` in infix syntax is the Gerbil `x`, `(js! "..." a)` runs JavaScript.
 - `public/`, if there is one, is copied as it is.
 
-`npm run build` writes `dist/`: put it on any server that sends `.wasm` as `application/wasm`. `serve --port N` changes the port, `--host H` lets
+`npm run build` writes `dist/`, and `npm run preview` shows it here: put it on any server that sends `.wasm` as `application/wasm`. `serve --port N` changes the port, `--host H` lets
 other machines in (by default only this one). If you use Vite already, stay with it and `gerbil-loader`.
 
 ## How it is made
 
-`web.mjs` is `new`, `build` and `serve`: gerbil-scheme compiles (through gerbil-loader, with its cache), `link()` makes the WebAssembly, and
+`create/` is `create-gerbil-web`, a few KB that only write the files of `create/template/`; `gerbil-web new` is the same. `web.mjs` is `build`, `serve` and `preview`: gerbil-scheme compiles (through gerbil-loader, with its cache), `link()` makes the WebAssembly, and
 nothing native runs. `GERBIL=directory sh cli/pack.sh OUT` packs `gerbil-web` for a try; it carries the Scheme sources of Gerbil's runtime and std
 until gerbil-scheme ships them (`--runtime`, `--std` name others). `test-web.mjs`, `test-serve.mjs`, `test-serve-safety.mjs` and
 `test-serve-edits.mjs` start what it made in Chromium.

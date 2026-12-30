@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const [project, runtime, std] = process.argv.slice(2);
 const open = path.join(project, "public"), outside = fs.mkdtempSync(path.join(os.tmpdir(), "outside."));
@@ -11,13 +11,14 @@ const added = ["linked-out", "linked-dir", "linked-in"].map(name => path.join(op
 let child, failed = 0;
 const check = (what, ok) => { console.log(`${ok ? "ok" : "FAILED"}: ${what}`); if (!ok) failed++; };
 
-const serve = (...more) => new Promise((resolve, reject) => {
-    child = spawn(process.execPath, [path.join(import.meta.dirname, "web.mjs"), "serve", project, "--port", "8541",
-        "--runtime", runtime, "--std", std, ...more], { stdio: ["ignore", "pipe", "pipe"] });
+const web = path.join(import.meta.dirname, "web.mjs");
+const serve = (...more) => start("serve", project, "--port", "8541", "--runtime", runtime, "--std", std, ...more);
+const start = (...args) => new Promise((resolve, reject) => {
+    child = spawn(process.execPath, [web, ...args], { stdio: ["ignore", "pipe", "pipe"] });
     let said = "";
     const hear = data => { said += data; const m = /http:\/\/[^\s]*:(\d+)\//.exec(said); if (m) resolve({ port: Number(m[1]), said }); };
     child.stdout.on("data", hear); child.stderr.on("data", hear);
-    child.on("exit", status => reject(new Error(`serve ended with ${status}: ${said}`)));
+    child.on("exit", status => reject(new Error(`gerbil web ended with ${status}: ${said}`)));
 });
 const stop = () => new Promise(resolve => { child.removeAllListeners("exit"); child.on("exit", resolve); child.kill("SIGKILL"); });
 // the status of GET asked, sent as it is, with the Host header; 0 where nothing answers
@@ -52,6 +53,16 @@ try {
     check("a link out of public/ is left out", await get(port, "/linked-out") === 404 && await get(port, "/linked-dir/secret.txt") === 404);
     check("and is said", said.includes("leads out of public/"));
     check("a link within public/ is served", await get(port, "/linked-in") === 200);
+    await stop();
+
+    // preview: the same server over what build wrote
+    const built = spawnSync(process.execPath, [web, "build", project, "-o", path.join(outside, "dist"), "--runtime", runtime, "--std", std]);
+    check("build for preview", built.status === 0);
+    fs.symlinkSync(path.join(outside, "secret.txt"), path.join(outside, "dist", "linked"), "file");
+    ({ port } = await start("preview", project, "-o", path.join(outside, "dist"), "--port", "8542"));
+    check("preview serves dist", await get(port, "/") === 200 && await get(port, "/tips.json") === 200);
+    check("preview refuses other names", await get(port, "/", `evil.example:${port}`) === 403);
+    check("preview serves no link and nothing outside", await get(port, "/linked") === 404 && await get(port, "/%2e%2e%2fsecret.txt") === 404);
     await stop();
 
     ({ port } = await serve("--host", "0.0.0.0"));
