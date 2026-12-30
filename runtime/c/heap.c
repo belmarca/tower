@@ -1025,6 +1025,17 @@ static void collect(struct processor *P, int nobody_helps)
     size_t old = live > new ? live : new;
     space += live > 2 * new ? 2 * (live - new) : old;
 #else
+    /* From some MB on a collection costs what is alive, and we have as many of them as `space` goes into what is allocated. To have twice as many costs
+    ** time, to have half as many costs memory; and the best compromise is proportional to the square root of what is alive (Kirisame, Shenoy and
+    ** Panchekha, "Optimal Heap Limits for Reducing Browser Memory Use", 2022): 1 MB for each processor: the usual; 4 MB: twice as much; 64 MB:
+    ** eight times as much, which is 2 * live. From there on that is the rule, so that we never copy more than half of what is allocated.
+    ** But memory that is new from the system costs as much as what one collection less saves: so we take only one block more for each
+    ** collection, and a program that ends soon has not paid for what it could not use. */
+    static size_t more;
+    if (space == usual) {
+        while (space < usual + more && space / 8 * space < usual * USUAL_BLOCKS / 8 * (alive / BLOCK_WORDS)) space++;
+        more = space - usual + processor_count;
+    }
     if (space < 2 * live) space = 2 * live;
 #endif
     all_limit = blocks_used + space;
