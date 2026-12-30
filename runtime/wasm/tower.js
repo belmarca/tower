@@ -218,7 +218,7 @@
                     return options.js ? Promise.resolve(options.js) : Promise.reject(new Error("the program has js bodies: pass what program.js exports as the option js"));
                 // Beside the module as fetch finds it: import() would take a relative name from this file instead
                 const at = options.base || G.document && G.document.baseURI || G.location && G.location.href;
-                return import(at ? new URL(path, at).href + "?" + version : path);
+                return at ? script(new URL(path, at).href + "?" + version, options.retries) : import(path);
             },
             environment: () => options.environment || {},
             exit: status => { if (!write) lines.flush(); ended({ status, files }); },
@@ -316,10 +316,26 @@
         throw error;
     };
     const bytesOf = async answer => { try { return await answer.arrayBuffer(); } catch (e) { return passing(e); } };
-    const retried = (times = 2, attempt, done = 0) => attempt().catch(error => {
+    const retried = (times = 2, attempt, done = 0) => attempt(done).catch(error => {
         if (done >= times || !error.passing) throw error;
         return new Promise(go => setTimeout(go, done ? 1000 : 300)).then(() => retried(times, attempt, done + 1));
     });
+    // import() does not say why it failed, so every failure to load is tried again, but not one of a file that does not compile, nor of one that
+    // has begun to run (towerBodiesRan, src/host-js.scm). Another address, as a browser may remember a failure. What is loaded is kept: the file
+    // that came at a later attempt is not run again for whoever asks for the first address.
+    const scripts = new Map();
+    const script = (url, retries) => {
+        let loading = scripts.get(url);
+        if (!loading) {
+            loading = retried(retries, tries => {
+                const address = tries ? url + "&retry=" + tries : url;
+                return import(address).catch(e => { if (e && e.name === "SyntaxError" || G.towerBodiesRan && G.towerBodiesRan.has(address)) throw e; return passing(e); });
+            });
+            scripts.set(url, loading);
+            loading.catch(() => scripts.delete(url));
+        }
+        return loading;
+    };
     // towerEmbed: whoever loads us, in any engine, wants the function, as a page does (compiler.mjs)
     if (!given && (G.towerEmbed || !isGjs && !isNode && (typeof document === "object" || typeof importScripts === "function"))) {
         // A page may be without URL, and need none: only an address as one is asked about it
