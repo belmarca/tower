@@ -221,6 +221,10 @@
        %features))
 
 (define (compile-r7rs-file path)          ; returns the IR
+  ;; Modules load what they need of the base's library by name: its types must be variables there.
+  (if (and wasm? (or wasm-with-modules? wasm-eval-file))
+      (begin (set! static-literals? #f)
+             (write-string "note: literals are made at the start, because the program loads modules\n" stderr)))
   (cond (wasm-side-module (compile-r7rs-module path))
         (wasm-eval-file (compile-r7rs-eval-base path))
         (wasm-with-modules? (compile-r7rs-base path))
