@@ -1,0 +1,96 @@
+# Do our pages work outside of Chromium? The pages are compiled once, on Linux, with a Gerbil built there; then each browser runs them
+# (tests/gerbil/webapp/engines.sh), Safari itself on macOS.
+name: engines
+
+on:
+  push:
+    branches: ["gerbil-try-page", "gerbil-try-engines"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engines-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GERBIL_REV: v0.19.1-doc               # it has the tutorial's web app
+  PLAYWRIGHT_VERSION: 1.66.1
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: archlinux:latest
+      options: --privileged --init
+    env:
+      LANG: en_US.UTF-8
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python nodejs sqlite openssl zlib util-linux libxcrypt
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/checkout@v4
+      - name: Gerbil's sources
+        run: |
+          git clone -q --depth 1 --branch "$GERBIL_REV" --recurse-submodules --shallow-submodules https://git.cons.io/mighty-gerbils/gerbil.git "$GITHUB_WORKSPACE/gerbil-src"
+          echo "rev=$(git -C "$GITHUB_WORKSPACE/gerbil-src" rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: built
+        with:
+          path: gerbil-src
+          key: gerbil-built-${{ env.rev }}
+      - name: Build Gerbil
+        if: steps.built.outputs.cache-hit != 'true'
+        run: cd gerbil-src && ./configure && make -j4
+      - name: Make
+        run: make -j4
+      - name: The pages
+        run: GERBIL=$GITHUB_WORKSPACE/gerbil-src GERBIL_DOC=$GITHUB_WORKSPACE/gerbil-src sh tests/gerbil/webapp/engines.sh build "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages
+          path: |
+            out
+            !out/web/home
+            !out/web/std
+            !out/web/js-home
+          retention-days: 3
+
+  browser:
+    needs: pages
+    name: ${{ matrix.browser }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, browser: google-chrome }
+          - { os: ubuntu-latest, browser: firefox }
+          - { os: ubuntu-latest, browser: webkit }
+          - { os: macos-latest, browser: safari }
+          - { os: macos-latest, browser: webkit }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages
+          path: out
+      - name: Playwright's WebKit
+        if: matrix.browser == 'webkit'
+        run: |
+          corepack enable
+          mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && echo '{"private":true}' > package.json
+          pnpm add "playwright@$PLAYWRIGHT_VERSION" && pnpm exec playwright install --with-deps webkit
+          echo "PLAYWRIGHT=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
+      - name: Safari's driver
+        if: matrix.browser == 'safari'
+        run: sudo safaridriver --enable && defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString
+      - name: The pages
+        run: sh tests/gerbil/webapp/engines.sh run out ${{ matrix.browser }}
