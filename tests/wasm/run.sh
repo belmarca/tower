@@ -220,6 +220,39 @@ for engine; do
     rm "$tmp/debug-separate.debug"
     debug "debug-file.scm, no file" debug-file.none "$tmp/debug-separate.wasm" "$loader"
 done
+# The files name no directory of the machine that built them (the names of files in them: docs/BACKENDS.md), and --path-map says what
+# they name instead. The program includes a file by its full name, and lies outside of the current directory.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/paths/secret/inner; mkdir -p "$d" "$tmp/paths/out" || exit 1
+    cat >"$d/part.scm" <<'PART'
+(define (inner x) (+ 1 (car x)))
+(define-host (twice (n int)) int (js "return 2 * n;"))
+PART
+    cat >"$d/prog.scm" <<PROG
+(import (scheme base) (scheme write) (tower host))
+(include "$d/part.scm")
+(define (outer x) (+ 1 (inner x)))
+(write (twice 21))
+(newline)
+(write (guard (e (#t 'caught)) (outer 5)))
+(newline)
+PROG
+    paths() { build/tower-r7rs "$d/prog.scm" --library "$PWD/lib/" --wasm --backtraces separate "$@" 2>>"$tmp/paths.log"; }
+    out=$tmp/paths/out
+    paths --cold-record -o "$out/record.wasm" && TOWER_PROFILE="$tmp/paths/profile" node "$loader" "$out/record.wasm" >/dev/null &&
+        rm "$out"/record* && paths --cold "$tmp/paths/profile" -o "$out/prog.wasm" || exit 1
+    for dir in "$PWD" "$HOME" "$tmp"; do
+        [ ${#dir} -gt 1 ] && grep -r -l -a -F "$dir" "$out" && { echo "names $dir"; exit 1; }
+    done
+    grep -q -a -F 'inner/part.scm:1' "$out"/prog*debug* || { echo "not inner/part.scm"; exit 1; }
+    rm "$out"/*
+    paths --path-map "$tmp/=elsewhere/" --path-map "$tmp/paths/secret/=src/" -o "$out/prog.wasm" || exit 1
+    grep -q -a -F 'src/inner/part.scm:1' "$out"/prog*debug* || { echo "not src/inner/part.scm"; exit 1; }
+    ! grep -r -a -q -F "$tmp" "$out"
+) >"$tmp/paths.said" 2>&1 && echo "tests/wasm: no directories of the build in the files: ok" ||
+    { echo "tests/wasm: no directories of the build in the files: FAILED"; cat "$tmp/paths.said"; tail -n 5 "$tmp/paths.log"; : >"$tmp/failed"; }
+
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
 (
     unset TOWER_LANGUAGE

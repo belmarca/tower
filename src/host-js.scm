@@ -557,7 +557,7 @@
                      (map (lambda (p) (js-parameter (car p))) (js-function-params f))))
          (list (string-append "(" (string-join params ", ") ")")))
     (string-append
-     "// " (symbol->string (js-function-name f)) ", " (js-function-file f)
+     "// " (symbol->string (js-function-name f)) ", " (mapped-path (js-function-file f))
      (if (js-function-line f) (string-append ":" (number->string (js-function-line f))) "") "\n"
      "const tower$" (number->string n) " = " (if (js-promise? (js-function-result f)) "async " "")
      (case kind

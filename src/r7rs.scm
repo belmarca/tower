@@ -148,11 +148,11 @@
 
 (define (position-of forms) (place-text (place-of forms)))
 (define (position-of-forms forms) (place-text (place-among forms)))
-(define (place-text place) (and place (string-append (car place) ":" (number->string (cdr place)))))
+(define (place-text place) (and place (string-append (mapped-path (car place)) ":" (number->string (cdr place)))))
 
 (define (r7rs-error message form)
   (r7:raise (make-condition 'syntax
-                            (string-append (or (position-of (list form)) source-file) ": " message)
+                            (string-append (or (position-of (list form)) (mapped-path source-file)) ": " message)
                             (list (strip form)))))
 
 (define (check-form ok? form) (if (not ok?) (r7rs-error "bad syntax:" form)))
