@@ -149,6 +149,32 @@
   (wasm-asm-all statements)
   (set! wasm-asm-labels (cdr wasm-asm-labels)))
 
+;; No function of ours takes more than wasm-max-parameters in WebAssembly, `sp' and `hp' among them. V8 12.4 on arm64 (node 22, Chrome 124) ends the
+;; process when it compiles a return_call whose callee takes some 33 parameters more than the caller (is_int9, in LiftoffAssembler::PrepareTailCall).
+;; The arguments beyond go through memory: the caller stores them, and the callee's first instructions take them into locals that have the
+;; numbers which the parameters would have had, before anything can allocate, so the collector need not know of the place. It is the end of `more'
+;; (wasm-runtime.scm): like that, it is of one instance, as is all of the memory.
+(define wasm-max-parameters 26)
+(define wasm-spill-slots 1024)                 ; at the end of `more'; `apply' stops before them: see $length-to-pass
+(define (wasm-spill-at i) (+ wasm-more-base (* 8 (+ (- wasm-max-more wasm-spill-slots) (- i wasm-max-parameters)))))   ; of parameter i
+(define (wasm-parameters signature) (string-index signature #\>))
+(define (wasm-spill-access! type store? i)     ; the address, 0, is on the stack
+  (wasm-byte! (case type ((#\i) (if store? 54 40)) ((#\L) (if store? 55 41)) (else (if store? 57 43))))
+  (wasm-byte! (if (eqv? type #\i) 2 3))
+  (wasm-unsigned! (wasm-spill-at i)))
+;; The arguments of a call of a function of `signature', the last ones into memory.
+(define (wasm-asm-arguments signature arguments)
+  (if (<= (wasm-parameters signature) wasm-max-parameters)
+      (wasm-asm-all arguments)
+      (begin
+        (if (> (- (wasm-parameters signature) wasm-max-parameters) wasm-spill-slots) (error "WebAssembly: too many parameters:" signature))
+        (if (< (length arguments) (wasm-parameters signature)) (error "WebAssembly: a call without all of its arguments:" signature))
+        (let loop ((l arguments) (i 0))
+          (cond ((= i (wasm-parameters signature)) (wasm-asm-all l))       ; the index of return_call_indirect
+                ((< i wasm-max-parameters) (wasm-asm (car l)) (loop (cdr l) (+ i 1)))
+                (else (wasm-byte! 65) (wasm-byte! 0) (wasm-asm (car l)) (wasm-spill-access! (string-ref signature i) #t i)
+                      (loop (cdr l) (+ i 1))))))))
+
 (define (wasm-asm x)
   (cond
    ((symbol? x) (wasm-byte! 32) (wasm-unsigned! (wasm-local-index x)))
@@ -181,16 +207,22 @@
        (wasm-asm (cadddr x)) (wasm-byte! 14) (wasm-unsigned! (length (cadr x)))
        (for-each (lambda (l) (wasm-unsigned! (wasm-label-depth l))) (cadr x)) (wasm-unsigned! (wasm-label-depth (caddr x))))
       ((call return_call)
-       (let ((f (cadr x)))
-         (wasm-asm-all (cddr x))
-         (wasm-byte! (if (eq? (car x) 'call) 16 18))
-         (let ((i (and (symbol? f) (list-index (lambda (e) (eq? (car e) f)) wasm-imports))))
+       (let* ((f (cadr x))
+              (i (and (symbol? f) (list-index (lambda (e) (eq? (car e) f)) wasm-imports)))
+              ;; What is of the host, JavaScript or WASI, takes all of its parameters; a tail call of such a one with many is made a call.
+              (of-host? (or i (wasm-import-place (string->symbol (wasm-function-name (wasm-the-function f))))))
+              (signature (if i (cdr (list-ref wasm-imports i)) (wasm-function-signature (wasm-the-function f))))
+              (long-host? (and of-host? (> (wasm-parameters signature) wasm-max-parameters))))
+         (if of-host? (wasm-asm-all (cddr x)) (wasm-asm-arguments signature (cddr x)))
+         (wasm-byte! (if (or (eq? (car x) 'call) long-host?) 16 18))
+         (begin
            (cond (i (wasm-unsigned! i))
                  (wasm-late-calls
                   (set! wasm-late-calls (cons (cons wasm-asm-code (cons (wasm-bytes-fill wasm-asm-code) (wasm-the-function f))) wasm-late-calls))
                   (for-each wasm-byte! '(128 128 128 128 0)))
-                 (else (wasm-unsigned! (wasm-function-index (wasm-the-function f))))))))
-      ((return_call_indirect) (wasm-asm-all (cddr x)) (wasm-byte! 19) (wasm-unsigned! (wasm-type-index (cadr x))) (wasm-byte! 0))
+                 (else (wasm-unsigned! (wasm-function-index (wasm-the-function f)))))
+           (if (and long-host? (eq? (car x) 'return_call)) (wasm-byte! 15)))))
+      ((return_call_indirect) (wasm-asm-arguments (cadr x) (cddr x)) (wasm-byte! 19) (wasm-unsigned! (wasm-type-index (cadr x))) (wasm-byte! 0))
       ((seq) (wasm-asm-all (cdr x)))
       (else (let ((f (table-ref wasm-asm-special (car x) #f)))
               (if f (wasm-asm (f x)) (error "no such operation in WebAssembly:" x))))))))
@@ -228,10 +260,18 @@
 (define (wasm-define-function! f locals names statements)
   (define code (wasm-new-bytes))
   (define calls-before wasm-late-calls)
-  (wasm-put-unsigned! code (length locals))
-  (for-each (lambda (t) (wasm-put-byte! code 1) (wasm-put-byte! code (wasm-value-type t))) locals)
+  ;; The parameters beyond wasm-max-parameters are the first locals, so that all keep their numbers.
+  (define signature (wasm-function-signature f))
+  (define spilled (if (> (wasm-parameters signature) wasm-max-parameters)
+                      (list-tail (string->list (substring signature 0 (wasm-parameters signature))) wasm-max-parameters)
+                      '()))
+  (wasm-put-unsigned! code (+ (length spilled) (length locals)))
+  (for-each (lambda (t) (wasm-put-byte! code 1) (wasm-put-byte! code (wasm-value-type t))) (append spilled locals))
   (set! wasm-asm-code code) (set! wasm-asm-labels '()) (set! wasm-asm-refs '())
   (set! wasm-asm-locals (map cons names (iota (length names))))
+  (for-each (lambda (t i)
+              (wasm-byte! 65) (wasm-byte! 0) (wasm-spill-access! t #f i) (wasm-byte! 33) (wasm-unsigned! i))
+            spilled (iota (length spilled) wasm-max-parameters))
   (if wasm-prologue (wasm-asm-all (wasm-prologue f)))
   (wasm-asm-all statements)
   (wasm-byte! 0)                              ; unreachable: all ways end before
@@ -266,11 +306,21 @@
     (let ((b (wasm-new-bytes))) (f b) (wasm-put-byte! out id) (wasm-put-unsigned! out (wasm-bytes-fill b)) (wasm-put-bytes! out b)))
   (define (many b l f) (wasm-put-unsigned! b (length l)) (for-each f l))
   (define types (map (lambda (f) (wasm-type-index (wasm-function-signature f))) functions))      ; before the types are written
-  (define import-types (map (lambda (e) (if (= (caddr e) 0) (wasm-type-index (cadddr e)) #f)) imports))
+  ;; A function of the host with many parameters has a type of its own, marked with `!': it is written whole.
+  (define import-types (map (lambda (e)
+                              (and (= (caddr e) 0)
+                                   (wasm-type-index (if (and (not (member (car e) (list "base" "main"))) (> (wasm-parameters (cadddr e)) wasm-max-parameters))   ; "base", "main": the program
+                                                        (string-append (cadddr e) "!")
+                                                        (cadddr e)))))
+                            imports))
   (define (put-type! b signature)
-    (let* ((n (string-index signature #\>)) (l (string->list signature)))
+    (let* ((whole? (char=? (string-ref signature (- (string-length signature) 1)) #\!))
+           (n (wasm-parameters signature))
+           (l (string->list (if whole? (substring signature 0 (- (string-length signature) 1)) signature))))
       (define (put-types! l) (many b l (lambda (c) (wasm-put-byte! b (wasm-value-type c)))))
-      (wasm-put-byte! b 96) (put-types! (list-head l n)) (put-types! (list-tail l (+ n 1)))))
+      (wasm-put-byte! b 96)
+      (put-types! (list-head l (if whole? n (min n wasm-max-parameters))))
+      (put-types! (list-tail l (+ n 1)))))
   (define (put-at! b at)
     (if (eq? (car at) 'i) (begin (wasm-put-byte! b 65) (wasm-put-signed! b (cadr at))) (begin (wasm-put-byte! b 35) (wasm-put-unsigned! b (cadr at))))
     (wasm-put-byte! b 11))

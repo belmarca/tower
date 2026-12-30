@@ -551,7 +551,7 @@
          ,(wasm-unless-ok (wasm-tag? 'l 1) '(br done))
          (set l (i64.load 7 ,(wasm-address 'l)))
          (set n (i32.add n (i 1)))
-         (if (i32.ge_u n (i ,(- wasm-max-more 256))) ((return (i -1))))
+         (if (i32.ge_u n (i ,(- wasm-max-more wasm-spill-slots))) ((return (i -1))))
          (br again)))
        (return (choose i (i64.eq l (l #x25)) n (i -1))))
      (procedure (apply f list) ((n i))

@@ -150,6 +150,19 @@ done
 # Threads that events start, with a heartbeat of the program's own
 if build/tower-compiler tests/wasm/heartbeat.scm --library lib/ --wasm -o "$tmp/heartbeat.wasm" && { timeout 60 node runtime/wasm/tower.js "$tmp/heartbeat.wasm" 2>&1; echo "status $?"; } | same tests/wasm/heartbeat.out
 then echo "tests/wasm/heartbeat.scm, node: ok"; else echo "tests/wasm/heartbeat.scm, node: FAILED"; : >"$tmp/failed"; fi
+# Procedures of 27, 40 and 130 arguments, which go partly through memory: as C has them, in one file and with a cold one, and no function takes
+# more than 26 parameters
+for engine; do
+    [ "$engine" = node ] || continue
+    many=$tmp/many
+    ( unset TOWER_LANGUAGE
+      build/tower-r7rs tests/wasm/many-parameters.scm --library lib/ --wasm -o "$many.wasm" && OPT=-O0 bin/tower tests/wasm/many-parameters.scm -o "$many" &&
+      build/tower-r7rs tests/wasm/many-parameters.scm --library lib/ --wasm --cold-record -o "$many-record.wasm" &&
+      : >"$many.names" && build/tower-r7rs tests/wasm/many-parameters.scm --library lib/ --wasm --cold "$many.names" -o "$many-cold.wasm" ) >"$many.log" 2>&1
+    if [ -x "$many" ] && "$many" >"$many.want" && timeout 60 node "$loader" "$many.wasm" | cmp -s - "$many.want" &&
+        timeout 60 node "$loader" "$many-cold.wasm" | cmp -s - "$many.want" && node tests/wasm/parameters.js "$many.wasm" "$many-cold.wasm" "$many-cold.cold.wasm" >/dev/null
+    then echo "tests/wasm/many-parameters.scm, node: ok"; else echo "tests/wasm/many-parameters.scm, node: FAILED"; tail -n 5 "$many.log"; : >"$tmp/failed"; fi
+done
 # cond-expand (compilation-target ...): one program, both targets
 for engine; do
     [ "$engine" = node ] || continue
