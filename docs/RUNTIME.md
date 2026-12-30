@@ -114,6 +114,11 @@ where they are. Every word says itself if it is a pointer, so all the collector
 needs to know about objects is their size, which their header tells (pairs have
 none: whatever does not start with a header is a pair).
 
+Buffers and vectors of numbers from 8 KB on, which have no pointers, are copied only once, to blocks for such objects; from then on they are marked where they are, as large ones are (`copy_still`).
+If less than half of what was put into such a block is alive, what is left is copied once more. They do not count for the size of the heap either (below): whoever has 100 MB of them needs no space in
+proportion, as a collection does not touch them. Gerbil's HTTP server under load has 7.5 MB alive, 4 of them in 129 buffers of its connections: with this it takes 82 to 85 MB of memory instead of 98 to 100,
+and answers no fewer requests. (Not with the generational collector, where what is old stays where it is anyway.)
+
 Processors that stop for a collection help with it. What is still to be scanned is
 represented by ranges of addresses, which the workers share when somebody has
 nothing to do. To claim an object, a worker copies it, then replaces its first word
