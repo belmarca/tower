@@ -80,7 +80,9 @@
         ((string? d) (if (and image-described-strings (eq? a image-described-array)) (image-described-string! img a d) (image-string! img d)))
         ((or (bignum? d) (ratio? d)) (image-number! img d))
         ((%flcomplex? d) (image-object! (image-names img) 21 (map (lambda (x) (raw (flonum-high x) (flonum-low x))) (list (%flreal d) (%flimag d)))))
-        (else (error "cannot put this in static data" d))))
+        (else (image-other-constant img a d))))
+;; What the front end can make static data of besides: see %static-constant in r7rs-compile.scm.
+(define image-other-constant (lambda (img a d) (error "cannot put this in static data" d)))
 
 ;; WebAssembly, with the descriptions in a file of their own: their strings are in their array, a, not among those of the program.
 (define image-described-strings #f)     ; then a table: string -> its word
