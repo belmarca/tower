@@ -275,6 +275,7 @@
       (begin (set! wasm-module-kept (make-table))
              (for-each (lambda (name) (table-set! wasm-module-kept (string->symbol name) #t)) (list-ref wasm-module-interface 5))))
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
+  (set! program-own-meanings (cadddr wasm-module-interface))
   (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
   (set! static-literals? #f)
   (set! literal-prefix (string-append "literal:" module-mark))

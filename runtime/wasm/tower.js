@@ -31,7 +31,9 @@
 //
 //     args  environment()  sleep(milliseconds)  exit(status)  load(path)  directory: the current one, or "" if we cannot know
 //     read(fd, bytes)  write(fd, bytes)       of the standard files: how many
-//     bodies(path)                            a promise for what prog.js exports: see below
+//     bodies(path, version)                   a promise for what prog.js exports, or the .js of a module: see below. version: of a module's file,
+//                                             so that a new one under the old name is not taken for the old one
+//     bodiesNow(path)                         optional, the same at once, for a module that was not fetched first
 //     terminal(fd)
 //     module, failed(error)                   in a browser: the program, compiled; and what to do if it cannot go on. There, nobody can sleep
 //     files: what node:fs has, as far as we use it; or simpleFiles, made of a few operations with whole files
@@ -78,11 +80,13 @@
             load: path => fs.readFileSync(path),
             fetch: path => fs.promises.readFile(path),
             modulePath: path => path.startsWith("/") ? path : process.getBuiltinModule("node:path").resolve(process.argv[2], "..", path),
-            bodies: path => import(process.getBuiltinModule("node:url").pathToFileURL(path).href),
+            bodies: (path, version) => import(process.getBuiltinModule("node:url").pathToFileURL(path).href + (version ? "?" + version : "")),
+            bodiesNow: path => process.getBuiltinModule("node:module").createRequire(path)(path),
             read: (fd, bytes) => { if (input === null) input = openInput(); return fs.readSync(input, bytes, 0, bytes.length, null); },
             write: (fd, bytes) => fs.writeSync(fd, bytes, 0, bytes.length),
             terminal: fd => process.getBuiltinModule("node:tty").isatty(fd),
             idle: f => process.on("beforeExit", f),             // when nothing is left that could happen
+            checkpoint: G.towerCheckpoint,                      // see snapshot.mjs
         };
     }
 
@@ -128,7 +132,7 @@
             exit: status => { lines.flush(); imports.system.exit(status); },
             loop: () => new GLib.MainLoop(null, false).run(),   // promises and timers wait for this
             load: path => GLib.file_get_contents(path)[1],
-            bodies: path => import(Gio.File.new_for_path(path).get_uri()),
+            bodies: (path, version) => import(Gio.File.new_for_path(path).get_uri() + (version ? "?" + version : "")),
             read(fd, bytes) {
                 if (!input) input = new Unix.InputStream({ fd: 0, close_fd: false });
                 const b = input.read_bytes(bytes.length, null).toArray();
@@ -207,7 +211,14 @@
                 if (!answer.ok) throw new Error(answer.status + " " + answer.statusText);
                 return answer.arrayBuffer();
             },
-            bodies: () => options.js ? Promise.resolve(options.js) : Promise.reject(new Error("the program has js bodies: pass what program.js exports as the option js")),
+            // Without a version: the program's, which the page imports and passes. A module's is a script file beside the module, as all of a page are
+            bodies: (path, version) => {
+                if (!version)
+                    return options.js ? Promise.resolve(options.js) : Promise.reject(new Error("the program has js bodies: pass what program.js exports as the option js"));
+                // Beside the module as fetch finds it: import() would take a relative name from this file instead
+                const at = options.base || G.document && G.document.baseURI || G.location && G.location.href;
+                return import(at ? new URL(path, at).href + "?" + version : path);
+            },
             environment: () => options.environment || {},
             exit: status => { if (!write) lines.flush(); ended({ status, files }); },
             read: (fd, bytes) => { const part = input.subarray(at, at + bytes.length); bytes.set(part); at += part.length; return part.length; },
@@ -400,7 +411,7 @@
     const typed = { 20: G.Int8Array, 22: G.Int16Array, 23: G.Uint16Array, 24: G.Int32Array, 25: G.Uint32Array, 26: G.Float32Array, 29: G.Float64Array };
     const kindOf = x => ArrayBuffer.isView(x) && Object.keys(typed).find(k => typed[k] && x instanceof typed[k]);
     const ABSENT = Object.freeze({ absent: true });
-    const compiled = [], objects = new Map();                 // objects: on their way, from here to the program or back
+    const compiled = [], sources = [], objects = new Map();                 // objects: on their way, from here to the program or back
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
     let referred;                                 // values of the program that the answer being made speaks of: held until it is fetched
     let lastAnswer = 0, lastObject = 0;
@@ -656,6 +667,31 @@
         promise.then(settle(false), settle(true));
         return p;
     };
+    // ---- Checkpoints (snapshot.mjs): the memory and the globals of a program that has left to be saved, from which another process goes on.
+    // What is in JavaScript is not saved, so there must be nothing: each of these is as in a new process, or no checkpoint is taken.
+    // tests/wasm/snapshot.mjs checks that every table, list and counter of this file is here or among those that a new process makes anew.
+    let checkpoint = false;
+    const holds = () => [
+        ["files", files.size > 5], ["functions", functions.size], ["incoming", incoming.length], ["calls", calls.size], ["declarations", sources.some(s => s[1] === 2)],
+        ["objects", objects.size], ["answers", answers.size], ["loaded", loaded.size], ["fetched", fetched.size],
+        ["slots", slots], ["parts", parts !== undefined], ["promises", promises.size], ["host values", hostValues()],
+    ].filter(x => x[1]).map(x => x[0]);
+    const saved = () => ({ memory: new Uint8Array(exports.memory.buffer), texts: sources,
+        globals: Object.entries(exports).filter(([name]) => name[0] === "=").map(([name, g]) => [name, String(g.value)]) });
+    // Instead of its start, a program goes on where another one was saved
+    const restore = (module, instance, state) => {
+        program = { module, exports: instance.exports }; exports = instance.exports;
+        memory = exports.memory; resume = exports._resume; record(module);
+        const begins = memory.buffer.byteLength, pages = (state.size - begins) / 65536;
+        if (pages > 0) memory.grow(pages);
+        const m = new Uint8Array(memory.buffer);
+        m.fill(0, 0, begins);                       // where the module has put its static data and the saved program had nothing
+        state.read(m);
+        // The program holds the numbers of the texts of JavaScript that it has had compiled: compiled again, in the same order
+        for (const [t, statement] of state.texts) { sources.push([t, statement]); compiled.push(compile(t, statement)); }
+        for (const [name, value] of state.globals) exports[name].value = typeof exports[name].value === "bigint" ? BigInt(value) : Number(value);
+        run(resume);
+    };
     // A turn of the event loop. A timer of 0 would be clamped to milliseconds in a page; a message is not.
     const soon = G.setImmediate || (!G.MessageChannel ? f => setTimeout(f, 0) : (() => {
         let channel = null;
@@ -688,6 +724,13 @@
         running = true;
         try { enterWith(enter); } finally { running = false; }
         if (!view().getUint32(LEFT, true)) return exit(0);
+        // It has asked to be saved (%wasm-checkpoint): nothing is on the stack of the engine now
+        if (checkpoint) {
+            checkpoint = false;
+            const held = holds();
+            host.checkpoint.take(held.length ? null : saved(), held);
+            return soon(() => run(resume));
+        }
         // 2: a breath. It has run for long, and only lets the page be painted, input and timers come. What the program waits for, and when it
         // had its last turn, stay as they are: what has come in during the turn is treated as at any other time.
         if (view().getUint32(LEFT, true) === 2) return soon(() => { began = Date.now(); run(resume); });
@@ -743,7 +786,7 @@
                 result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
                 if (l[0] === 2) result = awaited(result);                 // a promise that is waited for
             }
-            else if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
+            else if (what instanceof Text) { sources.push([what.text, l[0]]); result = compiled.push(compile(what.text, l[0])) - 1; }
             else if (typeof what === "number") result = compiled[what](l);
             else if (what === false) {
                 result = promises.get(l[0]);
@@ -795,7 +838,11 @@
             .then(() => (host.fetch || host.load)(modulePath(path)))
             .then(bytes => WebAssembly.compile(bytes))
             // Instantiated here: a page refuses to do that at once for more than 8 MB. What it needs of the program is at hand while the program waits.
-            .then(async module => { f.instance = await WebAssembly.instantiate(module, moduleImports(module)); })
+            .then(async module => {
+                const name = moduleBodies(module);       // its own js bodies come with it
+                const bodies = name && await host.bodies(jsOfModule(path), name.slice(3));
+                f.instance = await WebAssembly.instantiate(module, moduleImports(module, bodies));
+            })
             .catch(error => { f.error = error; })
             .then(() => { f.id = 0; promises.delete(coming.id); }));           // whoever waits finds no such promise, and goes on
         return f.id = coming.id;
@@ -1020,13 +1067,18 @@
     }
     // What a module is instantiated with: a place for its data and slots for its functions, both of the sizes that it names. Those of a module that does
     // not fit this program are not looked for.
-    function moduleImports(module) {
+    const jsOfModule = path => modulePath(path).replace(/\.wasm$/, "") + ".js";
+    // The name of the .js of a module, or nothing: it says in its section that it has one
+    const moduleBodies = module => (/^\(tower-module -?\d+ \d+ \d+ "(js:[0-9a-f]+)"\)/.exec(about(module)) || [])[1];
+    // bodies: what the module's .js exports, if it has js bodies
+    function moduleImports(module, bodies) {
         const wanted = interfaceOf();
         if (!wanted) throw new Error("this program was not made for modules: see --with-modules");
-        const sizes = /^\(tower-module (-?\d+) (\d+) (\d+)\)/.exec(about(module));
+        const sizes = /^\(tower-module (-?\d+) (\d+) (\d+)[ )]/.exec(about(module));
         if (!sizes || sizes[1] !== wanted[1]) throw new Error("not a module for this program");
         const data = program.exports.$place(Number(sizes[2])) >>> 0, table = takeSlots(Number(sizes[3]));
-        return { ...imported, base: program.exports,                        // imported: the js bodies are the program's
+        const name = moduleBodies(module);
+        return { ...imported, base: program.exports, ...(name && { [name]: importsOfBodies(name, bodies) }),
             module: { "data-base": data, data64: BigInt(data), "table-base": table, code64: BigInt(8 * table) } };
     }
     function loadModule(p, n, buffer, size) {
@@ -1040,7 +1092,13 @@
             instance = f && f.instance;
             if (!instance) {                        // not fetched in a promise: it is read and instantiated at once
                 const module = new WebAssembly.Module(host.load(modulePath(path)));
-                instance = new WebAssembly.Instance(module, moduleImports(module));
+                let bodies;
+                const name = moduleBodies(module);
+                if (name) {
+                    if (!host.bodiesNow) throw new Error("it has js bodies, which cannot be loaded at once here: import it with %import-modules");
+                    bodies = host.bodiesNow(jsOfModule(path));
+                }
+                instance = new WebAssembly.Instance(module, moduleImports(module, bodies));
             }
         } catch (e) {
             const message = utf8(path + ": " + String(e && (e.code || e.message) || e)).subarray(0, size);
@@ -1120,6 +1178,11 @@
             if (directory === -6) { put32(result, coldName(p & 0xffffff, buffer, size)); return; }
             if (directory === -7) { put32(result, fileByName(text(bytesAt(p, n)))); return; }
             if (directory === -8) { put32(result, debugLoad(p !== 0)); return; }
+            if (directory === -9) {                 // (%wasm-checkpoint): 1 if the program is to return and be saved
+                checkpoint = !!(host.checkpoint && host.checkpoint.take);
+                put32(result, checkpoint ? 1 : 0);
+                return;
+            }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);
@@ -1207,6 +1270,7 @@
         return decoder ? decoder.decode(bytesAt(p, n)) : text(bytesAt(p, n));
     };
     const ascii = s => { if (s.length > 32) return false; for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) return false; return true; };
+    let hostValues = () => 0;
     const jsRuntime = () => {
         const answers = new Map();                  // strings and bytes on their way to the program: a string of ASCII, or bytes
         let last = 0, thrown, pending = "";
@@ -1271,11 +1335,14 @@
         };
         G.towerObjects = () => objects.length - 1 - free.length;        // how many slots are in use: for tests and debugging
         G.towerFunctions = () => functions.size;
+        // For a checkpoint: nothing that JavaScript holds for the program
+        hostValues = () => ids.size + (objects.length - 1 - free.length) + answers.size + held + dropped.length + (thrown === undefined ? 0 : 1);
         const wrong = (type, x) => Object.assign(new TypeError("the result is not of type " + type + ": " + shown(x)), { ours: true });
         const none = x => x === null || x === undefined;
         const largest = 1n << 60n;                  // fixnums are of 61 bits
         return {
             rt: {
+                texts: {},                          // of define-host-constant, in a program that loads modules: the files add theirs
                 string: readString,
                 object: n => objects[n],
                 function: (id, result, sync) => {
@@ -1413,19 +1480,24 @@
         };
     };
     // The name of the module from which the program imports its bodies, or nothing
-    const wanted = module => { const i = WebAssembly.Module.imports(module).find(i => i.module.startsWith("js:")); return i && i.module; };
+    const bodiesNamed = module => { const i = WebAssembly.Module.imports(module).find(i => i.module.startsWith("js:")); return i && i.module; };
     const beside = () => host.args[0].replace(/\.wasm$/, "") + ".js";
+    let bridge;                                     // jsRuntime(), one for the program and its modules: their objects and procedures are the same
+    const importsOfBodies = (name, bodies) => {
+        if (bodies.module !== name) throw new Error("its .js does not belong to it: compile it again, and use both files");
+        bridge ||= jsRuntime();
+        return { ...bridge.imports, ...bodies.default(bridge.rt) };
+    };
     // A promise for the imports of the program
     const importsFor = module => {
-        const name = wanted(module);
+        const name = bodiesNamed(module);
         if (!name) return null;
         return host.bodies(host.module ? "" : beside()).catch(e => {
             throw new Error("the program has js bodies, which cannot be loaded: " + messageOf(e));
         }).then(bodies => {
             if (bodies.module !== name)
                 throw new Error((host.module ? "the option js" : beside()) + " does not belong to this program: compile it again, and use both files");
-            const js = jsRuntime();
-            return { wasi_snapshot_preview1: system, [name]: Object.assign(js.imports, bodies.default(js.rt)) };
+            return { wasi_snapshot_preview1: system, [name]: importsOfBodies(name, bodies) };
         });
     };
     let resume;
@@ -1467,7 +1539,8 @@
         exit(70);
     });
     const main = new WebAssembly.Module(host.load(host.args[0])), later = importsFor(main);
-    const instantiate = all => begin(main, new WebAssembly.Instance(main, imported = all));
+    const state = host.checkpoint && host.checkpoint.restore;
+    const instantiate = all => (state ? i => restore(main, i, state) : i => begin(main, i))(new WebAssembly.Instance(main, imported = all));
     if (!later) instantiate({ wasi_snapshot_preview1: system });
     else later.then(instantiate, e => { host.write(2, utf8("tower: " + messageOf(e) + "\n")); host.exit(70); });
     if (host.loop) host.loop();

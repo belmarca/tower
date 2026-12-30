@@ -162,15 +162,21 @@
   (wasm-byte! (case type ((#\i) (if store? 54 40)) ((#\L) (if store? 55 41)) (else (if store? 57 43))))
   (wasm-byte! (if (eqv? type #\i) 2 3))
   (wasm-unsigned! (wasm-spill-at i)))
-;; The arguments of a call of a function of `signature', the last ones into memory.
+;; The arguments of a call of a function of `signature', the last ones into memory, each as soon as it is evaluated.
+;; Nothing may call while they are: a callee that made a call with many arguments of its own, or JavaScript that called
+;; back into Scheme, would write over the places. The back end never emits a call there: it calls procedures of Scheme
+;; by return_call alone, and what a call of the runtime returns is put into a local by a statement of its own.
+;; wasm-storing-arguments is true while such arguments are written, and then a call is an error.
+(define wasm-storing-arguments #f)
 (define (wasm-asm-arguments signature arguments)
   (if (<= (wasm-parameters signature) wasm-max-parameters)
       (wasm-asm-all arguments)
       (begin
         (if (> (- (wasm-parameters signature) wasm-max-parameters) wasm-spill-slots) (error "WebAssembly: too many parameters:" signature))
         (if (< (length arguments) (wasm-parameters signature)) (error "WebAssembly: a call without all of its arguments:" signature))
+        (set! wasm-storing-arguments #t)
         (let loop ((l arguments) (i 0))
-          (cond ((= i (wasm-parameters signature)) (wasm-asm-all l))       ; the index of return_call_indirect
+          (cond ((= i (wasm-parameters signature)) (wasm-asm-all l) (set! wasm-storing-arguments #f))     ; the index of return_call_indirect
                 ((< i wasm-max-parameters) (wasm-asm (car l)) (loop (cdr l) (+ i 1)))
                 (else (wasm-byte! 65) (wasm-byte! 0) (wasm-asm (car l)) (wasm-spill-access! (string-ref signature i) #t i)
                       (loop (cdr l) (+ i 1))))))))
@@ -207,6 +213,7 @@
        (wasm-asm (cadddr x)) (wasm-byte! 14) (wasm-unsigned! (length (cadr x)))
        (for-each (lambda (l) (wasm-unsigned! (wasm-label-depth l))) (cadr x)) (wasm-unsigned! (wasm-label-depth (caddr x))))
       ((call return_call)
+       (if wasm-storing-arguments (error "WebAssembly: a call among the arguments of a call with many of them:" x))
        (let* ((f (cadr x))
               (i (and (symbol? f) (list-index (lambda (e) (eq? (car e) f)) wasm-imports)))
               ;; What is of the host, JavaScript or WASI, takes all of its parameters; a tail call of such a one with many is made a call.
