@@ -613,6 +613,12 @@
             result: id => keep(done(id)),
         };
     })();
+    // The bindings of an import-js that a link step left to whoever starts the program: the option `imports`, { "module id": { from: bindings } }
+    G.tower$imports = (module, from) => {
+        const names = host.imports && host.imports[module];
+        if (names && Object.prototype.hasOwnProperty.call(names, from)) return names[from];
+        throw new Error("module " + module + ": the option imports has nothing for " + JSON.stringify(from));
+    };
     // Promises. While the program runs, nothing else does, and none is ever settled. So when all its threads wait, we ask it to leave (`poll_oneoff' below, and
     // $schedule in src/wasm-runtime.scm); it goes on by _resume. A thread waits for a promise as for input: the file descriptor is `promised' + its number.
     class Promised { constructor(id) { this.id = id; this.done = false; this.failed = false; this.value = undefined; } }
