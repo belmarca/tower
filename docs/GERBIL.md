@@ -79,19 +79,22 @@ Gambit's threads use one core, so for several there are as many processes that s
 
 | cores | page | Tower | Gambit | Gambit, 256 MB heap |
 |--:|:--|--:|--:|--:|
-| 1 | `/hello`, connection kept | 55,100 | 55,400 | **57,000** |
-| 1 | `/hello`, a connection for each request | 24,400 | 23,300 | **25,300** |
-| 1 | `/json`, 100 records | 5,210 | 4,730 | **5,440** |
-| 1 | `/file`, 16 KB | **25,800** | 20,200 | 21,900 |
-| 4 | `/hello`, connection kept | 176,400 | 179,700 | **183,200** |
-| 4 | `/hello`, a connection for each request | **74,300** | 65,300 | 72,600 |
-| 4 | `/json` | 16,710 | 13,810 | **16,730** |
-| 4 | `/file` | **81,000** | 65,600 | 70,200 |
-| 1 | memory | 93 MB | **32 MB** | 426 MB |
-| 4 | memory | 147 MB | **79 MB** | 1,685 MB |
+| 1 | `/hello`, connection kept | 55,500 | 55,300 | **56,200** |
+| 1 | `/hello`, a connection for each request | **25,400** | 23,200 | 24,900 |
+| 1 | `/json`, 100 records | **5,470** | 4,770 | 5,410 |
+| 1 | `/file`, 16 KB | **27,500** | 20,500 | 21,800 |
+| 4 | `/hello`, connection kept | **175,000** | 174,100 | 172,000 |
+| 4 | `/hello`, a connection for each request | **74,100** | 64,000 | 69,700 |
+| 4 | `/json` | **17,700** | 13,600 | 16,500 |
+| 4 | `/file` | **83,600** | 64,000 | 68,000 |
+| 1 | memory | 94 MB | **33 MB** | 425 MB |
+| 4 | memory | 148 MB | **80 MB** | 1,684 MB |
 
-Differences of a few percent are within the spread of the rounds. **The slowest answers are mostly slower with Tower**, 99th percentile, against Gambit and Gambit with the large heap:
-`/hello` on one core 4.3 ms against 2.1 and 1.4, `/file` on four 3.9 against 2.4 and 1.4, `/json` on four 10.8 against 6.8 and 6.2; `/hello` on four 1.1 against 1.3 and 0.6. The likely cause is the collector, which stops all processors at once; this was not measured.
+Differences of a few percent are within the spread of the rounds: with `/hello` on kept connections all three are the same. **The slowest answers are in places slower with Tower**, 99th percentile, against Gambit and Gambit
+with the large heap: `/hello` on one core 3.1 ms against 2.1 and 1.4, `/json` on four 9.2 against 7.1 and 6.6, `/file` on four 2.5 against 2.5 and 1.4; `/hello` on four 1.1 against 1.4 and 0.6. Part of it was the collector, which
+stops all processors at once: when it no longer read all constants each time (docs/RUNTIME.md), 4.4 ms became 3.1 for `/hello` on one core, and 5.9 became 4.3 for `/file`.
+With 16 processors and 200 connections, 800,000 answers in three mixes of pages were right to the last byte.
+
 Clients and server were on one machine of 8 cores, on different ones. Its clock is slow (`hpet`: some 0.8 µs for each reading, one at a time for all cores), and Gerbil's server reads it three times for each request, with both systems.
 Gambit's build as one program stops, as two modules of Gerbil define the same C function, `ffi_print_float`: the second, identical one was removed from the generated C, and the build finished by hand.
 

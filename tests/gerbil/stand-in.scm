@@ -44,6 +44,14 @@
 (do ((i 0 (+ i 1))) ((= i 100000)) (let ((r (random-integer 10))) (vector-set! counts r (+ 1 (vector-ref counts r)))))
 (check 'random (vector-map (lambda (n) (< 9000 n 11000)) counts) (make-vector 10 #t))
 
+;; ---- Reading characters: bytes of all lengths, lines and columns, the end
+(define port (open-input-string "aλ\n€😀b"))
+(define (where) (list (input-port-line port) (input-port-column port) (input-port-char-position port)))
+(check 'read-char (let loop ((l '())) (let* ((p (peek-char port)) (c (read-char port))) (if (eof-object? c) (list (eof-object? p) (reverse l)) (loop (cons (list (eqv? p c) c (where)) l)))))
+       '(#t ((#t #\a (1 2 1)) (#t #\λ (1 3 3)) (#t #\newline (2 1 4)) (#t #\€ (2 2 7)) (#t #\😀 (2 3 11)) (#t #\b (2 4 12)))))
+(check 'at-the-end (list (eof-object? (read-char port)) (where)) '(#t (2 4 12)))
+(check 'read-char-of-current (parameterize ((current-input-port (open-input-string "xy"))) (let* ((a (read-char)) (b (peek-char))) (list a b (read-char)))) '(#\x #\y #\y))
+
 ;; ---- What is shrunk stays where it is
 (define keep '())
 (define (try size n)

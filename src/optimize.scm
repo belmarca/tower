@@ -718,7 +718,7 @@
               (list 'define (cadr item) (simplify-top (caddr item)))))
         (simplify-top item)))
   (let* ((library (map register-item! library))
-         (program (map register-item! program))
+         (program (types-first (map register-item! program)))
          (program (if to-specialize?
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
@@ -824,6 +824,29 @@
              (warn-arguments name source))
          (for-each (lambda (a) (visit a source)) args)))
       (_ (if (pair? x) (for-each-core (lambda (x) (visit x source)) x))))))
+
+;; The types of records are made of constants alone, and the procedures that define-record-type makes depend on nothing but the type. So the program
+;; can begin with them. Then nothing reads them too early (next procedure), and what a test of a type has told remains known. (Else one
+;; (define table (make-table read-it)) before the definition of a type that `read-it' mentions is enough to have it read and tested again for each field.)
+(define (types-first program)
+  (define types (make-table))
+  (define (type? i)
+    (match i
+      (('define name ('prim '%record . args)) (and (global-fixed? (global-info name)) (every constant? args) (begin (table-set! types name #t) #t)))
+      (_ #f)))
+  (define (of-a-type? i)                   ; mentions a type, and no other variable but %trap
+    (match i
+      (('define name ('lambda . l))
+       (and (global-fixed? (global-info name))
+            (let ((found? #f) (others? #f))
+              (let visit ((x (list-ref l 3)))
+                (match x
+                  (('global g) (cond ((table-ref types g #f) (set! found? #t)) ((not (eq? g '%trap)) (set! others? #t))))
+                  (_ (if (pair? x) (for-each-core visit x)))))
+              (and found? (not others?)))))
+      (_ #f)))
+  (let* ((first (filter type? program)) (rest (remove type? program)))
+    (append first (filter of-a-type? rest) (remove of-a-type? rest))))
 
 ;; Which globals of the program may be read before their definition has run? Those
 ;; that code running earlier mentions, or a procedure it mentions, and so on. Such
