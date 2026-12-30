@@ -1143,9 +1143,17 @@
   (for-each (lambda (set)
               (cond ((and (pair? set) (eq? (car set) 'for-syntax)) (at-phase (+ current-phase 1) (lambda () (import! (cdr set) module))))
                     (else
-                     (for-each (lambda (e) (bind-identifier! (car e) (module-scopes module) (cdr e))) (import-set set))
+                     (for-each (lambda (e) (bind-identifier! (car e) (module-scopes module) (program-meaning (car e) (cdr e) module))) (import-set set))
                      (if (= current-phase 0) (import-code! (imported-library set) module)))))
             sets))
+;; In a module for a program (--base): what the program defines under a name that is also a library's is what that name means in the module, as
+;; it does in the program's own forms. The program's names are main: and the name.
+(define program-own-meanings '())        ; main:name of what the program defines
+(define (program-meaning name meaning module)
+  (if (and (pair? program-own-meanings) (= current-phase 0) (string=? (module-name module) "main:") (symbol? name))
+      (let ((global (module-global name module)))
+        (if (memq global program-own-meanings) (cons 'global global) meaning))
+      meaning))
 (define (imported-library set)           ; or #f, for a standard one
   (if (and (memq (car set) '(only except prefix rename)) (pair? (cdr set)) (pair? (cadr set)))
       (imported-library (cadr set))

@@ -19,6 +19,11 @@
 ;; The types (function (T ...) R) of parameters, (number T ... R): each has its imports, cNaI for the I-th argument and cNr for the result
 (define js-signatures '())
 
+;; In a program that loads modules, and in a module, each file of JavaScript is compiled alone, and they share the loader's tables. So what is
+;; a count in a program by itself is there a number made of what it stands for, the same in every file.
+(define (js-shared?) (and (or wasm-with-modules? wasm-side-module) #t))
+(define (js-hash s limit) (modulo (content-hash s) limit))
+
 ;; A type of define-host-type, or `js', number 0, which is anything: class, release: text, or ""
 (define-record js-type name number class release)
 (define js-types (list (make-js-type 'js 0 "" "")))
@@ -195,7 +200,7 @@
                      ((expression) (string-append list " => (\n" text "\n)"))
                      (else (string-append "function " list " {\n" text "\n}")))))
     (or (table-ref js-text-numbers function #f)
-        (let ((n (table-count js-text-numbers)))
+        (let ((n (if (js-shared?) (js-hash function 2147483647) (table-count js-text-numbers))))
           (table-set! js-text-numbers function n)
           (set! js-texts (cons function js-texts))
           n))))
@@ -211,6 +216,11 @@
            k))))
 (define (js-argument-op k i) (js-op (string-append "c" (number->string k) "a" (number->string i))))
 (define (js-result-op k) (js-op (string-append "c" (number->string k) "r")))
+
+;; Under which the loader holds a procedure that is given to JavaScript: its signature, and whether it is sync. (It is part of a key of 53 bits.)
+(define (js-signature-kind types sync?)
+  (let ((k (js-signature-number types)))
+    (+ (* 2 (if (js-shared?) (js-hash (with-output-to-string (lambda () (write types))) 524288) k)) (if sync? 1 0))))
 
 ;; What the dispatcher of lib/js.scm calls, with the procedure and the number of the call: it takes the arguments, and returns what calls the procedure
 (define (js-invoker name type)
@@ -248,7 +258,7 @@
                               (let* ((type (js-base (cdr p)))
                                      (number `(if (procedure? ,v)
                                                   (%js-function ,v ,(js-invoker name type)     ; its kind: the signature, and whether it is sync
-                                                                ,(+ (* 2 (js-signature-number (append (cadr type) (list (caddr type))))) (if (js-sync-type? type) 1 0)))
+                                                                ,(js-signature-kind (append (cadr type) (list (caddr type))) (js-sync-type? type)))
                                                   ,trap)))
                                 (if (type-is? (cdr p) 'maybe) `(if ,v ,number #f) number))
                               (js-check (cdr p) (to-host name (car p) (cdr p) v) trap))))
@@ -302,10 +312,11 @@
     (host-syntax (< number 256) "too many host types:" form)
     (set! host-type-count number)
     (set! host-types (cons (make-host-type name #f #f number) host-types))
-    (let ((t (make-js-type name number class release)))
+    (let ((t (make-js-type name (if (js-shared?) (+ 256 (js-hash (symbol->string name) 1073741824)) number) class release)))
       (set! js-types (cons t js-types))
       `(begin
-         (define ,(js-descriptor t) (%record #t ',name '(address) (lambda (it) (%js-release it))))
+         ;; Assigned, not defined: a definition that a macro of R7RS makes is renamed, and define-host names the descriptor as it is.
+         (set! ,(js-descriptor t) (%record #t ',name '(address) (lambda (it) (%js-release it))))
          (define (,(theirs (symbol-append name '?)) x) (%record? x ,(js-descriptor t)))))))
 
 (define (js-select-body bodies form)
@@ -337,9 +348,12 @@
     (append (map (lambda (i) (cons (js-argument-op k i) (string-append ">" (car (js-result (list-ref types i)))))) (iota n))
             (list (cons (js-result-op k) (string-append "i" (string-append* (map car (js-result-operands result))) ">"))))))
 
+;; Is the program's side of the bridge to JavaScript needed? Where modules can be loaded, a module may bring bodies to a program that has none.
+(define (js-bridged?) (or (pair? js-functions) (and wasm-with-modules? #t)))
+
 ;; (name . signature) of the imports of the module that is being written: none without js bodies
 (define (js-imports)
-  (if (null? js-functions) '()
+  (if (not (js-bridged?)) '()
       (let ((l (reverse js-functions)))
         (append (map (lambda (f) (cons (js-op (js-function-number f)) (js-signature f))) l)
                 (map (lambda (f) (cons (js-wait-op (js-function-number f)) (js-wait-signature f))) (filter js-two-step? l))
@@ -351,7 +365,7 @@
     (and (string-prefix? "%js:" s) (cons (js-module-name) (substring s 4 (string-length s))))))
 
 (define (js-templates)
-  (define none? (null? js-functions))     ; then what lib/js.scm does is never reached
+  (define none? (not (js-bridged?)))      ; then what lib/js.scm does is never reached
   (define (runtime name kind tree otherwise) (list name kind #f (if none? otherwise tree)))
   (define (call-template op result operands)
     (list op (cadr result) #f ((cadddr result) `(call ,op ,@operands))))
@@ -450,6 +464,9 @@
           ((global.set idle (i 0)) (global.set kept hp) (global.set thread (l 5)) (global.set dynamic (l #x25))))
       (return))))
 
+;; The names of those of them that start a body with calls-back: one for each such body of this file
+(define (js-starting-functions)
+  (map (lambda (f) (symbol-append '$ (js-op (js-function-number f)))) (filter js-function-calls-back js-functions)))
 ;; What the runtime has for objects, src/wasm-runtime.scm: the table at `handles', [address][bytes][new since the last collection][how many may be new].
 ;; Entry n is the record that stands for the object in slot n, or 0. The collector does not look there: an object that nobody else refers to is gone, and
 ;; its slot is emptied. So the same object has the same record, and `eq?' works.
@@ -666,9 +683,15 @@
 (define (js-code)
   (let ((l (reverse js-functions)) (types (reverse js-types)))
     (string-append (string-append* (map js-type-text types)) (string-append* (map js-body l))
-                   (if (null? js-texts) ""
-                       (string-append "const tower$texts = [\n" (string-append* (map (lambda (t) (string-append t ",\n")) (reverse js-texts))) "];\n"))
+                   (cond ((js-shared?) "let tower$texts;\n")          ; one table for all files, the loader's
+                         ((null? js-texts) "")
+                         (else (string-append "const tower$texts = [\n" (string-append* (map (lambda (t) (string-append t ",\n")) (reverse js-texts))) "];\n")))
                    "\nexport default rt => {\n"
+                   (if (js-shared?)
+                       (string-append "    tower$texts = Object.assign(rt.texts, {\n"
+                                      (string-append* (map (lambda (t) (string-append (number->string (table-ref js-text-numbers t #f)) ": " t ",\n")) (reverse js-texts)))
+                                      "    });\n")
+                       "")
                    (string-append* (map (lambda (t) (let ((n (number->string (js-type-number t))))
                                                       (if (equal? (js-type-release t) "") "" (string-append "    rt.release(" n ", tower$release" n ");\n"))))
                                         types))
@@ -702,8 +725,9 @@
 (define (js-file-name output)
   (let ((n (string-length output)))
     (string-append (if (and (> n 5) (string=? (substring output (- n 5) n) ".wasm")) (substring output 0 (- n 5)) output) ".js")))
+(define (js-writes-file?) (or (pair? js-functions) wasm-with-modules? (and wasm-side-module (pair? js-texts))))
 (define (js-write-file output)
-  (if (pair? js-functions)
+  (if (js-writes-file?)
       (if output
           (let ((imports (js-static-imports (js-code))))
             (if (pair? imports)

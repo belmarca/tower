@@ -17,7 +17,7 @@
 (define wasm-program-own-names '())              ; what it defines itself, but names with a #: a module may not take these by accident
 
 (define (wasm-runtime-names)                     ; what is for js bodies only if the program has some
-  (remove (let ((of-js (if (null? js-functions) (map car (js-runtime-functions)) '()))) (lambda (name) (memq name of-js)))
+  (remove (let ((of-js (if (not (js-bridged?)) (map car (js-runtime-functions)) '()))) (lambda (name) (memq name of-js)))
           (delete-duplicates (append (map car wasm-runtime) (map (lambda (p) (symbol-append '$ (car p))) runtime-procedures)))))
 (define (wasm-keep-all-runtime!) (for-each wasm-runtime-function (wasm-runtime-names)))
 
@@ -234,5 +234,7 @@
       (list 'global (wasm-global-index 'table-base)) (reverse wasm-slots)
       (list 'global (wasm-global-index 'data-base)) data
       (list (cons "tower" (with-output-to-string
-                           (lambda () (write (list 'tower-module (car wasm-module-interface) (wasm-bytes-fill data) slot-count)))))
+                           ;; A module with a .js of its own says so: it need not import from it, as when it only gives the program's bodies its texts.
+                           (lambda () (write (append (list 'tower-module (car wasm-module-interface) (wasm-bytes-fill data) slot-count)
+                                                     (if (js-writes-file?) (list (js-module-name)) '()))))))
             (cons "needs" (string-append* (map (lambda (name) (string-append (symbol->string name) "\n")) wasm-module-needs)))))))
