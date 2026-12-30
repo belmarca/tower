@@ -614,6 +614,19 @@ command -v node >/dev/null && (
         TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" "$arg" >"$d/got" 2>&1 && cmp -s "$d/want" "$d/got" || { echo "waiting: $arg"; cat "$d/got"; exit 1; }
     done
 ) >"$tmp/cold-tables.said" 2>&1 && echo "tests/wasm/cold-tables.scm, split: ok" || { echo "tests/wasm/cold-tables.scm, split: FAILED"; cat "$tmp/cold-tables.said"; tail -n 5 "$tmp/cold-tables/log"; : >"$tmp/failed"; }
+# Files that a build before left beside the first one go, those of an older one are named, and no other file is touched
+(
+    d=$tmp/leftovers; mkdir -p "$d" || exit 1
+    for p in a:one b:two; do echo "(define (f n) (if (= n 0) \"${p#*:}\" (f (- n 1)))) (display (f 3))" >"$d/${p%:*}.scm"; done
+    split() { build/tower-r7rs "$d/$1.scm" --library lib/ --wasm --cold "$d/list" -o "$d/$2.wasm" >>"$d/log" 2>&1; }
+    echo '-main:f' >"$d/list"
+    split a app && [ -f "$d/app.cold.wasm" ] && cp "$d/app.cold.wasm" "$d/app.older.wasm" &&
+        split b app.other && : >"$d/app.notes.wasm" && : >"$d/app.txt" || exit 1
+    build/tower-r7rs "$d/b.scm" --library lib/ --wasm -o "$d/app.wasm" >"$d/said" 2>&1 || exit 1
+    [ ! -e "$d/app.cold.wasm" ] && grep -q "removed.*app.cold.wasm" "$d/said" && grep -q "other builds.*app.older.wasm" "$d/said" &&
+        [ -f "$d/app.older.wasm" ] && [ -f "$d/app.other.wasm" ] && [ -f "$d/app.other.cold.wasm" ] && [ -f "$d/app.notes.wasm" ] && [ -f "$d/app.txt" ] &&
+        ! grep -q "app.other" "$d/said"
+) && echo "tests/wasm: leftovers of a build: ok" || { echo "tests/wasm: leftovers of a build: FAILED"; cat "$tmp/leftovers/said" "$tmp/leftovers/log"; : >"$tmp/failed"; }
 # Static strings and symbols, which a loop writes when a file is loaded: in one file and in two, the same as made by way of C
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
