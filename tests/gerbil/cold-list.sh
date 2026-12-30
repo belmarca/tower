@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes tests/gerbil/cold-runtime.txt anew: the procedures of Gerbil's runtime and of our (gambit) that a program of two lines does not call,
+# Writes tests/gerbil/cold-runtime.txt and cold-runtime-web.txt anew: the procedures of Gerbil's runtime and of our (gambit) that a program of two lines does not call,
 # for --cold. After a new Gerbil, or changes of gambit.sld, the names no longer fit, and the build warns.
 #
 #     GERBIL=directory cold-list.sh         the sources of Gerbil; `make gerbil-cold-list'
@@ -21,4 +21,7 @@ TOWER_PROFILE=$tmp/profile node "$root/runtime/wasm/tower.js" record.wasm > out 
 sed -n 's/^(proc \(.*\)$/\1/p' ir | sed 's/ (.*//; s/|//g' | grep -v '^%main$' | sort -u > names
 sed 's/^!//' profile | sort -u > ran
 comm -23 names ran | sed 's/^/-/' > "$here/cold-runtime.txt"
+# For a web app, whose start runs more of the runtime (web-start.txt, recorded from the tutorial's): a page must not wait for the cold file.
+sort -u ran "$here/web-start.txt" > hot
+comm -23 names hot | sed 's/^/-/' > "$here/cold-runtime-web.txt"
 echo "$here/cold-runtime.txt: $(wc -l < "$here/cold-runtime.txt") of $(wc -l < names) procedures are cold"

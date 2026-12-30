@@ -49,7 +49,7 @@ program() {             # name source module ...: the runtime and std/js, which 
         echo "(gerbil-runtime-init! '($inside\"gerbil/runtime\"))"
         python3 -I "$here/../modules.py" "$work/out" "$source" "$work" "$@"
     } > $name.scm
-    cold=; [ $name != app ] || cold="--cold $here/../cold-runtime.txt"        # the app in two files, of which a page fetches the second later
+    cold=; [ $name != app ] || cold="--cold $here/../cold-runtime-web.txt"        # the app in two files, of which a page fetches the second later
     "$root/build/tower-r7rs" --gambit $name.scm --library "$root/lib/" --wasm $cold -o $name.wasm 2> warnings || { grep -v ': warning' warnings | head; exit 1; }
     ls -l $name.wasm $name.js $(ls $name.imports.js 2>/dev/null)
 }
