@@ -787,6 +787,7 @@
             }
             parts.set(0, parts.get("cold") || { name: "cold", after: [], there: false });
             parts.set("cold", parts.get(0));
+            if (!s) parts.set(1, parts.get(0));    // --cold without --files: stubs ask for file 1, and there is no list
         }
         let f = parts.get(key);
         if (!f) parts.set(key, f = { name: String(key), after: [], there: false });
