@@ -87,6 +87,9 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Chez Scheme (Dybvig and others) and Gambit (Feeley and others) | frames keep the closure instead of what it has captured; ours only if all of that is still needed (src/live.scm) |
 | A review of Tower by Astra, 27 December 2026 | what the profiler does not show (docs/DEBUGGING.md), the door as the example for leaves (docs/DIRECT.md), the test for interruptions in the C (tests/compiler/polls.py) |
 | GCC's manual, "Options That Control Optimization"; Gambit's INSTALL.txt (Feeley) | -O1 for large generated C: ours only for the compiler itself (docs/COMPILE-TIME.md) |
+| Kirisame, Shenoy, Panchekha: *Optimal Heap Limits for Reducing Browser Memory Use*, 2022 (that the root is that of the live data times the rate of allocation: from memory) | the space between two collections, runtime/c/heap.c and docs/RUNTIME.md; that it grows slowly is ours |
+| Gambit's `gsc` and its files `.o1` (Feeley and others) | `load` for machine code, docs/EXTENSIONS.md |
+| Park, Miller: *Random Number Generators: Good Ones Are Hard to Find*, CACM 1988 (from memory) | `random-integer` of the stand-in for Gambit, tests/gerbil |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
 | Dybvig, Hieb: *A New Approach to Procedures with Variable Arity*, Lisp and Symbolic Computation 1990 (from memory) | that a list of arguments is not needed if it is only taken apart or handed on: src/clauses.scm |
 | two tests of `letrec` with `call/cc` in `tests/r7rs/4-rules.scm`, tests of macros in `4.3-macros.scm` | Alan Bawden and Al Petrofsky, comp.lang.scheme |

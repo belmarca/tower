@@ -178,6 +178,12 @@ and at least for 4: a program that needs hardly any memory shall not take 16 MB 
 a program with some tables has alive, costs as much as allocating 4 MB. (It was 16 times until 29 December. Four benchmarks of Gerbil that carry its runtime along spent 37 to 55% of
 their time in the collector; with 64 they take 15 to 27% less, with 128 no less than that. Twelve of ecraven's programs take the same time and memory with both. At least 16 MB for all: slower, 12 MB more.)
 
+Between 1 and 64 MB alive, neither rule is good for a program that runs for long: a server with 3 MB of tables copied them after every 16 MB, which took 14% of its
+time. More space means fewer collections and more memory, and the best compromise between the two is proportional to the *square root* of what is alive (Kirisame, Shenoy and Panchekha,
+[Optimal Heap Limits for Reducing Browser Memory Use](https://arxiv.org/abs/2204.10455), 2022). So for each processor it is 16 MB with 1 MB alive, 32 with 4, and 128 with 64, from where on it is twice what is alive.
+But only for those who stay: memory that is new from the system costs as much as what one collection less saves, and with this rule alone `json` of bench/real, which runs for 0.2 s, took 15% longer
+and 34 MB more. Therefore the space grows by 1 MB for each processor with each collection until it is what it should be. Then the short programs take what they took, and the server answers 13% more requests of its JSON page.
+
 A program that needs too much memory gets an error of kind `memory` in the thread whose allocation led to
 the collection, at that place, like an interruption. There `try` can catch it, and the REPL
 starts a level. The limit is half of the memory of the machine, or `TOWER_MEMORY` in MB: that is all the
