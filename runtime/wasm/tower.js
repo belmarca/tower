@@ -287,7 +287,8 @@
     }
 
     const isGjs = typeof imports === "object" && !!imports.gi, isNode = typeof process === "object" && !!process.getBuiltinModule;
-    if (!given && !isGjs && !isNode && (typeof document === "object" || typeof importScripts === "function")) {
+    // towerEmbed: whoever loads us, in any engine, wants the function, as a page does (compiler.mjs)
+    if (!given && (G.towerEmbed || !isGjs && !isNode && (typeof document === "object" || typeof importScripts === "function"))) {
         // A page may be without URL, and need none: only an address as one is asked about it
         const address = x => typeof x === "string" || typeof URL === "function" && x instanceof URL;
         // Compiled while it comes, and the browser may keep the code for the next visit; for that the server says application/wasm

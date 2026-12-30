@@ -268,6 +268,11 @@ check-gambit-mode: all
 	tests/gambit-mode/run.py
 	@if command -v node >/dev/null; then tests/gambit-mode/run.py --wasm; else echo "Gambit mode in WebAssembly: not tested, there is no node"; fi
 
+# The compiler as WebAssembly, many programs in one process (runtime/wasm/compiler.mjs): the same files as from the native one. Minutes, 3 GB.
+check-compiler-wasm: all
+	@if command -v node >/dev/null; then bin/tower --wasm --core --strict src/r7rs-main.scm -o build/compiler.wasm && node tests/wasm/compiler.mjs build/compiler.wasm; \
+	else echo "The compiler in WebAssembly: not tested, there is no node"; fi
+
 # No procedure of our stand-in for Gambit crashes or hangs with wrong arguments: a million calls, but for what tests/gerbil/wrong/wrong.py names. Some minutes.
 check-gambit-wrong: all
 	tests/gerbil/wrong/wrong.py
