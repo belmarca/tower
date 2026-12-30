@@ -213,7 +213,7 @@
 ;; and, for procedures of the readtable, |##read-datum-or-label|, its two relatives and |##read-sharp-bang| (which takes read-token along).
 (define datum-reader #f)
 (define reader-messages
-  '((datum-or-eof-expected . "Datum or EOF expected") (datum-expected . "Datum expected") (incomplete-form-eof-reached . "Incomplete form, EOF reached")
+  '((datum-or-eof-expected . "Datum or EOF expected") (datum-expected . "Datum expected") (incomplete-form-eof-reached . "Incomplete form, EOF reached") (incomplete-form . "Incomplete form")
     (invalid-token . "Invalid token") (invalid-character-name . "Invalid '#\\' name:") (invalid-sharp-bang-name . "Invalid '#!' name:") (missing-label-definition . "Missing definition for label:") (illegal-label-definition . "Illegal definition of label:")
     (duplicate-label-definition . "Duplicate definition for label:") (inexact-real-expected . "Inexact real expected")
     (u8-expected . "Unsigned 8 bit exact integer expected") (s8-expected . "Signed 8 bit exact integer expected") (u16-expected . "Unsigned 16 bit exact integer expected")
@@ -375,7 +375,7 @@
       (let ((c (skip-blanks! s re)))
         (cond ((eqv? c close) (next-of! s) x)
               ((eof-object? c) (incomplete! re start))
-              (else (|##raise-datum-parsing-exception| 'invalid-token re)))))
+              (else (macro-readenv-filepos-set! re start) (|##raise-datum-parsing-exception| 'incomplete-form re)))))
     (let loop ((l '()))
       (let ((x (read-item re)))
         (cond ((eq? x end-marker) (incomplete! re start))
