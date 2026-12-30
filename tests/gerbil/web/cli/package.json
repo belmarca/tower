@@ -4,7 +4,7 @@
   "description": "Web apps in Gerbil, compiled to WebAssembly: new, serve and build, in node or bun",
   "type": "module",
   "bin": { "gerbil-web": "web.mjs" },
-  "files": ["web.mjs", "runtime", "std"],
+  "files": ["web.mjs", "gxc.mjs", "gxc-driver.ss", "gxc-paths.cjs", "runtime", "std"],
   "dependencies": {
     "@mighty-gerbils/tower": "0.0.0",
     "create-gerbil-web": "0.0.0",
