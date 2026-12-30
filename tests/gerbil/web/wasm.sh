@@ -3,7 +3,12 @@
 # that node runs as the command is run natively: node runtime/wasm/tower.js OUT/link.wasm argument ... No Gambit is in it. Needs make, GERBIL_HOME, GERBIL.
 set -e
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); mkdir -p "$1"; out=$(cd "$1" && pwd)
-: "${GERBIL_HOME:?set GERBIL_HOME}"; : "${GERBIL:=$(dirname "$GERBIL_HOME")}"
+: "${GERBIL:=$(dirname "$GERBIL_HOME")}"
+# SCM=directory: link.ss and web.ss are compiled already (smoke/scm): then no Gerbil is run, and GERBIL is only for the sources of its runtime
+if [ -n "$SCM" ]; then
+    mkdir -p "$out/scm"; cp -r "$SCM"/. "$out/scm/"
+else
+: "${GERBIL_HOME:?set GERBIL_HOME}"
 mkdir -p "$out/scm" "$out/home"
 cat > "$out/compile.ss" <<END
 (import :gerbil/compiler)
@@ -11,6 +16,7 @@ cat > "$out/compile.ss" <<END
           '("$here/link.ss" "$here/web.ss"))
 END
 GERBIL_PATH="$out/home" GERBIL_LOADPATH="$out/scm" GERBIL_GSC=true "$GERBIL_HOME/bin/gxi" "$out/compile.ss"
+fi
 cp "$here"/../gambit*.s* "$out"
 {
     for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do

@@ -16,11 +16,11 @@
 -append:clause1
 -%append-texts
 -%arity-message
--%arity-message/at-least-2
--%arity-message/covers?-3
--%arity-message/lambda-5
--%arity-message/required-1
--%arity-message/takes-4
+-%arity-message/at-least
+-%arity-message/covers?
+-%arity-message/lambda
+-%arity-message/required
+-%arity-message/takes
 -%ascii-downcase
 -assv
 -atan
@@ -31,14 +31,14 @@
 -%big-bits
 -%big-compare
 -%big-divide
--%big-divide/loop-2
--%big-divide/top-1
+-%big-divide/loop
+-%big-divide/top
 -%big-shift
 -%big-submul
 -%brief
--%build-literal/lambda-4
--%build-literal/lambda-5
--%build-literal/pop-into-1
+-%build-literal/lambda 1/2
+-%build-literal/lambda 2/2
+-%build-literal/pop-into
 -car
 -%cars
 -cdr
@@ -57,13 +57,13 @@
 -%combine
 -%complete!
 -%complex->string
--%complex->string/signed-2
--%complex->string/text-1
+-%complex->string/signed
+-%complex->string/text
 -condition->string
 -%conversion-powers
 -%convert-ascii
 -%convert-case
--%convert-case/lambda-1
+-%convert-case/lambda
 -%debug-wanted!
 -%decimal->flonum
 -%description-of-closure
@@ -76,20 +76,20 @@
 -%divide-exactly
 -%divide-part!
 -%divide-simply!
--%division/lambda-1
--%division/lambda-2
+-%division/lambda 1/2
+-%division/lambda 2/2
 -%downward
 -%drop-newline!
 -%end-now
 -%end-with-error
--%end-with-error/attempt-1
--%end-with-error/lambda-2
--%end-with-error/lambda-3
--%end-with-error/lambda-5
--%end-with-error/lambda-6
--%end-with-error/lambda-7
--%end-with-error/lambda-8
--%end-with-error/lambda-9
+-%end-with-error/attempt
+-%end-with-error/lambda 1/7
+-%end-with-error/lambda 2/7
+-%end-with-error/lambda 3/7
+-%end-with-error/lambda 4/7
+-%end-with-error/lambda 5/7
+-%end-with-error/lambda 6/7
+-%end-with-error/lambda 7/7
 -%enter-mutex!
 -%enter-senders!
 -%enter-winds!
@@ -126,7 +126,7 @@
 -exact:infinite?
 -%exact-log
 -exact:log
--%exact-log/times-1
+-%exact-log/times
 -exact:max
 -exact:max:clause1
 -exact:max:clause2
@@ -140,11 +140,11 @@
 -exact:sqrt
 -%exact-zero?
 -%exception->string
--%exception->string/lambda-1
+-%exception->string/lambda
 -exp
 -%exp-sum
 -expt
--expt/power-1
+-expt/power
 -%f64vector->list
 -f64vector-set!
 -%fail-thread
@@ -154,14 +154,14 @@
 -%find-chunk-width
 -%find-cycles
 -%find-keyword
--%find-keyword/lambda-1
--%find-keyword/lambda-2
+-%find-keyword/lambda 1/2
+-%find-keyword/lambda 2/2
 -%find-labels
--%find-labels/walk-1
+-%find-labels/walk
 -%find-roots
 -%fixnum-bits
 -%fixnum->string
--%fixnum->string/digits-1
+-%fixnum->string/digits
 -%flonum
 -flonum?
 -%flonum-integer-power
@@ -172,15 +172,15 @@
 -%fold-text
 -for-each:clause3
 -%forget-port!
--%forget-port!/lambda-1
+-%forget-port!/lambda
 -%format-decimal
 -%frame-from?
 -%frames-of
--%frames-of/frames-1
--%frames-of/inlined-2
+-%frames-of/frames
+-%frames-of/inlined
 -%frames->string
--%frames->string/lambda-1
--%frames->string/lambda-2
+-%frames->string/lambda 1/2
+-%frames->string/lambda 2/2
 -%from-now
 -(gambit)all-fields
 -(gambit)a-port
@@ -193,10 +193,10 @@
 -(gambit)byte-at
 -(gambit)byte-port?
 -(gambit)bytes->number-vector
--(gambit)bytes->number-vector/fill-1
--(gambit)bytes->number-vector/integer-5
--(gambit)bytes->number-vector/lambda-3
--(gambit)bytes->number-vector/lambda-4
+-(gambit)bytes->number-vector/fill
+-(gambit)bytes->number-vector/integer
+-(gambit)bytes->number-vector/lambda 1/2
+-(gambit)bytes->number-vector/lambda 2/2
 -(gambit)checked*
 -(gambit)checked-
 -(gambit)check-limit
@@ -206,10 +206,10 @@
 -(gambit)condition-variable-broadcast!
 -(gambit)condition-variable-name
 -(gambit)content-hash
--(gambit)content-hash/mix-1
--(gambit)content-hash/of-2
+-(gambit)content-hash/mix
+-(gambit)content-hash/of
 -(gambit)##continuation-graft
--(gambit)##continuation-graft/lambda-1
+-(gambit)##continuation-graft/lambda
 -(gambit)current-thread-group
 -(gambit)datum-parsing-exception?
 -(gambit)datum-parsing-exception-kind
@@ -218,8 +218,8 @@
 -(gambit)decimal
 -(gambit)decode
 -(gambit)##default-display-exception
--(gambit)##default-display-exception/lambda-3
--(gambit)##default-display-exception/say-2
+-(gambit)##default-display-exception/lambda
+-(gambit)##default-display-exception/say
 -(gambit)##direct-structure-ref
 -(gambit)##direct-structure-set!
 -(gambit)display-continuation-backtrace
@@ -247,7 +247,7 @@
 -(gambit)file-exists-exception-arguments
 -(gambit)file-exists-exception-procedure
 -(gambit)file-info
--(gambit)file-info/get-1
+-(gambit)file-info/get
 -(gambit)file-info-last-modification-time
 -(gambit)file-info-type
 -(gambit)finish!
@@ -265,44 +265,44 @@
 -(gambit)join-timeout-exception?
 -(gambit)join-timeout-exception-arguments
 -(gambit)join-timeout-exception-procedure
--(gambit)js-adapter/lambda-2
+-(gambit)js-adapter/lambda 2/3
 -(gambit)js-apply-now
 -(gambit)js-box-error
 -(gambit)js-box-failed
 -(gambit)js-call-function
 -(gambit)js-code
 -(gambit)js-file-details
--(gambit)js-file-details/lambda-1
--(gambit)js-file-details/lambda-2
--(gambit)js-file-details/lambda-3
--(gambit)js-file-details/lambda-4
+-(gambit)js-file-details/lambda 1/4
+-(gambit)js-file-details/lambda 2/4
+-(gambit)js-file-details/lambda 3/4
+-(gambit)js-file-details/lambda 4/4
 -(gambit)js-message
--(gambit)js-message/lambda-1
--(gambit)js-procedure/lambda-1
+-(gambit)js-message/lambda
+-(gambit)js-procedure/lambda
 -(gambit)js-processes
--(gambit)js-request/numbers-5
--(gambit)js-send/lambda-3
+-(gambit)js-request/numbers
+-(gambit)js-send/lambda 1/2
 -(gambit)js-wait
 -(gambit)leave!
 -(gambit)leave-group!
 -(gambit)limit-of
 -(gambit)lock!
 -(gambit)lock-later!
--(gambit)lock-later!/enter-2
--(gambit)lock-later!/give!-3
--(gambit)lock-later!/lambda-4
--(gambit)lock-later!/lambda-5
--(gambit)lock-later!/lambda-6
+-(gambit)lock-later!/enter
+-(gambit)lock-later!/give!
+-(gambit)lock-later!/lambda 1/3
+-(gambit)lock-later!/lambda 2/3
+-(gambit)lock-later!/lambda 3/3
 -(gambit)lock-slow!
 -(gambit)macro-character-port-output-width
--(gambit)macro-character-port-output-width/lambda-1
+-(gambit)macro-character-port-output-width/lambda
 -(gambit)macro-readenv-filepos
 -(gambit)macro-readenv-filepos-set!
 -(gambit)macro-readenv-port
 -(gambit)macro-readenv-readtable
 -(gambit)macro-readenv-script-line-set!
 -(gambit)macro-thread-end-condvar
--(gambit)##make-delay-promise/lambda-1
+-(gambit)##make-delay-promise/lambda
 -(gambit)make-gambit-exception
 -(gambit)member
 -(gambit)member:clause1
@@ -319,7 +319,7 @@
 -(gambit)mutex-unlock!:clause2
 -(gambit)needs-bars?
 -(gambit)next-decoded!
--(gambit)next-decoded!/lambda-1
+-(gambit)next-decoded!/lambda
 -(gambit)next-of!
 -(gambit)n:##fxior:clause1
 -(gambit)n:##fxior:clause3
@@ -335,7 +335,7 @@
 -(gambit)number-vector-begins
 -(gambit)number-vector-bytes
 -(gambit)object->serial-number
--(gambit)one-object/lambda-1
+-(gambit)one-object/lambda
 -(gambit)os-exception?
 -(gambit)os-exception-arguments
 -(gambit)os-exception-code
@@ -348,24 +348,24 @@
 -(gambit)path-directory
 -(gambit)path-extension
 -(gambit)path-normalize
--(gambit)path-normalize/absolute-2
--(gambit)path-normalize/real-1
+-(gambit)path-normalize/absolute
+-(gambit)path-normalize/real
 -(gambit)path-strip-directory
 -(gambit)peek-char:clause1
 -(gambit)peek-source
--(gambit)peek-source/lambda-1
+-(gambit)peek-source/lambda
 -(gambit)plain-name
 -(gambit)port-instance-of?
 -(gambit)port-kind
 -(gambit)##primordial-exception-handler
 -(gambit)public-field
--(gambit)put/lambda-10
--(gambit)put/lambda-11
--(gambit)put/lambda-7
--(gambit)put/lambda-8
--(gambit)put/lambda-9
--(gambit)put/put-list-1
--(gambit)put/serial-3
+-(gambit)put/lambda 1/5
+-(gambit)put/lambda 2/5
+-(gambit)put/lambda 3/5
+-(gambit)put/lambda 4/5
+-(gambit)put/lambda 5/5
+-(gambit)put/put-list
+-(gambit)put/serial
 -(gambit)put-structure
 -(gambit)queue-of
 -(gambit)##raise-datum-parsing-exception
@@ -385,14 +385,14 @@
 -(gambit)read-line-from
 -(gambit)##read-sharp-bang
 -(gambit)read-text
--(gambit)read-text/digits-1
+-(gambit)read-text/digits
 -(gambit)read-token
 -(gambit)##repl-exception-handler-hook
 -(gambit)same-graph?
--(gambit)same-graph?/root-1
--(gambit)same-graph?/same?-3
--(gambit)same-graph?/same-fields?-4
--(gambit)same-graph?/seen?-2
+-(gambit)same-graph?/root
+-(gambit)same-graph?/same?
+-(gambit)same-graph?/same-fields?
+-(gambit)same-graph?/seen?
 -(gambit)same-numbers?
 -(gambit)send-to-process
 -(gambit)set-readenv-fold!
@@ -400,10 +400,10 @@
 -(gambit)##string=?
 -(gambit)##string-contains
 -(gambit)##string=?-hash
--(gambit)string-prefix-by/lambda-1
--(gambit)string-suffix-by/lambda-1
--(gambit)string-suffix-by/lambda-2
--(gambit)string-suffix-by/lambda-3
+-(gambit)string-prefix-by/lambda
+-(gambit)string-suffix-by/lambda 1/3
+-(gambit)string-suffix-by/lambda 2/3
+-(gambit)string-suffix-by/lambda 3/3
 -(gambit)##string->utf8-length
 -(gambit)##structure
 -(gambit)##structure:clause1
@@ -418,7 +418,7 @@
 -(gambit)##structure:clause9
 -(gambit)##structure-set!
 -(gambit)##symbol-hash
--(gambit)table-by/lambda-1
+-(gambit)table-by/lambda
 -(gambit)table-copy
 -(gambit)table-length
 -(gambit)table->list
@@ -435,7 +435,7 @@
 -(gambit)thread-leave
 -(gambit)thread-name
 -(gambit)thread-running
--(gambit)thread-state-is/lambda-1
+-(gambit)thread-state-is/lambda
 -(gambit)time->seconds
 -(gambit)time-seconds
 -(gambit)translated
@@ -466,44 +466,44 @@
 -(gambit)values:clause4
 -(gambit)void
 -(gambit)wait-in!
--(gambit)wait-in!/enter-1
+-(gambit)wait-in!/enter
 -(gambit)wide-ref
--(gambit)with-exception-catcher/lambda-2
+-(gambit)with-exception-catcher/lambda 2/2
 -(gambit)with-returns
 -(gambit)write
 -(gambit)write-char
 -(gambit)write-char:clause1
 -(gambit)write-char:clause2
 -(gambit)write-name
--(gambit)write-name/lambda-1
+-(gambit)write-name/lambda
 -(gambit)write-subu8vector
 -(gambit)write-text
--(gambit)write-text/part-3
+-(gambit)write-text/part
 -(gambit)wrong-number-of-arguments-exception?
 -(gambit)wrong-number-of-arguments-exception-arguments
 -(gambit)wrong-number-of-arguments-exception-procedure
 -(gambit)wrong-one
--(gambit)wrong-one/lambda-1
+-(gambit)wrong-one/lambda
 -%generate-digits
 -%go-to
--%go-to/lambda-1
+-%go-to/lambda
 -%guarded
--%guarded/lambda-1
--%guarded/lambda-2
--%guarded/lambda-3
--%guarded/lambda-4
--%guarded/lambda-5
+-%guarded/lambda 1/5
+-%guarded/lambda 2/5
+-%guarded/lambda 3/5
+-%guarded/lambda 4/5
+-%guarded/lambda 5/5
 -%hand-over!
 -%hash-other
 -%host-condition
--%host-condition/condition-3
--%host-condition/lambda-2
--%host-condition/text-1
+-%host-condition/condition
+-%host-condition/lambda
+-%host-condition/text
 -%hypotenuse
 -%identity-place
 -identity-set!
 -%if-possible
--%if-possible/lambda-1
+-%if-possible/lambda
 -%imag-part-of
 -%inexact-root
 -%input
@@ -518,46 +518,46 @@
 -%integer-sqrt
 -%integer->string
 -%interrupt!
--%interrupt!/ask-3
--%interrupt!/interruption-2
+-%interrupt!/ask
+-%interrupt!/interruption
 -%invert
 -%js-back
 -%js-back-idle
--%js-back-idle/lambda-1
+-%js-back-idle/lambda
 -%js-back-on-top
--%js-back-on-top/lambda-1
--%js-back-on-top/lambda-2
+-%js-back-on-top/lambda 1/2
+-%js-back-on-top/lambda 2/2
 -%js-failure
 -%js-full-text-later
--%js-full-text-later/lambda-1
--%js-full-text-later/lambda-2
--%js-full-text-later/lambda-3
--%js-releasing/lambda-1
--%js-run-event/failed-1
+-%js-full-text-later/lambda 1/3
+-%js-full-text-later/lambda 2/3
+-%js-full-text-later/lambda 3/3
+-%js-releasing/lambda
+-%js-run-event/failed
 -%js-short-datum
 -%js-short-fixnum
 -%js-short-text
--%js-start/lambda-4
+-%js-start/lambda
 -%js-text
 -%js-text-chars
--%js-text/lambda-1
--%js-text/lambda-2
+-%js-text/lambda 1/2
+-%js-text/lambda 2/2
 -%late
 -%leave
 -%leave-channel!
--%leave/lambda-1
+-%leave/lambda
 -%leave-mutex!
 -%leave-room!
 -%leave-thread!
 -%leave-winds!
--%leave-winds!/common-3
--%leave-winds!/drop-2
--%leave-winds!/leave-4
--%leave-winds!/tail?-1
+-%leave-winds!/common
+-%leave-winds!/drop
+-%leave-winds!/leave
+-%leave-winds!/tail?
 -%library-form
 -list->string
 -%lock-later!
--%lock-later!/lambda-2
+-%lock-later!/lambda
 -%lock-or-enter!
 -log
 -%log-of-parts
@@ -565,41 +565,41 @@
 -%magnitude
 -%magnitude-of
 -main:as-string__0
--main:as-string__0/lambda-1
--main:c4-linearize*__%/_%err190550%_-11
--main:c4-linearize*__%/_%err2190956%_-29
--main:c4-linearize*__%/_%get-names190549%_-10
--main:c4-linearize__%/lambda-1
--main:c4-linearize*__%/lambda-3
--main:c4-linearize*__%/lambda-4
--main:c4-linearize*__%/lambda-5
--main:c4-linearize*__%/lambda-6
--main:c4-linearize*__%/lambda-7
--main:c4-linearize*__%/lambda-8
--main:c4-linearize*__%/_%merge-suffix190553%_-13
--main:c4-linearize*__%/_%super-suffix?190552%_-12
+-main:as-string__0/lambda
+-main:c4-linearize*__%/_%err%_ 1/2
+-main:c4-linearize*__%/_%err%_ 2/2
+-main:c4-linearize*__%/_%get-names%_
+-main:c4-linearize__%/lambda
+-main:c4-linearize*__%/lambda 3/12
+-main:c4-linearize*__%/lambda 4/12
+-main:c4-linearize*__%/lambda 5/12
+-main:c4-linearize*__%/lambda 6/12
+-main:c4-linearize*__%/lambda 7/12
+-main:c4-linearize*__%/lambda 8/12
+-main:c4-linearize*__%/_%merge-suffix%_
+-main:c4-linearize*__%/_%super-suffix?%_
 -main:__call-method
 -main:call-method
 -main:cast
 -main:__cast-to
--%main/_%check222779%_-149
--%main/_%check223417%_-146
+-%main/_%check%_ 1/2
+-%main/_%check%_ 2/2
 -main:class-instance?
 -main:___class-instance-init!
 -main:__class-instance-init!
 -main:class-instance-init!
 -main:class-slot-offset
 -main:___constructor-init!
--%main/current-thread-group-162
--%main/datum-parsing-exception?-89
--%main/datum-parsing-exception-kind-90
--%main/datum-parsing-exception-parameters-91
--%main/datum-parsing-exception-readenv-92
+-%main/current-thread-group
+-%main/datum-parsing-exception?
+-%main/datum-parsing-exception-kind
+-%main/datum-parsing-exception-parameters
+-%main/datum-parsing-exception-readenv
+-%main/display-exception
 -main:display-exception__%
--%main/display-exception-88
--%main/divide-by-zero-exception?-93
--%main/divide-by-zero-exception-arguments-94
--%main/divide-by-zero-exception-procedure-95
+-%main/divide-by-zero-exception?
+-%main/divide-by-zero-exception-arguments
+-%main/divide-by-zero-exception-procedure
 -main:eq-hash
 -main:eq-table-delete!
 -main:eq-table-ref
@@ -608,52 +608,52 @@
 -main:__eq-table-update!
 -main:eq-table-update!
 -main:eqv-hash
--main:eqv-hash/_%combine187565%_-1
--main:eqv-hash/_%hash187566%_-2
+-main:eqv-hash/_%combine%_
+-main:eqv-hash/_%hash%_
 -main:eqv-table-delete!
 -main:eqv-table-ref
 -main:__eqv-table-set!
 -main:eqv-table-set!
 -main:__eqv-table-update!
 -main:eqv-table-update!
--%main/error-81
+-%main/error
 -main:Error::display-exception
--main:Error::display-exception/lambda-2
+-main:Error::display-exception/lambda
 -main:Error::display-exception::specialize
--main:Error::display-exception::specialize/lambda-1
--main:Error::display-exception::specialize/lambda-3
--main:Error::display-exception::specialize/__tmp205580-2
--main:Error::display-exception/__tmp205577-1
--%main/error-exception?-96
--%main/error-exception-message-97
--%main/error-exception-parameters-98
+-main:Error::display-exception::specialize/lambda 1/2
+-main:Error::display-exception::specialize/lambda 2/2
+-main:Error::display-exception::specialize/__tmp
+-main:Error::display-exception/__tmp
+-%main/error-exception?
+-%main/error-exception-message
+-%main/error-exception-parameters
 -main:Error:::init!
--main:Error:::init!/lambda-1
+-main:Error:::init!/lambda
 -main:Error:::init!::specialize
--main:Error:::init!::specialize/lambda-1
--main:Error:::init!::specialize/lambda-2
--%main/error-object?-87
--%main/file-exists-exception?-99
--%main/file-exists-exception-arguments-100
--%main/file-exists-exception-procedure-101
+-main:Error:::init!::specialize/lambda 1/2
+-main:Error:::init!::specialize/lambda 2/2
+-%main/error-object?
+-%main/file-exists-exception?
+-%main/file-exists-exception-arguments
+-%main/file-exists-exception-procedure
 -main:__file-newer?
 -main:__find-library-module
--main:__find-library-module/_%find-compiled-file230509%_-1
--%main/fixnum-overflow-exception?-102
--%main/fixnum-overflow-exception-arguments-103
--%main/fixnum-overflow-exception-procedure-104
+-main:__find-library-module/_%find-compiled-file%_
+-%main/fixnum-overflow-exception?
+-%main/fixnum-overflow-exception-arguments
+-%main/fixnum-overflow-exception-procedure
 -main:__foldl1
--%main/(gambit)check-file-49
--%main/(gambit)##default-user-interrupt-handler-47
--%main/(gambit)list->elements-53
--%main/(gambit)number-vector-elements-50
+-%main/(gambit)check-file
+-%main/(gambit)##default-user-interrupt-handler
+-%main/(gambit)list->elements
+-%main/(gambit)number-vector-elements
 -main:gambit-table-clear!
 -main:gambit-table-for-each
 -main:gambit-table-update!
--%main/(gambit)wide-set!-51
+-%main/(gambit)wide-set!
 -main:gc-table-clear!
 -main:gc-table-copy
--main:gc-table-copy/lambda-1
+-main:gc-table-copy/lambda
 -main:gc-table-delete!
 -main:gc-table-for-each
 -main:__gc-table-immediate
@@ -664,9 +664,9 @@
 -main:gc-table-new:clause2
 -main:gc-table-update!
 -main:gerbil-exception-handler-hook
--main:gerbil-runtime-init!/lambda-1
--%main/heap-overflow-exception?-105
--%main/host-release!-6
+-main:gerbil-runtime-init!/lambda 1/2
+-%main/heap-overflow-exception?
+-%main/host-release!
 -main:immediate-hash
 -main:immediate-table-delete!
 -main:immediate-table-ref
@@ -675,136 +675,135 @@
 -main:__immediate-table-update!
 -main:immediate-table-update!
 -main:__interrupt-handler
--main:__interrupt-handler/lambda-1
--%main/join-timeout-exception?-106
--%main/join-timeout-exception-arguments-107
--%main/join-timeout-exception-procedure-108
+-main:__interrupt-handler/lambda
+-%main/join-timeout-exception?
+-%main/join-timeout-exception-arguments
+-%main/join-timeout-exception-procedure
 -main:keyword-dispatch
--%main/lambda-11
--%main/lambda-161
--%main/lambda-166
--%main/lambda-17
--%main/lambda-170
--%main/lambda-174
--%main/lambda-178
--%main/lambda-4
--%main/lambda-46
--%main/lambda-5
--%main/lambda-62
--%main/lambda-66
--%main/lambda-73
--%main/lambda-74
--%main/lambda-76
--%main/lambda-78
--%main/lambda-80
--%main/lambda-85
+-%main/lambda 1/52
+-%main/lambda 2/52
+-%main/lambda 32/52
+-%main/lambda 34/52
+-%main/lambda 3/52
+-%main/lambda 35/52
+-%main/lambda 37/52
+-%main/lambda 38/52
+-%main/lambda 40/52
+-%main/lambda 41/52
+-%main/lambda 42/52
+-%main/lambda 43/52
+-%main/lambda 4/52
+-%main/lambda 47/52
+-%main/lambda 48/52
+-%main/lambda 49/52
+-%main/lambda 50/52
+-%main/lambda 51/52
 -main:__load-module-from-file__%
 -main:load-module-from-file__%
 -main:__load-module-from-path__%
--main:__load-module-from-path__%/lambda-4
--main:__load-module-from-path__%/lambda-5
--main:__load-module-from-path__%/lambda-6
--main:__load-module-from-path__%/lambda-7
--main:__load-module-from-path__%/__tmp231640-3
--main:__load-module-from-path__%/__tmp231641-2
+-main:__load-module-from-path__%/lambda 1/4
+-main:__load-module-from-path__%/lambda 2/4
+-main:__load-module-from-path__%/lambda 3/4
+-main:__load-module-from-path__%/lambda 4/4
+-main:__load-module-from-path__%/__tmp 1/2
+-main:__load-module-from-path__%/__tmp 2/2
 -main:load-scheme
--main:load-scheme/__tmp231594-1
--main:_%locked-hash-table::Table::template::clear!210116%_
--main:_%locked-hash-table::Table::template::clear!210116%_/lambda-1
--main:_%locked-hash-table::Table::template::clear!210116%_/lambda-2
--main:_%locked-hash-table::Table::template::clear!210116%_/lambda-3
--main:_%locked-hash-table::Table::template::copy210112%_
--main:_%locked-hash-table::Table::template::copy210112%_/lambda-1
--main:_%locked-hash-table::Table::template::copy210112%_/lambda-2
--main:_%locked-hash-table::Table::template::copy210112%_/lambda-3
--main:_%locked-hash-table::Table::template::delete!210106%_
--main:_%locked-hash-table::Table::template::delete!210106%_/lambda-1
--main:_%locked-hash-table::Table::template::delete!210106%_/lambda-2
--main:_%locked-hash-table::Table::template::delete!210106%_/lambda-3
--main:_%locked-hash-table::Table::template::for-each210108%_
--main:_%locked-hash-table::Table::template::for-each210108%_/lambda-1
--main:_%locked-hash-table::Table::template::for-each210108%_/lambda-2
--main:_%locked-hash-table::Table::template::for-each210108%_/lambda-3
--main:_%locked-hash-table::Table::template::length210110%_
--main:_%locked-hash-table::Table::template::length210110%_/lambda-1
--main:_%locked-hash-table::Table::template::length210110%_/lambda-2
--main:_%locked-hash-table::Table::template::length210110%_/lambda-3
--main:_%locked-hash-table::Table::template::new210114%_
--main:_%locked-hash-table::Table::template::new210114%_/lambda-1
--main:_%locked-hash-table::Table::template::new210114%_/lambda-2
--main:_%locked-hash-table::Table::template::new210114%_/lambda-3
--main:_%locked-hash-table::Table::template::set!210102%_
--main:_%locked-hash-table::Table::template::set!210102%_/lambda-1
--main:_%locked-hash-table::Table::template::set!210102%_/lambda-2
--main:_%locked-hash-table::Table::template::set!210102%_/lambda-3
--main:_%locked-hash-table::Table::template::update!210104%_
--main:_%locked-hash-table::Table::template::update!210104%_/lambda-1
--main:_%locked-hash-table::Table::template::update!210104%_/lambda-2
--main:_%locked-hash-table::Table::template::update!210104%_/lambda-3
+-main:load-scheme/__tmp
+-main:_%locked-hash-table::Table::template::clear!%_
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 1/3
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 2/3
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::copy%_
+-main:_%locked-hash-table::Table::template::copy%_/lambda 1/3
+-main:_%locked-hash-table::Table::template::copy%_/lambda 2/3
+-main:_%locked-hash-table::Table::template::copy%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::delete!%_
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 1/3
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 2/3
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::for-each%_
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 1/3
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 2/3
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::length%_
+-main:_%locked-hash-table::Table::template::length%_/lambda 1/3
+-main:_%locked-hash-table::Table::template::length%_/lambda 2/3
+-main:_%locked-hash-table::Table::template::length%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::new%_
+-main:_%locked-hash-table::Table::template::new%_/lambda 1/3
+-main:_%locked-hash-table::Table::template::new%_/lambda 2/3
+-main:_%locked-hash-table::Table::template::new%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::set!%_
+-main:_%locked-hash-table::Table::template::set!%_/lambda 1/3
+-main:_%locked-hash-table::Table::template::set!%_/lambda 2/3
+-main:_%locked-hash-table::Table::template::set!%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::update!%_
+-main:_%locked-hash-table::Table::template::update!%_/lambda 1/3
+-main:_%locked-hash-table::Table::template::update!%_/lambda 2/3
+-main:_%locked-hash-table::Table::template::update!%_/lambda 3/3
 -main:__locked-table-ref
 -main:locked-table-ref
--main:__locked-table-ref/lambda-1
--main:__locked-table-ref/lambda-2
--main:__locked-table-ref/lambda-3
--main:__make-atomic-promise/lambda-2
--main:__make-atomic-promise/lambda-3
--main:__make-atomic-promise/lambda-4
--main:__make-atomic-promise/_%thunk189791%_-1
--main:make-class-cached-slot-accessor/lambda-1
--main:make-class-cached-slot-mutator/lambda-1
--main:make-class-cached-slot-unchecked-accessor/lambda-1
--main:make-class-cached-slot-unchecked-mutator/lambda-1
--main:__make-class-predicate/lambda-1
--main:__make-class-predicate/lambda-2
--main:__make-class-predicate/lambda-3
--main:make-class-type-descriptor/_%put-all-new-slots!200311%_-3
+-main:__locked-table-ref/lambda 1/3
+-main:__locked-table-ref/lambda 2/3
+-main:__locked-table-ref/lambda 3/3
+-main:__make-atomic-promise/lambda 1/3
+-main:__make-atomic-promise/lambda 2/3
+-main:__make-atomic-promise/lambda 3/3
+-main:__make-atomic-promise/_%thunk%_
+-main:make-class-cached-slot-accessor/lambda
+-main:make-class-cached-slot-mutator/lambda
+-main:make-class-cached-slot-unchecked-accessor/lambda
+-main:make-class-cached-slot-unchecked-mutator/lambda
+-main:__make-class-predicate/lambda 1/3
+-main:__make-class-predicate/lambda 2/3
+-main:__make-class-predicate/lambda 3/3
+-main:make-class-type-descriptor/_%put-all-new-slots!%_
 -main:make-eq-hash-table
 -main:make-eqv-hash-table
--main:make-final-slot-accessor/lambda-1
--main:make-final-slot-mutator/lambda-1
--main:make-generic-hash-table all
+-main:make-final-slot-accessor/lambda
+-main:make-final-slot-mutator/lambda
 -main:make-generic-hash-table:clause1
 -main:make-immediate-hash-table
 -main:__make-instance
 -main:make-instance
 -main:make-string-hash-table
--main:make-struct-slot-accessor/lambda-1
--main:make-struct-slot-mutator/lambda-1
--main:make-struct-slot-unchecked-accessor/lambda-1
--main:make-struct-slot-unchecked-mutator/lambda-1
+-main:make-struct-slot-accessor/lambda
+-main:make-struct-slot-mutator/lambda
+-main:make-struct-slot-unchecked-accessor/lambda
+-main:make-struct-slot-unchecked-mutator/lambda
 -main:make-struct-subclass-slot-accessor
--main:make-struct-subclass-slot-accessor/lambda-1
+-main:make-struct-subclass-slot-accessor/lambda
 -main:make-struct-subclass-slot-mutator
--main:make-struct-subclass-slot-mutator/lambda-1
+-main:make-struct-subclass-slot-mutator/lambda
 -main:make-symbol-hash-table
 -main:__metaclass-instance-init!
 -main:__mixin-find-method
--%main/named-2
+-%main/named
 -main:__new-instance
--%main/nonprocedure-operator-exception?-112
--%main/nonprocedure-operator-exception-arguments-113
--%main/nonprocedure-operator-exception-operator-114
--%main/no-such-file-or-directory-exception?-109
--%main/no-such-file-or-directory-exception-arguments-110
--%main/no-such-file-or-directory-exception-procedure-111
+-%main/nonprocedure-operator-exception?
+-%main/nonprocedure-operator-exception-arguments
+-%main/nonprocedure-operator-exception-operator
+-%main/no-such-file-or-directory-exception?
+-%main/no-such-file-or-directory-exception-arguments
+-%main/no-such-file-or-directory-exception-procedure
 -main:not-an-instance__%
 -main:object?
--%main/os-exception?-115
--%main/os-exception-arguments-116
--%main/os-exception-code-117
--%main/os-exception-message-118
--%main/os-exception-procedure-119
--%main/%other-mutex?-7
--%main/%other-room?-8
--%main/raise-77
+-%main/os-exception?
+-%main/os-exception-arguments
+-%main/os-exception-code
+-%main/os-exception-message
+-%main/os-exception-procedure
+-%main/%other-mutex?
+-%main/%other-room?
+-%main/raise
 -main:raise-cast-error
--%main/raise-continuable-79
+-%main/raise-continuable
 -main:__raise-contract-violation-error
 -main:__raise-contract-violation-error__%
--%main/range-exception?-120
--%main/range-exception-arg-id-121
--%main/range-exception-arguments-122
--%main/range-exception-procedure-123
+-%main/range-exception?
+-%main/range-exception-arg-id
+-%main/range-exception-arguments
+-%main/range-exception-procedure
 -main:raw-table-clear!
 -main:raw-table-copy
 -main:&raw-table-count
@@ -818,23 +817,23 @@
 -main:raw-table-update!
 -main:__read-sharp-bang
 -main:__read-sharp-template
--main:__read-sharp-template/_%code->char230083%_-2
--main:__read-sharp-template/_%digit230084%_-3
--main:__read-sharp-template/_%fail230080%_-1
--main:__read-sharp-template/_%read-datum230089%_-8
--main:__read-sharp-template/_%read-escape230088%_-7
--main:__read-sharp-template/_%read-hex230087%_-6
--main:__read-sharp-template/_%read-hex-semicolon230086%_-5
--main:__read-sharp-template/_%read-number230085%_-4
--main:__read-sharp-template/_%read-parts230090%_-9
--main:__read-sharp-template/_%text230116%_-13
+-main:__read-sharp-template/_%code->char%_
+-main:__read-sharp-template/_%digit%_
+-main:__read-sharp-template/_%fail%_
+-main:__read-sharp-template/_%read-datum%_
+-main:__read-sharp-template/_%read-escape%_
+-main:__read-sharp-template/_%read-hex%_
+-main:__read-sharp-template/_%read-hex-semicolon%_
+-main:__read-sharp-template/_%read-number%_
+-main:__read-sharp-template/_%read-parts%_
+-main:__read-sharp-template/_%text%_
 -main:__reload-module-from-file__%
 -main:reload-module-from-file__%
 -main:__resolve-class-initializer
 -main:RuntimeException::display-exception
 -main:RuntimeException::display-exception::specialize
--main:RuntimeException::display-exception::specialize/lambda-1
--%main/%signal-trap-1
+-main:RuntimeException::display-exception::specialize/lambda
+-%main/%signal-trap
 -main:__specialize-class
 -main:stack-overflow-exception?
 -main:string-hash
@@ -855,51 +854,51 @@
 -main:table-new__%
 -main:table-new:clause1
 -main:table-new:clause2
--%main/terminated-thread-exception?-124
--%main/terminated-thread-exception-arguments-125
--%main/terminated-thread-exception-procedure-126
--%main/__tmp190408-58
--%main/__tmp226426-147
--%main/__tmp226427-148
--%main/__tmp226434-150
--%main/__tmp226435-151
+-%main/terminated-thread-exception?
+-%main/terminated-thread-exception-arguments
+-%main/terminated-thread-exception-procedure
+-%main/__tmp 2/8
+-%main/__tmp 5/8
+-%main/__tmp 6/8
+-%main/__tmp 7/8
+-%main/__tmp 8/8
 -main:try-create-prototype
--%main/type-exception?-127
--%main/type-exception-arg-id-128
--%main/type-exception-arguments-129
--%main/type-exception-procedure-130
--%main/type-exception-type-id-131
--%main/unbound-global-exception?-132
--%main/unbound-global-exception-variable-133
--%main/unbound-os-environment-variable-exception?-134
--%main/unbound-os-environment-variable-exception-arguments-135
--%main/unbound-os-environment-variable-exception-procedure-136
--%main/%uncaught-3
--%main/uncaught-exception?-137
--%main/uncaught-exception-arguments-138
--%main/uncaught-exception-procedure-139
--%main/uncaught-exception-reason-140
+-%main/type-exception?
+-%main/type-exception-arg-id
+-%main/type-exception-arguments
+-%main/type-exception-procedure
+-%main/type-exception-type-id
+-%main/unbound-global-exception?
+-%main/unbound-global-exception-variable
+-%main/unbound-os-environment-variable-exception?
+-%main/unbound-os-environment-variable-exception-arguments
+-%main/unbound-os-environment-variable-exception-procedure
+-%main/%uncaught
+-%main/uncaught-exception?
+-%main/uncaught-exception-arguments
+-%main/uncaught-exception-procedure
+-%main/uncaught-exception-reason
 -main:unchecked-slot-set!
--main:__with-catch/_%handler205343%_-2
--%main/with-exception-handler-86
--main:__with-exception-handler/lambda-1
--%main/worker-158
--%main/worker-163
--%main/worker-167
--%main/worker-171
--%main/worker-175
--%main/worker-59
--%main/worker-63
--%main/worker-82
+-main:__with-catch/_%handler%_
+-%main/with-exception-handler
+-main:__with-exception-handler/lambda
+-%main/worker 1/9
+-%main/worker 2/9
+-%main/worker 3/9
+-%main/worker 5/9
+-%main/worker 6/9
+-%main/worker 7/9
+-%main/worker 8/9
+-%main/worker 9/9
 -main:wrap-runtime-exception
--main:wrap-runtime-exception/lambda-1
--%main/wrong-number-of-arguments-exception?-141
--%main/wrong-number-of-arguments-exception-arguments-142
--%main/wrong-number-of-arguments-exception-procedure-143
+-main:wrap-runtime-exception/lambda
+-%main/wrong-number-of-arguments-exception?
+-%main/wrong-number-of-arguments-exception-arguments
+-%main/wrong-number-of-arguments-exception-procedure
 -make-identities
 -make-%number-vector
 -%make-roots
--%make-roots/fill!-1
+-%make-roots/fill!
 -%make-wide-power
 -%max-of-two
 -member
@@ -911,22 +910,22 @@
 -%multiply-ratios
 -%multiply-with!
 -%name->string
--%name->string/lambda-1
+-%name->string/lambda
 -%nearest-flonum
 -%negate-digits!
 -%newline-slowly
--%new-thread/failed-1
+-%new-thread/failed
 -%notify-all!
 -number->string
 -%number-syntax?
--%number-syntax?/lambda-1
--%number-syntax?/lambda-2
+-%number-syntax?/lambda 1/2
+-%number-syntax?/lambda 2/2
 -%number-vector-kind
 -%odd?
 -%of-kind?
 -%on-complex
--%on-error/lambda-2
--%on-error/lambda-3
+-%on-error/lambda 2/3
+-%on-error/lambda 3/3
 -%on-others
 -%on-parts
 -%open-file
@@ -934,25 +933,25 @@
 -%open-output-port
 -%open-port
 -%operand-rule
--%operand-rule/among-1
+-%operand-rule/among
 -%order
 -%origin
--%origin/lambda-1
+-%origin/lambda
 -%other->string
 -%own!
 -%parse-decimal
--%parse-decimal/exponent-2
+-%parse-decimal/exponent
 -%parse-exact-decimal
 -%parse-flonum
 -%parse-integer
--%parse-integer/digits?-1
+-%parse-integer/digits?
 -%parse-number
 -%parse-parts
--%parse-parts/imaginary-2
--%parse-parts/prefix-end-1
+-%parse-parts/imaginary
+-%parse-parts/prefix-end
 -%parse-ratio
 -%parse-short
--%partners?/partner?-1
+-%partners?/partner?
 -%peek
 -%peek-char
 -%plain-name?
@@ -963,23 +962,23 @@
 -%prepare-divisor
 -%print
 -%print-datum
--%print-datum/labelled?-2
--%print-datum/lambda-11
--%print-datum/lambda-13
--%print-datum/print-4
--%print-datum/print-keyword-5
--%print-datum/print-label-3
--%print-datum/print-pair-7
--%print-datum/print-record-8
--%print-datum/put-1
--%print-datum/separated-6
+-%print-datum/labelled?
+-%print-datum/lambda 1/2
+-%print-datum/lambda 2/2
+-%print-datum/print
+-%print-datum/print-keyword
+-%print-datum/print-label
+-%print-datum/print-pair
+-%print-datum/print-record
+-%print-datum/put
+-%print-datum/separated
 -%print-fixnum
--%print-fixnum/digits-1
+-%print-fixnum/digits
 -%print-list
 -%print-record
 -%print-vector
 -%print-whole-record
--%print-whole-record/lambda-1
+-%print-whole-record/lambda
 -procedure-name
 -procedure->string
 -%put-alone!
@@ -989,7 +988,7 @@
 -%put-integer!
 -%put-text
 -%queue-without
--%queue-without/others-1
+-%queue-without/others
 -%quotient-part
 -r7:=
 -r7:angle
@@ -1016,7 +1015,7 @@
 -r7:exit
 -r7:exp
 -r7:expt
--r7:expt/power-2
+-r7:expt/power
 -r7:file-exists?
 -r7:floor/
 -r7:flush-output-port
@@ -1048,7 +1047,7 @@
 -r7:string-append
 -r7:string-append:clause3
 -r7:string-ci=?
--r7:string-ci=?/fold-1
+-r7:string-ci=?/fold
 -r7:string=?:clause1
 -r7:string=?:clause2
 -r7:string-copy:clause1
@@ -1057,8 +1056,8 @@
 -r7:string-set!
 -r7:truncate/
 -r7:uncaught
--r7:uncaught/lambda-1
--r7:uncaught/lambda-2
+-r7:uncaught/lambda 1/2
+-r7:uncaught/lambda 2/2
 -r7:utf8->string
 -r7:vector-copy
 -r7:vector-copy!
@@ -1074,10 +1073,10 @@
 -read-char
 -%real-part-of
 -%receive-until!
--%receive-until!/enter-2
--%receive-until!/lambda-3
--%receive-until!/lambda-4
--%receive-until!/lambda-5
+-%receive-until!/enter
+-%receive-until!/lambda 1/3
+-%receive-until!/lambda 2/3
+-%receive-until!/lambda 3/3
 -%record-fields
 -%record-name
 -%rectangular
@@ -1085,46 +1084,46 @@
 -%reduced-product
 -%reduce-large
 -%reduce-pair
--%reduce-pair/digit-2
--%reduce-pair/first-bits-1
+-%reduce-pair/digit
+-%reduce-pair/first-bits
 -%refill-index!
 -%register!
 -%release!
 -%remainders
--%remainders/load!-1
--%remainders/multiply!-3
--%remainders/transformed-2
+-%remainders/load!
+-%remainders/multiply!
+-%remainders/transformed
 -%report-deadlock
--%report-deadlock/lambda-1
+-%report-deadlock/lambda
 -%report-error
--%report-error/lambda-1
+-%report-error/lambda
 -%report-failure
 -%report-thread-error
 -%same-class?
--%same-class?/root-1
+-%same-class?/root
 -%same-number?
 -%saved-variables
--%saved-variables/loop-1
+-%saved-variables/loop
 -%second-operand?
 -%self
 -%send!
--%send!/lambda-2
+-%send!/lambda
 -%send-until!
--%send-until!/enter-2
--%send-until!/lambda-3
--%send-until!/lambda-4
--%send-until!/lambda-5
+-%send-until!/enter
+-%send-until!/lambda 1/3
+-%send-until!/lambda 2/3
+-%send-until!/lambda 3/3
 -%shortened
--%shortened/elements-1
+-%shortened/elements
 -%shortest-digits
--%shortest-digits/up-1
+-%shortest-digits/up
 -%short-form
 -%show-frame
 -show-frames
 -%show-thread
 -show-threads
 -%skip!
--spawn/lambda-1
+-spawn/lambda
 -(srfi 1)car+cdr
 -(srfi 1)check-end
 -(srfi 1)drop
@@ -1133,7 +1132,7 @@
 -(srfi 1)split-at!
 -(srfi 1)take
 -(srfi 69)code-function
--(srfi 69)code-function/lambda-1
+-(srfi 69)code-function/lambda
 -(srfi 69)find-moved
 -(srfi 69)find-moving
 -(srfi 69)hash-by-identity
@@ -1153,15 +1152,15 @@
 -%string-at?
 -%string-escape
 -string-join
--%string->keyword/lambda-2
+-%string->keyword/lambda 2/2
 -string->list
 -string-search
 -%text-copy!
 -%text->integer
--%text->integer/by-hand-5
--%text->integer/chunk-1
--%text->integer/chunk-before-3
--%text->integer/convert-6
+-%text->integer/by-hand
+-%text->integer/chunk
+-%text->integer/chunk-before
+-%text->integer/convert
 -thread-frames
 -%threads-ready
 -%to-integer
@@ -1172,8 +1171,8 @@
 -%trap-irritants
 -%trap-message
 -%trigonometric
--try/lambda-2
--try/lambda-3
+-try/lambda 2/3
+-try/lambda 3/3
 -%try-send
 -%try-short
 -%unicode-group
@@ -1186,13 +1185,13 @@
 -%vector->list
 -vector-set!
 -%wait
--%wait/lambda-1
+-%wait/lambda
 -%wait-no-longer
--%wait-no-longer/lambda-1
--%wait-no-longer/lambda-2
+-%wait-no-longer/lambda 1/2
+-%wait-no-longer/lambda 2/2
 -%waits-for-what
 -%wake-early!
--%wake-early!/leave!-1
+-%wake-early!/leave!
 -%what-is-wrong
 -%when-not-busy!
 -%widen
