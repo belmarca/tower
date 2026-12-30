@@ -34,7 +34,7 @@ async function run() {
     server.stdout.on("data", data => process.stdout.write("serve: " + data));
     const [address] = await line(server, /http:\/\/127\.0\.0\.1:\d+\//);
     console.log(`ready after ${((performance.now() - began) / 1000).toFixed(1)} s`);
-    const chromium = start(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking",
+    const chromium = start(browser, ["--headless=new", "--disable-gpu", ...(process.env.CI ? ["--no-sandbox"] : []), "--no-first-run", "--password-store=basic", "--disable-background-networking",
         "--user-data-dir=" + profile, "--remote-debugging-port=0", address]);
     const [, port] = await line(chromium, /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/);
     let page;

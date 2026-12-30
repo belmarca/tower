@@ -106,7 +106,7 @@ let status = 0;
 try {
     const server = start(process.execPath, [web, "serve", project, "--port", "8561", ...sources]);
     const address = (await until("serve", () => /http:\/\/127\.0\.0\.1:\d+\//.exec(server.said)))[0];
-    const chromium = start(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking",
+    const chromium = start(browser, ["--headless=new", "--disable-gpu", ...(process.env.CI ? ["--no-sandbox"] : []), "--no-first-run", "--password-store=basic", "--disable-background-networking",
         "--user-data-dir=" + path.join(temp, "profile"), "--remote-debugging-port=0", "about:blank"]);
     port = (await until("chromium", () => /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(chromium.said)))[1];
     const page = await open(address);
