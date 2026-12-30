@@ -13,6 +13,9 @@
 ;; What `eval' gets: without places, but (this-source-file) is a macro of Gambit that asks for its own. Each node looks at no more than its own head:
 ;; to take the places off a whole tree at every node of it took a sixth of the start of Gerbil's compiler.
 (define (|##source-strip| x) (if (|##source?| x) (|##source-code| x) x))
+(define (|##deconstruct-call| source size f)      ; f gets the arguments of a form of `size' elements, or of at least -size
+  (let* ((code (|##source-strip| source)) (n (and (list? code) (length code))))
+    (if (or (not n) (if (> size 0) (not (= n size)) (< n (- size)))) (|##raise-expression-parsing-exception| 'ill-formed-special-form source) (apply f (cdr code)))))
 (define (code-of x)
   (define (file-of-call x)
     (and (|##source?| x) (let ((code (|##source-code| x))) (and (pair? code) (eq? (|##source-strip| (car code)) 'this-source-file) (null? (|##source-strip| (cdr code)))))
