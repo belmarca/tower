@@ -256,17 +256,25 @@
 (define (wasm-table-item? i)
   (and (eq? (car i) 'define)
        (match (caddr i) (('quote v) (and (vector? v) (>= (vector-length v) wasm-table-length))) (_ #f))))
+;; A line "-PREFIX*" makes cold what of the names under PREFIX nothing else says: a list of "-name" lines alone, which has all
+;; else hot, can so leave out a library of which a program calls little, as "-std/*". What the top level calls by name, and what
+;; that calls, stays hot: a start would wait for it.
+(define (wasm-prefix-line? l)
+  (and (> (string-length l) 2) (char=? (string-ref l 0) #\-) (char=? (string-ref l (- (string-length l) 1)) #\*)))
+(define (wasm-under-prefix? name prefix-lines)
+  (any (lambda (l) (string-prefix? (substring l 1 (- (string-length l) 1)) name)) prefix-lines))
 ;; Is the procedure of this name hot by the list? As `wasm-read-profile' and `wasm-cold-procedures' take it.
 (define (wasm-hot-by-list)
   (if wasm-cold-record?
       (lambda (name) #f)
       (let* ((lines (filter (lambda (l) (not (string=? l ""))) (map string-trim (string-split (read-file wasm-cold-names) #\newline))))
              (only-cold? (every (lambda (l) (char=? (string-ref l 0) #\-)) lines))
+             (prefixes (filter wasm-prefix-line? lines))
              (said (make-table)))
         (for-each (lambda (l) (table-set! said l #t)) lines)
         (lambda (name)
           (if only-cold?
-              (not (table-ref said (string-append "-" name) #f))
+              (not (or (table-ref said (string-append "-" name) #f) (wasm-under-prefix? name prefixes)))
               (or (table-ref said name #f) (table-ref said (string-append "!" name) #f)))))))
 ;; kept: names that must stay variables. The value is (library . program).
 (define (wasm-defer-tables library program kept)
@@ -326,7 +334,8 @@
   (define (group key)
     (if (not groups) (set! groups (wasm-name-groups candidates)))
     (table-ref groups key '()))
-  (define lines (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
+  (define all-lines (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
+  (define lines (remove wasm-prefix-line? all-lines))
   (define moved
     (wasm-moved-names candidates
                       (map (lambda (l) (if (memv (string-ref l 0) '(#\- #\!)) (substring l 1 (string-length l)) l))
@@ -405,7 +414,10 @@
                       (map string-trim (string-split (read-file starts) #\newline))))))
   ;; A list of "-name" lines alone says what is cold, and all else is hot: for what a library knows of all programs.
   (if (and only-cold? (> names 0))
-      (for-each (lambda (name) (if (not (table-ref forced name #f)) (table-set! hot name #t))) (table-keys candidates)))
+      (let ((prefixes (filter wasm-prefix-line? all-lines)))
+        (for-each (lambda (name)
+                    (if (not (or (table-ref forced name #f) (wasm-under-prefix? name prefixes))) (table-set! hot name #t)))
+                  (table-keys candidates))))
   (for-each (lambda (key)
               (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) (group key)))
             (table-keys doubtful))
@@ -435,7 +447,7 @@
               (if (wasm-inside? name (lambda (p) (and (not (string=? p "%main")) (member p during-calls))))
                   (begin (table-set! hot name #t) (table-delete! forced name))))
             (table-keys candidates))
-  (cons hot forced))
+  (cons hot (cons forced (if only-cold? (filter wasm-prefix-line? all-lines) '()))))
 
 ;; Is the procedure of that name a lambda lexically inside one for which outer? is true? Their names are outer/inner.
 (define (wasm-inside? name outer?)
@@ -453,7 +465,8 @@
 (define (wasm-cold-procedures candidates procs functions not-a-procedure?)
   (define profile (wasm-read-profile candidates))
   (define hot (car profile))
-  (define forced (cdr profile))
+  (define forced (cadr profile))
+  (define prefixes (cddr profile))
   (define callees (make-table))           ; procedure -> names of the procedures that its functions call
   (define roots (map symbol->string (append wasm-raising wasm-never-cold wasm-rooted)))
   (for-each (lambda (f)
@@ -490,6 +503,16 @@
             (for-each (lambda (name) (table-set! path name #t) (table-set! never name #t)) more)
             (for-each (lambda (name) (for-each (lambda (c) (table-set! never c #t)) (table-ref callees name '()))) more)
             (again)))))
+    ;; under a "-PREFIX*" line: what the top level calls by name, and what that calls, is hot
+    (if (pair? prefixes)
+        (let ((seen (make-table)))
+          (let visit ((l (filter (lambda (name) (or (string=? name "%main") (string-prefix? "%main/" name))) (table-keys callees))))
+            (for-each (lambda (name)
+                        (if (not (table-ref seen name #f))
+                            (begin (table-set! seen name #t)
+                                   (if (wasm-under-prefix? name prefixes) (table-set! hot name #t))
+                                   (visit (table-ref callees name '())))))
+                      l))))
     (let ((where (make-table)))
       (for-each (lambda (name)
                   (if (not (table-ref never name #f))
