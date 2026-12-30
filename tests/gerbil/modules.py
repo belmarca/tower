@@ -34,7 +34,7 @@ if os.path.exists(os.path.join(source, "gerbil.pkg")):
     package = found.group(1) + "/" if found else ""
 
 # In gxc's output a string of a box is written with its quotes escaped
-JS_IMPORT = re.compile(r'import\(\\"(\.\.?/[^"\\]*)\\"\)')
+JS_IMPORT = re.compile(r'import\((?:\\"|\')(\.\.?/[^"\'\\]*)(?:\\"|\')\)')
 DESCRIPTOR = re.compile(r'"(/\*gerbil-import-js (?:[^"\\]|\\.)*)"')       # of import-js, as it is written
 LOAD = re.compile(r'\(load-module "([^"]+)"\)')
 
@@ -212,6 +212,7 @@ def lines(module, late):
     replacements = {}
     for path, other in targets(module):
         replacements['import("%s")' % path] = 'import("gerbil:%s")' % other
+        replacements["import('%s')" % path] = 'import("gerbil:%s")' % other
     for code, path, names in descriptors(module):
         replacements[code] = static_import(beside(module, path) if path.startswith(("./", "../")) else path, names)
     if not late and not replacements:
