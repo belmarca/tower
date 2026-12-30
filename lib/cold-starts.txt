@@ -163,6 +163,7 @@ for-each:clause2
 (gambit)with-exception-catcher
 (gambit)with-exception-catcher/lambda
 get-output-string
+%guarded
 %has-ended!
 %hash
 host-value?
