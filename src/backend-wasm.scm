@@ -991,7 +991,7 @@
         (back (and (pair? js-signatures) (wasm-runtime-function '_back)))
         (sync (and (pair? js-signatures) (wasm-runtime-function '_sync))))
     (if wasm-with-modules? (wasm-keep-all-runtime!))
-    (if (wasm-moving?) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-entry-function '%cold-wait)))
+    (if (wasm-moving?) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-runtime-function '$cold-general) (wasm-entry-function '%cold-wait)))
     (wasm-run-todo!)
     (let* ((split (if (wasm-moving?)
                       (begin

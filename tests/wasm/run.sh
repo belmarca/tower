@@ -397,6 +397,23 @@ command -v node >/dev/null && (
     timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
     [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
 ) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+# The first procedure that needs the cold file: its arguments are there after the wait, also those of rest and optional parameters, which are
+# not in registers. Each procedure alone is in the cold file once, for the first call decides.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-args; mkdir -p "$d" && : >"$d/log"
+    build/tower-r7rs tests/wasm/cold-args.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >"$d/want" || exit 1
+    n=0
+    while read -r p; do
+        case $p in -* | %main | %main/*) continue ;; esac
+        n=$((n + 1)); echo "-$p" >"$d/one"
+        build/tower-r7rs tests/wasm/cold-args.scm --library lib/ --wasm --cold "$d/one" -o "$d/one.wasm" 2>>"$d/log" &&
+            TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/one.wasm" >"$d/got" 2>&1 </dev/null && cmp -s "$d/want" "$d/got" ||
+            { echo "$p, in the cold file:"; diff "$d/want" "$d/got"; exit 1; }
+    done <"$d/profile"
+    [ $n -ge 40 ] || { echo "only $n procedures tried"; exit 1; }
+) && echo "tests/wasm/cold-args.scm: ok" || { echo "tests/wasm/cold-args.scm: FAILED"; : >"$tmp/failed"; }
 # A list of --cold on another build of the program: its names are without numbers, so other numbers of gxc lose nothing; where the program has
 # another number of procedures of one name than the list, all of them stay in the first file, and it says so.
 command -v node >/dev/null && (
