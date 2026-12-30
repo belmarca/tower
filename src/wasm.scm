@@ -244,6 +244,9 @@
 (define wasm-function-names? #t)         ; --no-function-names: without the section "name"
 ;; data: bytes for the memory, from address `base'. exports: ((name kind index) ...), kind 0: function, 1: table, 2: memory, 3: global.
 ;; custom: ((name . string) ...), sections for the loader and the compiler.
+;; The data has long runs of zeros, where something has been taken out of it: it is written around them.
+(define wasm-sparse-data #f)
+(define wasm-start-function #f)          ; the index of the function that runs when the module is instantiated, or #f
 (define (wasm-write port base data pages exports custom)
   (wasm-write-sections port
     (map (lambda (e) (let ((place (or (wasm-import-place (car e)) (cons "wasi_snapshot_preview1" (symbol->string (car e))))))
@@ -251,7 +254,8 @@
          wasm-imports)
     (reverse wasm-functions) wasm-slot-count pages
     (map (lambda (g) (list (car g) (cadr g) (caddr g) #t)) wasm-globals)
-    exports '(i 1) (reverse wasm-slots) (list 'i base) data custom))
+    exports '(i 1) (reverse wasm-slots) (if wasm-sparse-data 'segments (list 'i base))
+    (if wasm-sparse-data (wasm-data-segments (wasm-bytes-string data) 0 (wasm-bytes-fill data)) data) custom))
 
 ;; imports: ((module name kind what) ...); what: a signature for a function (0), (type mutable?) for a global (3), #f for the table (1)
 ;; and the memory (2). slots, pages: of a table and a memory of our own, or #f if they are imported.
@@ -292,6 +296,7 @@
                          (wasm-put-byte! b (wasm-value-type type)) (wasm-put-byte! b (if (cadddr g) 1 0))
                          (wasm-put-byte! b (if (eq? type 'i) 65 66)) (wasm-put-literal! b value) (wasm-put-byte! b 11))))))
   (section 7 (lambda (b) (many b exports (lambda (e) (wasm-put-name! b (car e)) (wasm-put-byte! b (cadr e)) (wasm-put-unsigned! b (caddr e))))))
+  (if wasm-start-function (section 8 (lambda (b) (wasm-put-unsigned! b wasm-start-function))))
   (section 9 (lambda (b)                          ; element-at #f: elements is a list of segments (slot . functions)
                (define (segment at functions)
                  (wasm-put-byte! b 0) (put-at! b at)

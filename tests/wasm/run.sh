@@ -401,6 +401,19 @@ command -v node >/dev/null && (
         done
     done
 ) && echo "tests/wasm/cold-data.scm: ok" || { echo "tests/wasm/cold-data.scm: FAILED"; tail -n 5 "$tmp/cold-data/log"; : >"$tmp/failed"; }
+# Static strings and symbols, which a loop writes when a file is loaded: in one file and in two, the same as made by way of C
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/packed; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/packed.scm --library lib/ --wasm -o "$d/one.wasm" 2>"$d/log" &&
+        bin/tower tests/wasm/packed.scm -o "$d/c" 2>>"$d/log" && "$d/c" all >"$d/want" &&
+        build/tower-r7rs tests/wasm/packed.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
+        build/tower-r7rs tests/wasm/packed.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    for how in "node $loader $d/one.wasm" "node $loader $d/split.wasm" "env TOWER_COLD_ASYNC=1 node $loader $d/split.wasm" "node tests/wasm/page.js $loader $d/split.wasm"; do
+        timeout 60 $how all 2>&1 | cmp -s "$d/want" - || exit 1
+    done
+) && echo "tests/wasm/packed.scm: ok" || { echo "tests/wasm/packed.scm: FAILED"; tail -n 5 "$tmp/packed/log"; : >"$tmp/failed"; }
 # Strings and keywords as static data: changed, collected, looked up by name; with one file and with the cold procedures in a second one
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

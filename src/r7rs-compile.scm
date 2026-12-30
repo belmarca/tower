@@ -67,7 +67,11 @@
           (constant? (image-string! img chars))
           (else (image-new-string! img chars))))
   (define (text x constant?)
-    (image-object! a 3 (cons (type 'text '(chars)) (cons (chars-word (text-chars x) constant?) (if constant? (list true-word) '())))))
+    (let* ((chars (chars-word (text-chars x) constant?))
+           (record (image-object! a 3 (cons (type 'text '(chars)) (cons chars (if constant? (list true-word) '()))))))
+      (if (and (not (vector? (text-chars x))) (eq? a (image-data img)) (eq? (cadddr chars) a))
+          (set! image-texts (cons (cons record chars) image-texts)))
+      record))
   (cond ((static-type? x) (type (static-type-name x) (static-type-fields x)))
         ((%keyword? x)
          (once records identity-ref identity-set! x
