@@ -369,7 +369,7 @@
   (reset-globals! library)
   (set! found-names (make-table))
   (let* ((all (append (host-setup) program))
-         (tables? (and wasm? (or wasm-cold-names wasm-cold-record?) no-eval? (not wasm-with-modules?) (not wasm-side-module) (not wasm-eval-file)))
+         (tables? (and wasm? (or wasm-cold-names wasm-cold-record?) no-eval? (not wasm-with-modules?) (not wasm-side-module)))
          (deferred (and tables? (wasm-defer-tables library all (append (also-called) exported))))
          (library (if deferred (car deferred) library))
          (all (if deferred (cdr deferred) all))

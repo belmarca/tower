@@ -257,6 +257,10 @@
 -(gambit)exact-root
 -(gambit)exception-field
 -(gambit)exception-kind?
+-(gambit)expression-parsing-exception?
+-(gambit)expression-parsing-exception-kind
+-(gambit)expression-parsing-exception-parameters
+-(gambit)expression-parsing-exception-source
 -(gambit)expt
 -(gambit)f64-bytes
 -(gambit)file-exists-exception?
@@ -696,6 +700,10 @@
 -main:Error:::init!::specialize/lambda 1/2
 -main:Error:::init!::specialize/lambda 2/2
 -%main/error-object?
+-%main/expression-parsing-exception?
+-%main/expression-parsing-exception-kind
+-%main/expression-parsing-exception-parameters
+-%main/expression-parsing-exception-source
 -%main/file-exists-exception?
 -%main/file-exists-exception-arguments
 -%main/file-exists-exception-procedure
