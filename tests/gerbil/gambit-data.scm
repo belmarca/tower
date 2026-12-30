@@ -65,7 +65,7 @@
 (define (|##absent-object|) absent)
 (define script-marker (make-special "#!script"))
 (define (|##script-marker|) script-marker)
-(define-record-type box (box value) box? (value unbox set-box!))
+(define-record-type box-type (box value) box? (value unbox set-box!))
 
 
 ;; ---- Symbols and keywords

@@ -10,9 +10,10 @@ All that has to do with the syntax of Gambit is here: declarations, #!optional, 
 import os
 import re
 import sys
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from scheme import OTHERS, STANDARD                                                                                  # noqa: E402
+from scheme import BASE, OTHERS, STANDARD                                                                                  # noqa: E402
 from sexp import Bytes, Improper, Vector, parse                                                                    # noqa: E402
 
 FORMS = {"quote", "lambda", "define", "let", "let*", "letrec", "letrec*", "if", "begin", "set!", "cond", "case", "and", "or", "else", "=>", "quasiquote", "do",
@@ -28,6 +29,7 @@ CHARS = {"nul": "null", "page": "x0C", "linefeed": "newline", "vtab": "x0B", "es
 
 declarations = {}                       # what was declared, and how often
 keep = False                            # -declare: Tower has its own
+module = ""                             # -module: something that is in no other file, for the names that we make
 unsafe = False                          # does (declare (not safe)) hold here, and do we keep it?
 UNCHECKED = {"##structure-ref", "##structure-set!", "##direct-structure-ref", "##direct-structure-set!"}   # not even these check the type then
 hoisted, constants = {}, []             # constants that a program must build: text -> variable
@@ -43,19 +45,25 @@ def is_keyword(t):
     return is_symbol(t) and len(t) > 1 and t.endswith(":")
 
 
+ESCAPES = {"a": "\a", "b": "\b", "t": "\t", "n": "\n", "r": "\r"}
+
+
 def bare(t):                            # the name of a symbol, without bars
-    return re.sub(r"\\(.)", r"\1", t.replace("|", "")) if "|" in t else t
+    def one(m):
+        e = m[1]
+        return chr(int(e[1:-1], 16)) if len(e) > 1 else ESCAPES.get(e, e)
+    return re.sub(r"\\(x[0-9a-fA-F]+;|.)", one, re.sub(r"\\.|\|", lambda m: "" if m[0] == "|" else m[0], t, flags=re.S), flags=re.S) if "|" in t else t
 
 
 def name(t):
     if "|" in t:
-        return "|" + t.replace("|", "") + "|"
+        return "|" + re.sub(r"[\\|]|[\x00-\x1f\x7f]", lambda m: "\\" + m[0] if m[0] in "\\|" else "\\x%x;" % ord(m[0]), bare(t)) + "|"
     return t if PLAIN.match(t) or t in ("+", "-", "...", "1+", "-1+") and t in ("+", "-", "...") else "|" + t + "|"
 
 
 def atom(t):                            # a token of the source as one of ours
     if t[0] == '"':
-        return t
+        return re.sub(r"\\(.)", lambda m: {"f": "\\xc;", "v": "\\xb;", "0": "\\x0;"}.get(m[1], m[0]), t, flags=re.S)
     if t.startswith("#\\"):
         return "#\\" + CHARS.get(t[2:], t[2:])
     return name(t) if is_symbol(t) else t
@@ -63,7 +71,7 @@ def atom(t):                            # a token of the source as one of ours
 
 def hoist(text):
     if text not in hoisted:
-        hoisted[text] = "constant-%d" % len(hoisted)
+        hoisted[text] = "constant-%s%d" % (module, len(hoisted))
         constants.append("(define %s %s)" % (hoisted[text], text))
     return hoisted[text]
 
@@ -223,6 +231,10 @@ def expression(x):
     if unsafe and isinstance(h, str) and h in UNCHECKED:
         h = "##unchecked-" + h[h.index("structure"):]
         x = [h] + x[1:]
+    if h in ("c-lambda", "##c-code"):
+        text = foreign(x)
+        if text:
+            return text
     if h == "##fast-call":
         return "(" + " ".join(map(expression, x[1:])) + ")"
     if h in NARY and len(x) != 3:
@@ -234,14 +246,136 @@ def expression(x):
     return "(" + " ".join(map(expression, x)) + ")"
 
 
+# ---- C code: each piece is a procedure of (tower host), defined where the C before it has been declared. gambit.h has the macros.
+
+NUMBERS = {"int": ("int", "int"), "unsigned-int": ("uint32", "unsigned int"), "long": ("long", "long"), "unsigned-long": ("uint64", "unsigned long"), "size_t": ("size", "size_t"),
+           "double": ("double", "double"), "float": ("float", "float"), "bool": ("bool", "int"), "short": ("int16", "short"), "unsigned-short": ("uint16", "unsigned short")}
+for bits in ("8", "16", "32", "64"):
+    NUMBERS["int" + bits] = ("int" + bits, "int" + bits + "_t")
+    NUMBERS["unsigned-int" + bits] = ("uint" + bits, "uint" + bits + "_t")
+c_types = {}                            # what c-define-type says: name -> (type in C, function that releases it, name of a type of (tower host))
+c_code = []                             # where the definitions go
+c_count = 0
+features = set()
+ABOUT_GAMBIT = re.compile(r"___(TB|FLONUM_SELF_TAGGING_TAGS|tSTRUCTURE|USE_2_TAG_BITS_FOR_FIXNUMS)\b")      # asked for by the object system: the stand-in's ##c-code knows
+
+
+def c_text(t):                          # the characters of a string of the source
+    return re.sub(r"\\(x[0-9a-fA-F]+;|\n[ \t]*|.)", lambda m: chr(int(m[1][1:-1], 16)) if len(m[1]) > 1 and m[1][0] == "x" else "" if m[1][0] == "\n" else ESCAPES.get(m[1], m[1]), t[1:-1], flags=re.S)
+
+
+def c_literal(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def c_type(t):                          # (type in C, function that releases it, our type) of a pointer
+    global c_count
+    if isinstance(t, str) and t in c_types:
+        return c_types[t]
+    if isinstance(t, list) and t[0] in ("pointer", "nonnull-pointer"):
+        of = c_type(t[1])[0] if isinstance(t[1], list) or t[1] in c_types else c_text(t[1]) if t[1][0] == '"' else NUMBERS.get(t[1], ("", t[1]))[1]
+        c_count += 1
+        ours = "|c-type %s%d|" % (module, c_count)
+        release = c_text(t[3]) if len(t) > 3 else None
+        c_code.append('(define-host-type %s (c "%s *")%s)' % (ours, of, ' (release (c "%s"))' % release if release else ""))
+        return of + " *", release, ours
+    return c_text(t), None, None
+
+
+def host_procedure(parameters, result, text, names):
+    """The name of a procedure for the C code `text'. names: how it calls its arguments, with their number after that."""
+    global c_count
+    c_count += 1
+    own = "|c-code %s%d|" % (module, c_count)
+    formals, before, given = [], "", []
+    for i, t in enumerate(parameters, 1):
+        p = "p%d" % i
+        value, wrap = p, "%s"
+        if t == "scheme-object":
+            ours, theirs = "any", "word"
+        elif isinstance(t, str) and t in NUMBERS:
+            ours, theirs = NUMBERS[t]
+        elif t in ("char-string", "UTF-8-string", "nonnull-char-string", "nonnull-UTF-8-string"):
+            ours, theirs, value = "string" if t.startswith("nonnull") else "(maybe string)", "char *", "(char *)" + p
+        elif t == "nonnull-UTF-8-string-list":
+            ours, theirs, value, wrap = "bytes", "__attribute__((cleanup(gambit_free_strings))) char **", "gambit_strings(%s, %s_length)" % (p, p), "(strings->bytes %s)"
+        else:
+            theirs = c_type(t)[0]
+            ours, value = "(maybe pointer)", "(%s)%s" % (theirs, p)
+        formals.append("(%s %s)" % (p, ours))
+        before += "%s %s%d = %s; (void)%s%d; " % (theirs, names, i, value, names, i)
+        given.append(wrap % ("a%d" % i))
+    if result == "scheme-object":
+        ours, theirs = "any", "word"
+    elif result == "void":
+        ours, theirs = "void", None
+    elif isinstance(result, str) and result in NUMBERS:
+        ours, theirs = NUMBERS[result]
+    elif result in ("char-string", "UTF-8-string", "nonnull-char-string", "nonnull-UTF-8-string"):
+        ours, theirs = "string" if result.startswith("nonnull") else "(maybe string)", "const char *"
+    else:
+        theirs, _, ours = c_type(result)
+        ours = "(maybe %s)" % ours
+    if re.match(r"\s*[A-Za-z_]\w*\s*\Z", text):
+        call = "%s(%s)" % (text.strip(), ", ".join("%s%d" % (names, i + 1) for i in range(len(parameters))))
+        text = call + ";" if theirs is None else "return %s;" % call
+    else:
+        if names == "___arg":
+            text = text.replace("___ARG", "___arg")
+        text = re.sub(r"\b___return\b", "return", text)
+        variable = next((v for v in ("___result", "___RESULT") if theirs and re.search(r"\b%s\b" % v, text)), None)
+        if variable:
+            text = "%s %s%s; {\n%s\n } return %s;" % (theirs, variable, " = VOID" if theirs == "word" else "", text, variable)
+        else:
+            text = "{\n%s\n }" % text
+    c_code.append("(define-host (%s %s) %s (c %s))" % (own, " ".join(formals), ours, c_literal(before + text)))
+    if any(g != "a%d" % i for i, g in enumerate(given, 1)):
+        return "(lambda (%s) (%s %s))" % (" ".join("a%d" % (i + 1) for i in range(len(given))), own, " ".join(given))
+    return own
+
+
+def foreign(x):                         # the forms for C code: an expression, or None if x is no such form
+    if x[0] == "c-lambda":
+        return host_procedure(x[1], x[2], c_text(x[3]), "___arg")
+    if x[0] == "##c-code":
+        text = c_text(x[1][1] if isinstance(x[1], list) else x[1])
+        if ABOUT_GAMBIT.search(text):
+            return None
+        double = "___F64BOX" in text
+        return "(" + " ".join([host_procedure(["scheme-object"] * (len(x) - 2), "double" if double else "scheme-object", text.replace("___F64BOX", ""), "___ARG")] + [expression(a) for a in x[2:]]) + ")"
+    return None
+
+
+def foreign_definition(x):              # is x one, for the top level?
+    if x[0] == "c-declare":
+        c_code.append("(host-declare (c %s))" % c_literal(c_text(x[1]) + "\n"))
+    elif x[0] == "c-define-type":
+        c_types[x[1]] = c_type(x[2])
+    elif x[0] == "c-initialize":
+        c_code.append("(%s)" % host_procedure([], "void", c_text(x[1]) + ";", "___arg"))
+    else:
+        return False
+    return True
+
+
 def top(x, out):
     if not isinstance(x, list) or not x:
+        return
+    if foreign_definition(x) or x == ["include", '"~~lib/_gambit#.scm"']:       # those macros of Gambit are procedures of (gambit)
         return
     if x[0] == "define" and isinstance(x[1], list):
         x = ["define", x[1][0], ["lambda", x[1][1:]] + x[2:]]
     if x[0] == "begin":
         for f in x[1:]:
             top(f, out)
+    elif x[0] == "cond-expand":          # the library asks only for features that it defines itself
+        for clause in x[1:]:
+            if clause[0] == "else" or clause[0] in features:
+                for f in clause[1:]:
+                    top(f, out)
+                break
+    elif x[0] == "define-cond-expand-feature":
+        features.add(x[1])
     elif x[0] == "declare":
         body([x])
         out.append(declared([x]))
@@ -266,13 +400,17 @@ def top(x, out):
 def main():
     args = sys.argv[1:]
     verbose = args[0] == "-v" and bool(args.pop(0))
-    global keep
+    global keep, module, c_code
+    replaced_there = None
+    if args[0] == "-module":             # code for a running program (tower --extension); the file says which names that defines itself
+        replaced_there = set(open((args.pop(0), args.pop(0))[1]).read().split())
+        module = "%x:" % zlib.crc32(args[-1].encode())
     keep = args[0] == "-declare" and bool(args.pop(0))
     start = args[0] == "-main" and (args.pop(0), args.pop(0))[1]
     if args[0] == "-names":
         used.update(name(n) for line in open((args.pop(0), args.pop(0))[1]) if line[0] != ";" for n in line.split() if n not in OTHERS)
     exports.update(name(t[2] if isinstance(t, list) else t) for t in parse(open(args[0]).read())[0][2][1:])       # name or (rename inside name)
-    out = []
+    out = c_code
     for f in args[1:]:
         text = re.sub(r"'#([fsu])(8|16|32|64)\(", lambda m: m[0] if m[1] + m[2] == "u8" else "(%s%svector " % (m[1], m[2]), open(f).read())
         out.append(";;; " + f.split("/bootstrap/")[-1].split("/lib/")[-1])
@@ -281,6 +419,9 @@ def main():
             note(out[-1])
         for x in parse(text):
             top(x, out)
+    if c_count or any(l.startswith("(host-declare") for l in out):
+        out.insert(0, '(host-declare (c "#include \\"%s/gambit.h\\"\\n"))' % os.path.dirname(os.path.abspath(__file__)))
+    host = "(only (tower host) host-declare define-host define-host-type) " if c_count else ""
     missing = sorted(n for n in used - defined - FORMS - exports - STANDARD)
     if verbose:
         print("undefined:", " ".join(n for n in missing if not re.search("-exception(\\?|-)", n)), file=sys.stderr)
@@ -295,7 +436,19 @@ def main():
     replaced = sorted(n for n in defined & (exports | STANDARD))
     if verbose:
         print("replaced:", " ".join(replaced), file=sys.stderr)
-    print("(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) %s(gambit) (prefix (gambit-syntax) syntax:)" % ("(only (tower declare) declare) " if keep else ""))
+    if replaced_there is not None:      # the rest are variables of the program, or of other modules
+        def but(library, names):
+            names = sorted(names & (replaced_there | defined))
+            return "(except %s %s)" % (library, " ".join(names)) if names else library
+        text = "\n".join(constants + out)
+        for n in missing:
+            if n.startswith("|##") and name(n.strip("|")[2:]) in (exports | STANDARD | OTHERS) - defined - replaced_there:
+                text = text.replace(n, name(n.strip("|")[2:]))      # ##name is Gambit's `name' that checks nothing
+        print("(import %s (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) %s%s%s (prefix (gambit-syntax) syntax:))"
+              % (but("(scheme base)", BASE), host, "(only (tower declare) declare) " if keep else "", but("(gambit)", exports)))
+        print(text)
+        return
+    print("(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) %s%s(gambit) (prefix (gambit-syntax) syntax:)" % (host, "(only (tower declare) declare) " if keep else ""))
     print("        (prefix (only (scheme base) %s) gambit:) (prefix (only (gambit) %s) gambit:))" % (" ".join(n for n in replaced if n not in exports), " ".join(n for n in replaced if n in exports)))
     for n in replaced:
         print("(define %s gambit:%s)" % (n, n))

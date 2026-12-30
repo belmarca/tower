@@ -48,7 +48,7 @@
     macro-type-mutex macro-type-object-port macro-type-port macro-type-processor macro-type-raw-device-port macro-type-readenv macro-type-readtable
     macro-type-socket-info macro-type-string-port macro-type-table macro-type-tcp-server-port macro-type-tgroup macro-type-thread macro-type-time
     macro-type-u8vector-port macro-type-udp-port macro-type-vector-port macro-type-vm macro-type-writeenv macro-unused-obj make-condition-variable mutex? port?
-    random-integer reverse! subvector-move! thread-group? thread? |##c-code| |##call-with-current-continuation| |##char->integer| |##char<=?| |##char>=?| |##closure?|
+    strings->bytes random-integer reverse! subvector-move! thread-group? thread? |##c-code| |##call-with-current-continuation| |##char->integer| |##char<=?| |##char>=?| |##closure?|
     |##current-time-point| |##default-user-interrupt-handler| |##dynamic-wind| |##f64vector-ref| |##fleqv?-hash| |##force-out-of-line| |##fx*?| |##fx+?| |##fx-?|
     |##fxnot| |##fxpositive?| |##fxquotient| |##gc-hash-table-allocate| |##gc-hash-table-for-each| |##gc-hash-table-ref| |##gc-hash-table-rehash!|
     |##gc-hash-table-resize!| |##gc-hash-table-set!| |##getenv| |##iota| |##keyword->string| |##keyword-hash| |##keyword?| |##last-pair| |##make-string|
@@ -124,7 +124,7 @@
                         mutex-unlock! mutex-state make-condition-variable condition-variable-signal! condition-variable-broadcast!) s18:)
           (rename (only (srfi 151) bitwise-not bit-set? first-set-bit integer-length) (bitwise-not integer:not) (bit-set? integer:bit-set?) (first-set-bit integer:first-set-bit) (integer-length integer:length)) (only (srfi 1) last-pair)
           (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock!) t:)
-          (only (tower host) define-host host-declare) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
+          (only (tower host) define-host host-declare) (prefix (only (scheme eval) eval) r7:) (prefix (only (scheme load) load) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
           (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %dynamic-binding %with-binding
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name

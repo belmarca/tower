@@ -2,7 +2,7 @@
 ;;; `eval' is Tower's. The forms that only Gambit has come from (gambit-syntax), which the program has to contain.
 
 ;; ---- Source: a datum with its place. Gambit's expander can be replaced: the hook gets a source, and returns what is to be compiled.
-(define-record-type source (|##make-source| code locat) |##source?| (code |##source-code|) (locat |##source-locat|))
+(define-record-type located (|##make-source| code locat) |##source?| (code |##source-code|) (locat |##source-locat|))
 (define (|##sourcify| x place) (if (|##source?| x) x (|##make-source| x (and (|##source?| place) (|##source-locat| place)))))
 (define (|##desourcify| x)
   (cond ((|##source?| x) (|##desourcify| (|##source-code| x)))
@@ -49,7 +49,7 @@
                    (loop)))))))
 (define (code-of x) (if (|##source?| x) (|##source-code| x) x))
 (define (|##load| path . settings)
-  (if (|##string-suffix?| ".scm" path) (load path) (error "machine code cannot be loaded yet:" path)))
+  (if (|##string-suffix?| ".scm" path) (load path) (r7:load path)) path)
 (define (|##load-module-or-file| path . settings) (load path))
 ;; The interactive loop: no levels, no debugger. An error is shown, and the loop goes on.
 (define (|##repl-debug| . settings)
@@ -106,7 +106,7 @@
     ((2) (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments arguments)))
     ((17) (raise (make-gambit-exception 'file-exists-exception 'procedure procedure 'arguments arguments)))
     (else (raise (make-gambit-exception 'os-exception 'procedure procedure 'arguments arguments 'message (error-text code) 'code code)))))
-(define-record-type file-info (new-file-info type mode size time) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time))
+(define-record-type file-status (new-file-info type mode size time) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time))
 (define (file-info path . chase?)
   (let* ((follow (if (or (null? chase?) (car chase?)) 1 0)) (full (path-of path)) (get (lambda (what) (file-stat full follow what))) (kind (get 0)))
     (check-file (not (= kind -1)) 'file-info path)

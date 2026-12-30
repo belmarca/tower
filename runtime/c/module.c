@@ -83,6 +83,12 @@ static void link_module(struct module *m)
     __atomic_store_n(&modules, m, __ATOMIC_RELEASE);
 }
 
+static int linked(struct module *wanted)
+{
+    for (struct module *m = modules; m; m = m->next) if (m == wanted) return 1;
+    return 0;
+}
+
 /* For the collector. */
 void visit_modules(void (*visit)(word *start, word *end))
 {
@@ -162,7 +168,8 @@ SEGMENT(rt_load_module)
     long count = 0;
     while (first[count]) count++;
     POLL_MORE(rt_load_module, 1, 4 * count);                /* if we start again, nothing has happened yet */
-    for (long i = 0; i < count; i++) link_module(first[i]);
+    for (long i = 0; i < count; i++)                        /* somebody may load the same file again: then it only runs again */
+        if (!linked(first[i])) link_module(first[i]);
     word all = NIL;
     while (count-- > 0) {
         word run;

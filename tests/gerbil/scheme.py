@@ -1,4 +1,6 @@
 """The names of R7RS that programs translated by convert.py may use as they are."""
+import re
+
 STANDARD = set("""* + - / < <= = > >= abs append assoc assq assv boolean? bytevector? car cdr caar cadr cdar cddr caddr cdddr cadddr ceiling char->integer char? char=? char<? char>=? char<=?
 char-whitespace? char-upcase char-downcase char-alphabetic? char-numeric? close-input-port close-output-port close-port cons current-error-port current-input-port current-output-port
 call-with-input-file call-with-output-file dynamic-wind eof-object? eof-object eq? eqv? error even? exact exact-integer? exit expt file-exists? floor for-each get-output-string inexact input-port? integer->char integer?
@@ -17,3 +19,7 @@ call/cc char-ready? close-port complex? denominator equal? error-object-irritant
 floor/ flush-output-port gcd input-port-open? integer->char integer? lcm list-set! make-bytevector make-list make-parameter numerator open-input-bytevector open-output-bytevector get-output-bytevector
 output-port-open? peek-u8 port? raise-continuable rationalize read-bytevector read-bytevector! read-error? read-line read-string square string->vector string-copy! string<=? string>=? symbol=?
 textual-port? truncate-quotient truncate-remainder truncate/ u8-ready? values vector->string write-bytevector""".split())
+
+# Those of (scheme base) among them
+BASE = {n for n in STANDARD | OTHERS if not re.match(r"char-(ci|foldcase|downcase|upcase|alphabetic|numeric|whitespace|lower-case|upper-case)|digit-value|string-(ci|downcase|upcase|foldcase)|c[ad]{3,4}r\\Z|.*-file\\Z|"
+                                                     r"file-exists|command-line|emergency-exit|exit|get-environment", n)}

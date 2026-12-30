@@ -722,9 +722,10 @@
          (program (if to-specialize?
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
-         (program (if (null? optional) program (without-unused program optional roots)))
+         (literals (literals-among program optional))
+         (program (if (null? optional) program (without-unused program (remove (lambda (n) (memq n literals)) optional) roots)))
          (_ (if open-calls? (for-each keep-open! program)))
-         (program (begin (find-early-reads! program) (map simplify-item program)))
+         (program (without-literals (begin (find-early-reads! program) (map simplify-item program)) literals roots))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.
     (for-each (lambda (item)
@@ -769,6 +770,28 @@
                          '()))
                    library)
        program))))
+
+;; The literals of the program that must be built when it starts, as src/r7rs-compile.scm defines them: names of those that are optional. They go when the rest has been
+;; simplified: until then, a procedure of a library may be inlined that mentions one.
+(define (literals-among program optional)
+  (let ((names (make-table)))
+    (for-each (lambda (n) (table-set! names n #t)) optional)
+    (append-map (lambda (i)
+                  (match i
+                    (('define name ('call ('global (? (lambda (f) (memq f '(utf8->text %read-literal))))) ('quote _))) (if (table-ref names name #f) (list name) '()))
+                    (_ '())))
+                program)))
+(define (without-literals program literals roots)
+  (if (null? literals) program
+      (let ((unused (make-table)))
+        (define (visit x)
+          (when (pair? x)
+            (if (eq? (car x) 'global) (table-set! unused (cadr x) #f))
+            (for-each-core visit x)))
+        (for-each (lambda (n) (table-set! unused n #t)) literals)
+        (for-each (lambda (n) (table-set! unused n #f)) roots)
+        (for-each (lambda (i) (visit (if (eq? (car i) 'define) (caddr i) i))) program)
+        (remove (lambda (i) (and (eq? (car i) 'define) (table-ref unused (cadr i) #f))) program))))
 
 ;; The program without the optional definitions that nobody mentions. After `specialize', which has
 ;; removed calls of interpreters that have done their work.

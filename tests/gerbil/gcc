@@ -16,4 +16,5 @@ case $output in /*) ;; *) output=$PWD/$output ;; esac
 if [ "$GERBIL_TOWER_KEEP" ]; then mkdir -p "$GERBIL_TOWER_KEEP"; tmp=$(cd "$GERBIL_TOWER_KEEP" && pwd); else tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; fi
 cp "$here"/gambit*.s* "$tmp" &&
 python3 -I "$here/convert.py" -names "$here/names.txt" "$here/gambit.sld" "$@" > "$tmp/program.scm" &&
-cd "$tmp" && "${TOWER:-$root/bin/tower}" program.scm -o "$output"
+cd "$tmp" && "${TOWER:-$root/bin/tower}" program.scm --extensible -o "$output" &&
+sed -n 's/^(define \([^ ]*\) gambit:.*/\1/p' program.scm > "$output.replaced"         # for gsc

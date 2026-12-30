@@ -109,7 +109,7 @@
         ((vector? x) (put-vector "#(" (vector-length x) (lambda (i) (vector-ref x i))))
         ((bytevector? x) (put-vector "#u8(" (bytevector-length x) (lambda (i) (bytevector-u8-ref x i))))
         ((f64vector? x) (put-vector "#f64(" (f64vector-length x) (lambda (i) (f64vector-ref x i))))
-        ((numbers? x) (put-vector (string-append "#" (symbol->string (numbers-type x)) "(") (vector-length (numbers-elements x)) (lambda (i) (vector-ref (numbers-elements x) i))))
+        ((numbers? x) (put-vector (string-append "#" (symbol->string (numbers-type x)) "(") (numbers-size x) (lambda (i) (numbers-ref x i))))
         ((keyword? x) (if write? (write-name (keyword->string x) port #t) (write-string (keyword->string x) port)) (write-char #\: port))
         ((eof-object? x) (write-string "#!eof" port))
         ((eq? x (|##void|)) (write-string "#!void" port))

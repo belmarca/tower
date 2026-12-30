@@ -8,6 +8,7 @@
 ;;     tower-r7rs --debug-replay log
 ;;     tower-r7rs --repl [file ...]
 ;;     tower-r7rs --separate program.scm program
+;;     tower-r7rs --extension program.scm program.so
 ;;     tower-r7rs --to stage program.scm [-o file]
 ;;     tower-r7rs --cfg program.scm [procedure] [-o file.dot|file.html] [--all]
 ;;     tower-r7rs --compile-library library.c
@@ -93,6 +94,7 @@
       (list (cons "--run" run)
             (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
+            (cons "--extension" (extension-maker compile-r7rs-extension r7:report))
             (cons "--to" (stage-writer compile-r7rs-separate r7:report))
             (cons "--cfg" (cfg-command (lambda (path) (set! mark-form mark-call-line) (compile-r7rs-separate path)) r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
