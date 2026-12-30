@@ -1,3 +1,4 @@
+-%2/pi
 -%abandon!
 -%abandon-all!
 -%abbreviation
@@ -24,6 +25,7 @@
 -%ascii-downcase
 -assv
 -atan
+-%atan-table
 -%big
 -%big*+
 -%big+
@@ -150,6 +152,7 @@
 -exp
 -%exp-sum
 -expt
+-%exp-table
 -expt/power
 -%f64vector->list
 -f64vector-set!
@@ -175,6 +178,7 @@
 -%flonum-into!
 -%flonum-power
 -%flonum->string
+-%folded-expansions
 -%fold-text
 -for-each:clause1
 -for-each:clause3
@@ -618,6 +622,7 @@
 -%lock-port
 -log
 -%log-of-parts
+-%log-table
 -%low-bits
 -%magnitude
 -%magnitude-of
@@ -1203,6 +1208,7 @@
 -show-frames
 -%show-thread
 -show-threads
+-%sincos-table
 -%skip!
 -spawn
 -spawn/lambda
@@ -1246,7 +1252,9 @@
 -%text->integer/convert
 -thread-frames
 -%threads-ready
+-%to-folded
 -%to-integer
+-%to-lower
 -%trailing-zeros
 -%transform!
 -%transform-back!

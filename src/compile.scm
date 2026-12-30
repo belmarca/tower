@@ -384,7 +384,12 @@
   (reset-globals! library)
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) assigned-elsewhere)      ; --eval-on-demand: the second file assigns these
   (set! found-names (make-table))
-  (let* ((items (optimize library (append (host-setup) program) (append (also-called) exported) (optional-in program)))
+  (let* ((all (append (host-setup) program))
+         (tables? (and wasm? (or wasm-cold-names wasm-cold-record?) no-eval? (not wasm-with-modules?) (not wasm-side-module) (not wasm-eval-file)))
+         (deferred (and tables? (wasm-defer-tables library all (append (also-called) exported))))
+         (library (if deferred (car deferred) library))
+         (all (if deferred (cdr deferred) all))
+         (items (optimize library all (append (also-called) exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
          (roots (append (also-called) exported))
