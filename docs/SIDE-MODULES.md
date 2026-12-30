@@ -265,7 +265,9 @@ console with the name of the procedure. **The page stands still for as long as t
 time limit: record that procedure (below). A file that is on its way is asked for a second time, with `?sync=1` added to its address, as the
 browser's cache would let the second request wait for the first, which cannot go on while the page stands still; so the server must ignore the
 query, as servers of static files do. If the file cannot be had at once (404, no network, a `Permissions-Policy` without `sync-xhr`), the call
-raises an error that names the procedure. So the glue of each define-host that calls back, and what takes an
+raises an error that names the procedure. A build without function names (`--level small`, `--no-function-names`) says only its slot; the
+build writes `NAME.slots` beside `NAME.wasm`, not for the server, with a line "slot name" for each. Not tested: this in a worker, with the program's
+files on another origin, under a `Permissions-Policy` without `sync-xhr`, and in Safari. So the glue of each define-host that calls back, and what takes an
 error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
 call that JavaScript is given, only the profile can tell.
 

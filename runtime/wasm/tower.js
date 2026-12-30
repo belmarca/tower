@@ -1065,14 +1065,15 @@
         if (error && (!cannotWait || error === otherBuild)) { f.coming = undefined; return error === otherBuild ? -2 : -1; }
         if (cannotWait) {
             // A page: better that it stands still while the file comes than that the program does not do what was asked of it
-            const name = slotName(slot);       // before its file fills the slot
+            let name = slotName(slot);         // before its file fills the slot
+            if (!WebAssembly.Module.customSections(program.module, "name").length) name += " (the build's .slots file names it)";
             if (host.now && fileNow(f.name, true)) {
                 console.warn("tower: a call from JavaScript needed " + name + " before " + what(f) + " was there, which was loaded " +
                     "synchronously: record it in the list of --cold");
                 return 0;
             }
             if (f.coming && f.coming.error === otherBuild) return -2;
-            host.write(2, utf8("tower: a call from JavaScript, which cannot wait, needs " + slotName(slot) + " of " +
+            host.write(2, utf8("tower: a call from JavaScript, which cannot wait, needs " + name + " of " +
                 (f.name === "cold" ? "the second file" : "the file " + f.name) + ", which is not there yet" + (f.why ? ": " + messageOf(f.why) : "") + "\n"));
             return 1;
         }
