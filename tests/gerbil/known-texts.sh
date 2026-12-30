@@ -7,7 +7,7 @@ BROWSER=${BROWSER:-chromium}
 pages=false
 if [ "$BROWSER" = webkit ] || [ "$BROWSER" = safari ] || command -v "$BROWSER" > /dev/null; then pages=true; fi
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm index.scm cycles.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -120,3 +120,10 @@ cp box-literal.scm "$tmp"
 for said in "$(timeout 60 "$tmp/box-literal")" "$(timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/box-literal.wasm")"; do
     if [ "$said" = "$(cat box-literal.out)" ]; then echo "quoted boxes: ok"; else echo "quoted boxes: FAILED"; echo "$said" | diff box-literal.out -; exit 1; fi
 done
+(cd "$tmp" && "$root/bin/tower" --gambit index.scm -o index 2>warnings && "$root/build/tower-r7rs" --gambit index.scm --library "$root/lib/" --wasm -o index.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+for said in "$(timeout 60 "$tmp/index")" "$(timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/index.wasm")"; do
+    if [ "$said" = "$(cat index.out)" ]; then echo "index predicates: ok"; else echo "index predicates: FAILED"; echo "$said" | diff index.out -; exit 1; fi
+done
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit cycles.scm --library "$root/lib/" --wasm -o cycles.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+cycles() { timeout 20 node "$root/runtime/wasm/tower.js" "$tmp/cycles.wasm" 2>&1 | head -c 2000; }
+if cycles | cmp -s - cycles.out; then echo "writing cycles: ok"; else echo "writing cycles: FAILED"; cycles | diff cycles.out -; exit 1; fi
