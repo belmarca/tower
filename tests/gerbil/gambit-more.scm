@@ -150,6 +150,7 @@
     (check-file (= (file-stat path 1 0) #x4000) 'directory-files path)
     (let ((l (map utf8->string (list-directory (string->utf8 (at path)))))) (if hidden? l (remove (lambda (s) (char=? (string-ref s 0) #\.)) l)))))
 (define (delete-directory path) (check-file (= 0 (remove-path path)) 'delete-directory path))
+(define (|##delete-directory| path . raise?) (delete-directory path))     ; what Gerbil's delete-directory calls
 (define (create-symbolic-link from to) (|##create-symbolic-link| from to))
 (define (|##delete-file-or-directory| path . l) (apply delete-file-or-directory path l))
 (define (shell-command command . capture?)

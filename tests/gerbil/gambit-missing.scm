@@ -96,7 +96,7 @@
   (|##continuation?| |##continuation?|) (|##copy-bit-field| |##copy-bit-field|) (|##copy-bit| |##copy-bit|) (|##cosh| |##cosh|) (|##cos| |##cos|) (|##create-directory| |##create-directory|)
   (|##create-fifo| |##create-fifo|) (|##create-link| |##create-link|) (|##create-temporary-directory| |##create-temporary-directory|) (|##current-directory| |##current-directory|)
   (|##current-error-port| |##current-error-port|) (|##current-input-port| |##current-input-port|) (|##current-output-port| |##current-output-port|) (|##current-processor| |##current-processor|)
-  (|##current-readtable| |##current-readtable|) (|##current-user-interrupt-handler| |##current-user-interrupt-handler|) (|##delete-directory| |##delete-directory|) (|##delete| |##delete|)
+  (|##current-readtable| |##current-readtable|) (|##current-user-interrupt-handler| |##current-user-interrupt-handler|) (|##delete| |##delete|)
   (|##denominator| |##denominator|) (|##digit-value| |##digit-value|) (|##directory-files| |##directory-files|) (|##display-exception| |##display-exception|) (|##display| |##display|)
   (|##division| |##division|) (|##dotted-list?| |##dotted-list?|) (|##drop-right!| |##drop-right!|) (|##drop-right| |##drop-right|) (|##drop| |##drop|) (|##eighth| |##eighth|)
   (|##eq?-hash| |##eq?-hash|) (|##equal?-hash| |##equal?-hash|) (|##eqv?-hash| |##eqv?-hash|)
