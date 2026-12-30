@@ -283,8 +283,15 @@ errors is never cold.
 In a page: tower.js compiles an address with `compileStreaming` (so the server says `application/wasm`), a page preloads the first file with
 `<link rel="preload" href="app.wasm" as="fetch" crossorigin>`.
 
-**When the second file is fetched.** As soon as the page has the first one, at low priority, while the program starts (`coldLazy: true`: only when it
-is needed). Chromium with 40 ms and 20 Mbit/s over HTTP/1.1, medians of 5 (the small app; its second file is needed at the start in the second row):
+**From which size on it pays.** What `--cold` saves at the start is the bytes that leave the first file, at the speed of the line, and their
+compilation on a slow processor. The web app of Gerbil's tutorial at `--level small`, 338 KB with brotli in one file: split, 265 KB first and 109 KB cold
+(36 KB more in all), content 13 ms sooner on a 50 Mbit/s line (138 against 151 ms) and 2 to 10 ms sooner without a line or with a processor four times
+slower. So for a program of some hundred KB compressed it is not worth a recording and a second file; it is for one whose first file loses some MB.
+
+**When the second file is fetched.** At low priority, once the page has the first one and every other file of the program that is wanted, and has had
+a turn to paint (`requestAnimationFrame`, then an idle callback; after 2 s where nothing is painted); at once when a procedure of it is called
+(`coldLazy: true`: only then). Until then a call from JavaScript that cannot wait has no cold procedure to run. The measurements below were made with
+an earlier loader, which fetched it as soon as the page had the first one: Chromium with 40 ms and 20 Mbit/s over HTTP/1.1, medians of 5 (the small app; its second file is needed at the start in the second row):
 
 | ms to first render | one file | when needed, or at idle | with the first file | after the first file |
 |:--|--:|--:|--:|--:|
@@ -306,6 +313,16 @@ digest, and calls are inlined across the files as within one. The list has lines
 that unit. A procedure of a unit without a line, and everything outside units, stays in the first file. So do symbols, keywords, and what two files
 both refer to. A call into a file that is not there loads it at once if it can, else the thread waits; `(%wasm-load-file bytes)` asks for one by name.
 With `--cold` the cold procedures of a file go into NAME.cold.
+
+In a page a file's cold one is asked for in the same way as the program's (above): not with the files that are wanted, but after them. `tower.preload(["module id", ...])` asks for the
+files of an import before it is made, as when a pointer rests on a link: it reads PROGRAM.files.json, fetches, compiles and instantiates them, and runs
+nothing. `{ coldTrace: (what, name) => ... }` says which procedure made the program wait for a cold file.
+
+**Measuring memory.** `tower(url, { measure: read => ... })` calls its function once, when the program starts, with a function that returns
+`{ memory, collections, live, space }` whenever it is called: the bytes of the memory, how often the program has been collected, the bytes alive after
+the last collection (0 before the first) and the size of one of the two spaces. `(##gc)` in the program collects at once. The memory holds, from its
+start: 8 MB for arguments of calls with very many of them, the static data of the files, and the two spaces; what no one has touched takes address room
+only.
 
 ## What the JavaScript bridge needs (with step 3)
 

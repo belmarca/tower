@@ -14,8 +14,8 @@
 // and passes it: import * as js from "./program.js", then tower("program.wasm", { js }).
 // A body's import() of a bare name, a package or an address, is in program.js as written, so a bundler sees it, and finds the module from there; a
 // relative one is found from this file. { imports: { "module id": { "name": what import(name) would give } } } gives them instead.
-// A split program (--cold) is two, program.wasm and program.cold.wasm. A page fetches the second one as soon as it has the first, at low
-// priority, while the program runs; { coldLazy: true } only when it is first needed. { coldTrace: (what, name) => ... } is told "fetch",
+// A split program (--cold) is two, program.wasm and program.cold.wasm. A page asks for the second one at low priority once the program has started
+// and the page has had a turn to paint, at once if a procedure of it is called; { coldLazy: true } only then. { coldTrace: (what, name) => ... } is told "fetch",
 // "wait", with the name of the procedure that made the program wait for it, and "ready". So that the first file comes while this script does,
 // a page puts <link rel="preload" href="program.wasm" as="fetch" crossorigin> in its head; the same for the second, with fetchpriority="low",
 // where the server sends the more important one first.
@@ -23,6 +23,9 @@
 // A program in several files (tests/gerbil/modules.py --files): beside program.wasm are program.NAME.wasm, with what only some of its modules
 // need. The program loads them when it first imports such a module. { preload: ["module id", ...] } loads theirs ahead, as program.files.json says
 // ({ manifest: that object or its address }); what cannot be had then is loaded, or is an error, at the import.
+// Later in a page, as when a pointer rests on a link, tower.preload(["module id", ...]) does the same and runs nothing. The cold file of a file
+// (--cold) is asked for in the
+// same way: when the files that are wanted are here.
 //
 // The program asks for some functions of WASI, preview 1. They are here, so nothing but the engine is needed. For each engine there is a host:
 //
@@ -193,7 +196,7 @@
         let at = 0;
         return {
             args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldLazy: options.coldLazy, coldTrace: options.coldTrace, debug: options.debug,
-            preload: options.preload, manifest: options.manifest, stem: options.stem, imports: options.imports,
+            preload: options.preload, manifest: options.manifest, stem: options.stem, imports: options.imports, ahead: options.ahead, measure: options.measure,
             compile: options.compile && ((path, now) => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path)))
                 : options.compile(options.base ? new URL(path, options.base) : path, now ? {} : { priority: "low" })),
             // Side modules: from `files', else from the network, beside the program
@@ -300,6 +303,10 @@
             if (WebAssembly.compileStreaming && answer.headers && answer.headers.get("Content-Type") === "application/wasm") return WebAssembly.compileStreaming(coming);
             return WebAssembly.compile(await answer.arrayBuffer());
         };
+        // tower.preload(["module id", ...]): a page asks for the files of an import before it is made, as when a pointer rests on a link. It
+        // fetches, compiles and instantiates them, and runs nothing. Before a program has started, it waits for the first.
+        const ahead = [], asked = [];
+        const later = preload => { ahead.push(preload); for (const [ids, done] of asked.splice(0)) done(preload(ids)); };
         G.tower = async (program, options = {}) => {
             const module = program instanceof WebAssembly.Module ? program
                 : address(program) ? await compile(program) : await WebAssembly.compile(program);
@@ -310,8 +317,9 @@
             if (stem && base && !options.base) stem = stem.slice(stem.lastIndexOf("/") + 1);
             const cold = options.cold || stem && stem + ".cold.wasm";
             const debug = options.debug || stem && stem + ".debug";
-            return new Promise((ended, failed) => start(browserHost(module, { ...options, compile, ...(base && { base }), ...(cold && { cold }), ...(stem && { stem }), ...(debug && { debug }) }, ended, failed)));
+            return new Promise((ended, failed) => start(browserHost(module, { ...options, compile, ahead: later, ...(base && { base }), ...(cold && { cold }), ...(stem && { stem }), ...(debug && { debug }) }, ended, failed)));
         };
+        G.tower.preload = ids => ahead.length ? Promise.all(ahead.map(preload => preload(ids))) : new Promise(done => asked.push([ids, done]));
         return;
     }
     const host = given ? given : isGjs ? gjsHost() : isNode ? nodeHost(process) : shellHost();
@@ -829,7 +837,32 @@
         return Object.assign({}, imported, { main: exports });
     };
     // A page: the cold file of a file that is there comes while the program runs
-    const coldToo = f => { const c = f.name + ".cold"; if (host.compile && !host.coldLazy && parts.has(c)) fileLater(c); };
+    // Nothing needs a cold file to draw: a page asks for it when the other files that are wanted are here and it has had a turn to paint, so that it
+    // does not take the line from those, or from what the page itself fetches. A call of a cold procedure asks for it at once (fileWait).
+    const colds = new Set();
+    let partsComing = 0, asking = false;                 // files on their way that are not cold ones; whether the turn after the next paint is asked for
+    const coldsSoon = () => {
+        if (asking || partsComing) return;
+        asking = true;
+        let done = false;
+        // Two at a time: a call that waits for one that is not asked for yet then gets it at once, not behind all the others
+        const next = () => {
+            const key = colds.values().next().value;
+            if (key === undefined || partsComing) return;
+            colds.delete(key);
+            fileLater(key).then(next, next);
+        };
+        const go = () => {
+            if (done) return;
+            done = true; asking = false;
+            next(); next();
+        };
+        const idle = () => G.requestIdleCallback ? G.requestIdleCallback(go, { timeout: 1000 }) : setTimeout(go, 0);
+        if (G.requestAnimationFrame) G.requestAnimationFrame(idle); else setTimeout(idle, 0);
+        setTimeout(go, 2000);                      // a page that is not shown paints nothing
+    };
+    const coldWanted = key => { colds.add(key); coldsSoon(); };
+    const coldToo = f => { const c = f.name + ".cold"; if (host.compile && !host.coldLazy && parts.has(c)) coldWanted(c); };
     // At once: only where the file is here, and small enough for the engine (a page may refuse more than 8 MB); else it is waited for.
     function fileNow(key) {
         const f = part(key);
@@ -852,6 +885,9 @@
         const trace = f.name === "cold" ? undefined : f.name;
         if (host.coldTrace) host.coldTrace("fetch", trace);
         const first = f.after.map(name => fileLater(name, idle)), path = () => filePath(f);
+        // A cold file that is wanted before its file is there is instantiated after it: the file's stubs would take its procedures' slots
+        const of = f.name.endsWith(".cold") && parts.get(f.name.slice(0, -5));
+        if (of && !of.there) first.push(fileLater(of.name, idle));
         const bytes = Promise.resolve()
             .then(() => host.compile ? host.compile(path(), !idle) : Promise.resolve((host.fetch || host.load)(path())).then(b => WebAssembly.compile(b)));
         c.done = Promise.all([bytes, ...first])
@@ -859,7 +895,9 @@
             .then(() => { f.there = true; if (host.coldTrace) host.coldTrace("ready", trace); coldToo(f); },
                   error => { c.error = error; if (c.idle && f.coming === c) f.coming = undefined; });
         const coming = expect(c.done.then(() => { promises.delete(coming.id); }));
-        return c.id = coming.id;
+        c.id = coming.id;
+        if (f.name !== "cold" && !f.name.endsWith(".cold")) { partsComing++; c.done.then(() => { if (!--partsComing && colds.size) coldsSoon(); }); }
+        return c.id;
     }
     // A promise that it is there, for preload and the "after" of others; its error is that of the fetch
     function fileLater(key, idle = true) {
@@ -907,12 +945,13 @@
         return f.coming ? f.coming.id : fileFetch(f, false);
     }
     // { preload: [module ids] }: nobody waits for these, and an error here is nobody's: the import tries again, and tells
+    let manifest;
     function preload(ids) {
-        let manifest = host.manifest;
+        if (!manifest) manifest = host.manifest;
         if (!manifest || typeof manifest !== "object" || typeof URL === "function" && manifest instanceof URL)
             manifest = Promise.resolve((host.fetch || host.load)(manifest || (host.stem || host.args[0].replace(/\.wasm$/, "")) + ".files.json"))
                 .then(bytes => JSON.parse(utf8Decoder ? utf8Decoder.decode(bytes) : fromUtf8(new Uint8Array(bytes))));
-        Promise.resolve(manifest).then(m => Promise.all(ids.flatMap(id => m.modules[id] || []).map(name => fileLater(name)))).catch(() => {});
+        return Promise.resolve(manifest).then(m => Promise.all(ids.flatMap(id => m.modules[id] || []).map(name => fileLater(name)))).then(() => {}, () => { manifest = undefined; });
     }
     // What backtraces need, in a file of its own (--debug-file): fetched when first wanted, and written where the program expects it. The section
     // "debug" of the program says which build and where. 0: there; -1: it cannot be had (a failure is told once); else its promise. canWait: not
@@ -1393,8 +1432,12 @@
         memory = exports.memory; resume = exports._resume; record(module);
         // A page: the second file of a split program comes while the program runs, so that it is there, or on its way, when it is needed
         const has = name => WebAssembly.Module.customSections(module, name).length;
-        if (host.compile && !host.coldLazy && has("cold") && (!has("files") || part("cold").index)) fileLater("cold");
+        if (host.compile && !host.coldLazy && has("cold") && (!has("files") || part("cold").index)) coldWanted("cold");
         if (host.preload && host.preload.length) preload(host.preload);
+        if (host.ahead && has("files")) host.ahead(preload);
+        // For who measures: how much memory there is now, how often it has been collected, the bytes alive after the last collection, the size of a space
+        if (host.measure) host.measure(() => ({ memory: memory.buffer.byteLength, collections: exports["wasm-collections"].value,
+            live: exports["wasm-live"].value >>> 0, space: exports["wasm-space"].value >>> 0 }));
         run(exports._start);
     };
     if (host.module) {

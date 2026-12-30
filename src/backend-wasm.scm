@@ -1042,6 +1042,9 @@
           (if (or (wasm-debug-apart?) (not (= packed-at 0))) (set! wasm-sparse-data #t))))
       (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
+                                             ;; for who measures (the option measure of tower.js)
+                                             (map (lambda (name global) (list name 3 (wasm-global-index global)))
+                                                  '("wasm-live" "wasm-collections" "wasm-space") '(live collections size))
                                              (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())))))
       (if split
           (wasm-write-split split port data pages (if wasm-with-modules? wasm-program-exports entry-points) (if wasm-with-modules? (wasm-program-sections) '()))

@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-import-names.scm "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -82,6 +82,15 @@ if grep -qF "() => import('tower-test-bare'))" "$tmp/js-import-names.js" && grep
 else echo "a bare name stays an import() in prog.js: FAILED"; grep -F 'import(' "$tmp/js-import-names.js"; exit 1; fi
 given=$(timeout 60 node js-import-names.js "$root/runtime/wasm/tower.js" "$tmp/js-import-names.wasm" 2>&1 | head -n 1)
 if [ "$given" = '"given" "scoped" ' ]; then echo "the option imports wins: ok"; else echo "the option imports wins: FAILED: $given"; exit 1; fi
+# In a page, a file's cold one is asked for with it, and tower.preload asks for the files of an import before it is made
+if command -v chromium > /dev/null; then
+    (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-page-ahead.scm --library "$root/lib/" --wasm --files js-page-files.files --cold-record -o p.wasm 2>warnings \
+        && TOWER_PROFILE=p.names timeout 60 node "$root/runtime/wasm/tower.js" p.wasm >/dev/null \
+        && "$root/build/tower-r7rs" --gambit js-page-ahead.scm --library "$root/lib/" --wasm --files js-page-files.files --cold p.names -o p.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+    ahead() { (cd "$tmp" && timeout 90 node "$root/tests/gerbil/js-page-ahead.js" "$root/runtime/wasm/tower.js" "$tmp/p" 2>&1); }
+    if ahead | cmp -s - js-page-ahead.out; then echo "files of an import ahead, in chromium: ok"
+    else echo "files of an import ahead, in chromium: FAILED"; ahead; exit 1; fi
+fi
 # What JavaScript and the program hold of each other is released, and only then
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-memory.scm --library "$root/lib/" --wasm -o js-memory.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 if timeout 300 node --max-old-space-size=200 "$root/runtime/wasm/tower.js" "$tmp/js-memory.wasm" >"$tmp/memory.out" 2>&1; then echo "what JavaScript holds is released: ok"

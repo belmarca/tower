@@ -95,7 +95,7 @@
 (define (wasm-runtime-globals data-end symbols symbol-count descriptions code-table code-count names-from names-to)
   `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (gambit-beat L 5) (gambit-beat-at L 0) (open-end L #x95)
     (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
-    (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0)
+    (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0) (live i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (null? js-functions) '()
@@ -403,6 +403,7 @@
                                         (if ,(wasm-table-bytes wasm-procedures) ((call ,(js-op "moved") ,(wasm-table-place wasm-procedures) ,(wasm-table-bytes wasm-procedures))))))
        (set hp (i32.wrap_i64 free))
        (set alive (i32.add n (i32.sub hp (global.get spare))))
+       (global.set live alive)                                       ; for who measures: exported as wasm-live
        (set from (i64.extend_i32_u (choose i new (choose i (i32.eq new old) old (i32.add new (global.get size))) (global.get space))))
        (global.set space (global.get spare)) (global.set spare (i32.wrap_i64 from)) (global.set high end)
        (if (choose i new (choose i (i32.ne new old) (i32.gt_u (i32.shl old-size (i 1)) (i32.sub (global.get free-place-end) (global.get free-place))) (i 0)) (i 0))
