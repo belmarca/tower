@@ -77,7 +77,7 @@
 (define (wasm-roots-held) (if (not (js-bridged?)) wasm-root-globals (append wasm-root-globals '(aside held))))     ; aside: see $go-on; held: see $breath-due
 ;; The current thread waits or ends: if it is the one whose turns are held back, they are no more. See $breath-due.
 (define (wasm-lets-go)
-  '((if (i32.or (i64.eq (global.get held) (global.get thread)) (i64.eq (global.get held) (l #x25))) ((global.set held (l 5))))))
+  '((if (i64.eq (global.get held) (global.get thread)) ((global.set held (l 5))))))
 ;; Tables of the scheduler, which grow: [address][bytes][number of the first entry][how many]. The threads in the first two are ready.
 (define wasm-woken 2048)                      ; a ring of threads: something they waited for has happened
 (define wasm-others 2064)                     ; a ring of threads: new ones, and those that others have interrupted
@@ -107,7 +107,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (not (js-bridged?)) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L #x25) (long-breath L 0)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L 5) (long-breath L 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
     (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 
@@ -1109,10 +1109,10 @@
            `(;; Has the program with JavaScript run so long that the event loop needs a turn, for a page to be painted, for input and timers?
              ;; $pause asks, which every thread reaches by what it allocates and by its loops.
              ;;
-             ;; A turn lets a page draw, also a page that is half made. So what an event of the page starts, and the program's start, run as
-             ;; they would in JavaScript, without a turn until they wait or end: `held' is the thread that does so (#x25: the start, not yet
-             ;; asked; 5: none). The turns that stay, and why:
-             ;;  - a program that runs none of these, after wasm-breath: nothing is being made that somebody waits to see whole;
+             ;; A turn lets a page draw, also a page that is half made. So what an event of the page starts runs as it would in JavaScript,
+             ;; without a turn until it waits or ends: `held' is the thread that does so (5: none). The program's start does not: what it
+             ;; asks for would not be answered before it is done. The turns that stay, and why:
+             ;;  - a program that runs no event's handler, after wasm-breath: nothing is being made that somebody waits to see whole;
              ;;  - one that does, after `long-breath' (the loader says in a page how long; 0, as in node: none of this): else a long handler
              ;;    would leave a click unanswered and the page not drawn for as long as it takes;
              ;;  - when all threads wait, the program leaves anyway (see $schedule): then nobody holds anything.
@@ -1122,8 +1122,7 @@
                (if (i64.eqz (global.get breathed)) ((global.set breathed now)))
                (set limit (l ,wasm-breath))
                (if (i64.ne (global.get long-breath) (l 0))
-                   ((if (i64.eq (global.get held) (l #x25)) ((global.set held (global.get thread))))
-                    (if (i64.ne (global.get held) (l 5)) ((set limit (global.get long-breath))))))
+                   ((if (i64.ne (global.get held) (l 5)) ((set limit (global.get long-breath))))))
                (return (i64.ge_s (i64.sub now (global.get breathed)) limit)))
              ;; After the turn. What thread-terminate! or thread-interrupt! asked of it meanwhile is done by $pause, which the return runs again.
              ($go-on ((hp i)) "" ((sp i) (t L) (resume L))

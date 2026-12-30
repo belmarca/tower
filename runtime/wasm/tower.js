@@ -744,7 +744,7 @@
     let began = 0, idle = false, probing = false;
     // Only a page has something to draw: there a handler gets its turn after this long, in nanoseconds
     const holdTurns = () => { if (G.document && exports["long-breath"]) exports["long-breath"].value = 100000000n; };
-    // Milliseconds without a turn that a handler of the page, or the program's start, gets while it holds the turns back; else 0
+    // Milliseconds without a turn that a handler of the page gets while it holds the turns back; else 0
     const longAfter = () => exports.held && exports.held.value !== 5n ? Number(exports["long-breath"].value) / 1e6 : 0;
     const probe = () => { probing = false; idle = true; };
     // Run the program until it ends, or leaves
@@ -1275,7 +1275,7 @@
                 turns.just = false;
                 if (just) ready = ready.concat(slow);
                 turns.wait = ready.length ? 0 : slow.length ? Math.min(time, 2) : time;
-                // If it is busy, we have a turn now and then. Not while it runs what an event started, or its start, until that waits: then
+                // If it is busy, we have a turn now and then. Not while it runs what an event started, until that waits: then
                 // after longAfter() as its own breaths do, see $breath-due in src/wasm-runtime.scm
                 const after = longAfter(), since = after ? Math.max(turns.last, began) : turns.last;
                 if (turns.wait > 0 || !just && Date.now() - since > (after || 10)) return LEAVE;
