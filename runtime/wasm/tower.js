@@ -18,6 +18,10 @@
 // a page puts <link rel="preload" href="program.wasm" as="fetch" crossorigin> in its head; the same for the second, with fetchpriority="low",
 // where the server sends the more important one first.
 //
+// A program in several files (tests/gerbil/modules.py --files): beside program.wasm are program.NAME.wasm, with what only some of its modules
+// need. The program loads them when it first imports such a module. { preload: ["module id", ...] } loads theirs ahead, as program.files.json says
+// ({ manifest: that object or its address }); what cannot be had then is loaded, or is an error, at the import.
+//
 // The program asks for some functions of WASI, preview 1. They are here, so nothing but the engine is needed. For each engine there is a host:
 //
 //     args  environment()  sleep(milliseconds)  exit(status)  load(path)  directory: the current one, or "" if we cannot know
@@ -187,7 +191,9 @@
         let at = 0;
         return {
             args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldLazy: options.coldLazy, coldTrace: options.coldTrace, debug: options.debug,
-            compile: options.compile && (path => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path))) : options.compile(options.base ? new URL(path, options.base) : path, { priority: "low" })),
+            preload: options.preload, manifest: options.manifest, stem: options.stem,
+            compile: options.compile && ((path, now) => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path)))
+                : options.compile(options.base ? new URL(path, options.base) : path, now ? {} : { priority: "low" })),
             // Side modules: from `files', else from the network, beside the program
             load: path => files.get(find(path)),
             fetch: async path => {
@@ -296,9 +302,12 @@
                 : address(program) ? await compile(program) : await WebAssembly.compile(program);
             // Where its modules are: beside it, if we have its address
             const base = options.base || address(program) && G.location && new URL(program, G.location.href);
-            const cold = options.cold || typeof program === "string" && program.replace(/\.wasm$/, "") + ".cold.wasm";      // a split program
-            const debug = options.debug || typeof program === "string" && program.replace(/\.wasm$/, "") + ".debug";
-            return new Promise((ended, failed) => start(browserHost(module, { ...options, compile, ...(base && { base }), ...(cold && { cold }), ...(debug && { debug }) }, ended, failed)));
+            // The other files of a split program are beside it: with a base (its address), the last part of its name is enough
+            let stem = options.stem || address(program) && String(program).replace(/[?#].*$/, "").replace(/\.wasm$/, "");
+            if (stem && base && !options.base) stem = stem.slice(stem.lastIndexOf("/") + 1);
+            const cold = options.cold || stem && stem + ".cold.wasm";
+            const debug = options.debug || stem && stem + ".debug";
+            return new Promise((ended, failed) => start(browserHost(module, { ...options, compile, ...(base && { base }), ...(cold && { cold }), ...(stem && { stem }), ...(debug && { debug }) }, ended, failed)));
         };
         return;
     }
@@ -760,70 +769,129 @@
         slots -= n;
         return first;
     };
-    // The cold file of a program that is split (--cold): beside it, with the same imports and what the program exports. A stub asks for it (-4):
-    // if it can be had at once it is loaded, else the thread waits (-5), while it comes.
-    let cold, coldThere = false;                  // cold: { id, idle, error }, while it comes, and until its error is told
-    let debugWanted, debugThere = false;          // the same for the descriptions (--debug-file)
-    // A split program's two files say what build they are: the digest, and in the first "name" if the second has it in its name (--cold-digest-name)
+    // A program that is split is several files: program.wasm, the cold file of --cold, and with modules.py --files one file, maybe with a cold one
+    // of its own, for what only some modules need. The section "files" of program.wasm lists them, a line "INDEX NAME [after NAME ...]" each, INDEX
+    // from 1; NAME is in program.NAME.wasm, and those after `after' must be there before it. Without the section there is the cold file, index 0.
+    // Each has the imports of the program and what it exports. A stub asks for its file (-4, -5), %wasm-load-file asks by name (-7): if it can be
+    // had at once it is loaded, else the thread waits, while it comes. A failure is told once, and the next one who asks fetches again.
+    let parts;                                     // index or name -> { index, name, after, there, coming: { id, idle, error, done } }
+    const part = key => {
+        if (!parts) {
+            parts = new Map();
+            const [s] = WebAssembly.Module.customSections(program.module, "files");
+            for (const line of s ? text(new Uint8Array(s)).split("\n") : []) {
+                const [index, name, , ...after] = line.split(" ");
+                if (!name) continue;
+                const f = { index: Number(index), name, after, there: false };
+                parts.set(name, f); parts.set(Number(index), f);
+            }
+            parts.set(0, parts.get("cold") || { name: "cold", after: [], there: false });
+            parts.set("cold", parts.get(0));
+        }
+        let f = parts.get(key);
+        if (!f) parts.set(key, f = { name: String(key), after: [], there: false });
+        return f;
+    };
+    let debugWanted, debugThere = false;           // as for a file of the program: the descriptions (--debug-file)
+    // The files say what build they are: the digest, and in the first "name" if the others have it in their names (--cold-digest-name)
     const build = module => { const [s] = WebAssembly.Module.customSections(module, "cold"); return s ? text(new Uint8Array(s)).split(" ") : [""]; };
     const otherBuild = new Error("it is of another build than the program");
-    const coldPath = () => {                                                        // as the program was named to us
-        const path = host.cold || host.args[0].replace(/\.wasm$/, "") + ".cold.wasm", [digest, named] = build(program.module);
+    const filePath = f => {                                                        // as the program was named to us
+        const path = f.name === "cold" && host.cold || (host.stem || host.args[0].replace(/\.wasm$/, "")) + "." + f.name + ".wasm";
+        const [digest, named] = build(program.module);
         return named ? path.replace(/\.wasm$/, "." + digest + ".wasm") : path;
     };
+    const what = f => f.name === "cold" ? "the cold part of the program" : "the file " + f.name + " of the program";
     const coldLater = G.process && G.process.env && G.process.env.TOWER_COLD_ASYNC;    // for tests: as if it could not be had at once
-    const coldImports = module => {
+    const fileImports = module => {
         if (build(module)[0] !== build(program.module)[0]) throw otherBuild;
         return Object.assign({}, imported, { main: exports });
     };
+    // A page: the cold file of a file that is there comes while the program runs
+    const coldToo = f => { const c = f.name + ".cold"; if (host.compile && !host.coldLazy && parts.has(c)) fileLater(c); };
     // At once: only where the file is here, and small enough for the engine (a page may refuse more than 8 MB); else it is waited for.
-    function coldNow() {
-        if (coldThere) return 1;
-        if (coldLater) return 0;
+    function fileNow(key) {
+        const f = part(key);
+        if (f.there) return 1;
+        if (coldLater || !f.after.every(fileNow)) return 0;
         try {
-            const module = new WebAssembly.Module(host.load(coldPath()));
-            new WebAssembly.Instance(module, coldImports(module));
+            const module = new WebAssembly.Module(host.load(filePath(f)));
+            new WebAssembly.Instance(module, fileImports(module));
         } catch (e) {
-            if (e === otherBuild) cold = { id: 0, error: e };
+            if (e === otherBuild) f.coming = { id: 0, error: e, done: Promise.resolve() };
             return 0;
         }
-        coldThere = true;
+        f.there = true;
+        coldToo(f);
         return 1;
     }
-    // Fetch it, in a promise that nobody waits for if `idle'. A failure then is nobody's error: the next stub tries again.
-    function coldFetch(idle) {
-        const c = cold = { id: 0, idle };
-        if (host.coldTrace) host.coldTrace("fetch");
-        const coming = expect(Promise.resolve()
-            .then(() => host.compile ? host.compile(coldPath()) : Promise.resolve((host.fetch || host.load)(coldPath())).then(bytes => WebAssembly.compile(bytes)))
-            .then(module => coldThere || WebAssembly.instantiate(module, coldImports(module)))
-            .then(() => { coldThere = true; if (host.coldTrace) host.coldTrace("ready"); }, error => { c.error = error; if (c.idle && cold === c) cold = undefined; })
-            .then(() => { promises.delete(coming.id); }));
+    // Fetch it, in a promise that nobody waits for if `idle'. A failure then is nobody's error: the next one who asks tries again.
+    function fileFetch(f, idle) {
+        const c = f.coming = { id: 0, idle };
+        const trace = f.name === "cold" ? undefined : f.name;
+        if (host.coldTrace) host.coldTrace("fetch", trace);
+        const first = f.after.map(name => fileLater(name, idle)), path = () => filePath(f);
+        const bytes = Promise.resolve()
+            .then(() => host.compile ? host.compile(path(), !idle) : Promise.resolve((host.fetch || host.load)(path())).then(b => WebAssembly.compile(b)));
+        c.done = Promise.all([bytes, ...first])
+            .then(([module]) => f.there || WebAssembly.instantiate(module, fileImports(module)))
+            .then(() => { f.there = true; if (host.coldTrace) host.coldTrace("ready", trace); coldToo(f); },
+                  error => { c.error = error; if (c.idle && f.coming === c) f.coming = undefined; });
+        const coming = expect(c.done.then(() => { promises.delete(coming.id); }));
         return c.id = coming.id;
+    }
+    // A promise that it is there, for preload and the "after" of others; its error is that of the fetch
+    function fileLater(key, idle = true) {
+        const f = part(key);
+        if (f.there) return Promise.resolve();
+        if (!f.coming || f.coming.error) fileFetch(f, idle);
+        const c = f.coming, done = c.done.then(() => { if (!f.there) throw c.error; });
+        done.catch(() => {});
+        return done;
+    }
+    // %wasm-load-file (-7): 0, it is there; the number of its promise; or -1, it cannot be had, -2, of another build
+    function fileByName(name) {
+        const f = part(name);
+        if (f.there) return 0;
+        const c = f.coming;
+        if (c && c.error) { f.coming = undefined; return c.error === otherBuild ? -2 : -1; }
+        if (!c) return fileFetch(f, false);
+        c.idle = false;
+        return c.id;
     }
     // A stub waits (-5): 0, it is there; else the number of its promise; or -1, it cannot be had, -2, of another build. A failure is told once,
     // and the next call fetches again. reporting: wanted while the error that says so is reported: then we end here. cannotWait: during a call
-    // from JavaScript, only -2 or not.
+    // from JavaScript, only -2 or not. stub: the index of the file times 2^24, and the slot.
     let coldNested = 0;
-    function coldWait(reporting, cannotWait, slot) {
-        if (coldThere) return 0;
+    function fileWait(reporting, cannotWait, stub) {
+        const f = part(stub >>> 24), slot = stub & 0xffffff;
+        if (f.there) return 0;
         if (host.coldTrace && !reporting) host.coldTrace("wait", slotName(slot));
-        const error = cold && cold.error;
+        const error = f.coming && f.coming.error;
         if (!reporting) coldNested = 0;
         // During a call from JavaScript the program never ends here: the error goes to the caller. (coldNested: unless reporting it comes back
         // here again and again, which means that what reports is not there.)
         if (reporting && (cannotWait ? ++coldNested > 100 : error)) {
-            host.write(2, utf8("tower: " + (error === otherBuild ? "the cold part is of another build than the program"
-                : "the cold part of the program cannot be loaded" + (error ? ": " + messageOf(error) : "")) + "\n"));
+            host.write(2, utf8("tower: " + (error === otherBuild ? what(f).replace(" of the program", "") + " is of another build than the program"
+                : what(f) + " cannot be loaded" + (error ? ": " + messageOf(error) : "")) + "\n"));
             exit(70);
         }
-        if (error && (!cannotWait || error === otherBuild)) { cold = undefined; return error === otherBuild ? -2 : -1; }
+        if (error && (!cannotWait || error === otherBuild)) { f.coming = undefined; return error === otherBuild ? -2 : -1; }
         if (cannotWait) {
-            host.write(2, utf8("tower: a call from JavaScript, which cannot wait, needs " + slotName(slot) + " of the second file, which is not there yet\n"));
+            host.write(2, utf8("tower: a call from JavaScript, which cannot wait, needs " + slotName(slot) + " of " +
+                (f.name === "cold" ? "the second file" : "the file " + f.name) + ", which is not there yet\n"));
             return 1;
         }
-        if (cold) cold.idle = false;                                // somebody waits for it now
-        return cold ? cold.id : coldFetch(false);
+        if (f.coming) f.coming.idle = false;                        // somebody waits for it now
+        return f.coming ? f.coming.id : fileFetch(f, false);
+    }
+    // { preload: [module ids] }: nobody waits for these, and an error here is nobody's: the import tries again, and tells
+    function preload(ids) {
+        let manifest = host.manifest;
+        if (!manifest || typeof manifest !== "object" || typeof URL === "function" && manifest instanceof URL)
+            manifest = Promise.resolve((host.fetch || host.load)(manifest || (host.stem || host.args[0].replace(/\.wasm$/, "")) + ".files.json"))
+                .then(bytes => JSON.parse(utf8Decoder ? utf8Decoder.decode(bytes) : fromUtf8(new Uint8Array(bytes))));
+        Promise.resolve(manifest).then(m => Promise.all(ids.flatMap(id => m.modules[id] || []).map(name => fileLater(name)))).catch(() => {});
     }
     // What backtraces need, in a file of its own (--debug-file): fetched when first wanted, and written where the program expects it. The section
     // "debug" of the program says which build and where. 0: there; -1: it cannot be had (a failure is told once); else its promise. canWait: not
@@ -973,9 +1041,10 @@
             if (directory === -1) { put32(result, javascript(p, n, buffer, size)); return; }
             if (directory === -2) { put32(result, loadModule(p, n, buffer, size)); return; }
             if (directory === -3) { put32(result, fetchModule(p, n)); return; }
-            if (directory === -4) { put32(result, coldNow()); return; }
-            if (directory === -5) { put32(result, coldWait(p !== 0, n !== 0, buffer >>> 0)); return; }
-            if (directory === -6) { put32(result, coldName(p, buffer, size)); return; }
+            if (directory === -4) { put32(result, fileNow(p >>> 0)); return; }
+            if (directory === -5) { put32(result, fileWait(p !== 0, n !== 0, buffer >>> 0)); return; }
+            if (directory === -6) { put32(result, coldName(p & 0xffffff, buffer, size)); return; }
+            if (directory === -7) { put32(result, fileByName(text(bytesAt(p, n)))); return; }
             if (directory === -8) { put32(result, debugLoad(p !== 0)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
@@ -1302,7 +1371,9 @@
         program = { module, exports: instance.exports }; exports = instance.exports;
         memory = exports.memory; resume = exports._resume; record(module);
         // A page: the second file of a split program comes while the program runs, so that it is there, or on its way, when it is needed
-        if (host.compile && !host.coldLazy && WebAssembly.Module.customSections(module, "cold").length) coldFetch(true);
+        const has = name => WebAssembly.Module.customSections(module, name).length;
+        if (host.compile && !host.coldLazy && has("cold") && (!has("files") || part("cold").index)) fileLater("cold");
+        if (host.preload && host.preload.length) preload(host.preload);
         run(exports._start);
     };
     if (host.module) {
