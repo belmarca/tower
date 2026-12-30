@@ -148,9 +148,10 @@ jobs:
           echo "== nothing changed"; node $web/web.mjs build project -o dist-node $sources
           echo >> project/src/todo.ss
           echo "== one file changed"; node $web/web.mjs build project -o dist-node $sources
-          node $web/test-web.mjs dist-node "$BROWSER"
+          node $web/test-web.mjs project/dist-node "$BROWSER"
           node $web/test-serve.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER"
           node $web/test-serve-safety.mjs project gerbil-kept/runtime gerbil-kept/std
+          node $web/test-serve-edits.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER" 10 1
       - name: bun
         if: always()
         run: |
@@ -161,6 +162,6 @@ jobs:
           echo "== cold"; bun $web/web.mjs build project -o dist-bun $sources
           echo >> project/src/todo.ss
           echo "== one file changed"; bun $web/web.mjs build project -o dist-bun $sources
-          bun $web/test-web.mjs dist-bun "$BROWSER"
+          bun $web/test-web.mjs project/dist-bun "$BROWSER"
           bun $web/test-serve.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER"
           bun $web/test-serve-safety.mjs project gerbil-kept/runtime gerbil-kept/std

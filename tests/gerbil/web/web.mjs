@@ -4,13 +4,14 @@
 //     node web.mjs new FOLDER
 //     node web.mjs preview [project] [-o dist] [--port N] [--host H]
 //     node web.mjs build [project] [-o dist] [--runtime DIR --std DIR]
-//     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] [--runtime DIR --std DIR]
+//     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] [--sealed] [--runtime DIR --std DIR]
 //
 // The project is a folder with index.html; its <script type="module" src="X"> is the app. What X imports of .ss files are the modules that the app
 // starts with; its other imports stay JavaScript. gerbil-scheme compiles the modules (gerbil-loader's compile, with its cache), link() of
 // @mighty-gerbils/tower makes WebAssembly, and dist gets what a page needs. --runtime and --std: the sources of Gerbil's runtime (bootstrap) and std,
 // until gerbil-scheme ships their Scheme. serve: the same, then over http on this machine; a file that is saved is built again and the page reloads, and
-// an error of the build is shown in the terminal and on the page. A bundler's user has Vite and gerbil-loader instead.
+// an error of the build is shown in the terminal and on the page. serve makes
+// an open build, to be fast: a base once, then only the changed modules anew (--sealed: as build does). A bundler's user has Vite and gerbil-loader instead.
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -118,7 +119,7 @@ function appOf(project) {
 }
 
 // What it read is added to read, which keeps it when the build fails, too. serving: no sizes, and nothing is noted.
-async function build(project, dist, options, read = new Set(), serving = false) {
+async function build(project, dist, options, read = new Set(), serving = false, open = undefined) {
     const times = {};
     let last = performance.now();
     const began = last, clock = Date.now(), noted = noteOf(project, dist), note = readNote(noted);
@@ -169,7 +170,7 @@ async function build(project, dist, options, read = new Set(), serving = false) 
         }
         return std.get(id) ?? null;
     };
-    const result = await tower.module.link({ modules, entries, library, split: !serving });
+    const result = await tower.module.link({ modules, entries, library, split: !serving, open });
     // warnings: those of the app's modules; those of Gerbil's and our own libraries are not the app's to mend
     for (const w of result.warnings)
         if (w.module === null || names.has(w.module))
@@ -213,7 +214,7 @@ async function build(project, dist, options, read = new Set(), serving = false) 
         if (i.dynamic) given.push(`${key} ||= () => import(${JSON.stringify(address(from))});\n`);
         else { imports.push(`import * as m${n} from ${JSON.stringify(address(from))};\n`); given.push(`${key} = m${n};\n`); }
     });
-    const script = result.files.find(f => f.kind === "js").fileName;
+    const script = result.script;
     write("main.js", `// Written by gerbil web: the JavaScript of the app, then the program
 ${imports.join("")}import * as js from ${JSON.stringify("./" + script)};
 const imports = {};
@@ -221,7 +222,7 @@ ${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}
 `);
     write("index.html", app.page.replace(app.tag, () => `<script src="./tower.js"></script><script type="module" src="./main.js"></script>`));
     took("write dist");
-    if (serving) return times;
+    if (serving) return { times, compiled: result.compiled };
 
     console.log(`${dist} written in ${((performance.now() - began) / 1000).toFixed(1)} s`);
 
@@ -328,6 +329,7 @@ async function preview(dist, port, host) {
 
 // The page is served from memory, so that a request never meets a build half written: after a failed one, what the last good one made
 async function serve(project, options, port, host) {
+    const open = options.sealed ? undefined : {};        // what the open build keeps: see link()
     const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), live = { pages: new Set(), error: null }, read = new Set();
     let files = new Map(), seen;
     const tell = () => { for (const page of live.pages) page.write(`data: ${JSON.stringify(live.error)}\n\n`); };
@@ -356,10 +358,10 @@ async function serve(project, options, port, host) {
     const again = async () => {
         const began = performance.now(), clock = Date.now();
         try {
-            const times = await build(project, made, options, read, true);
+            const { times, compiled } = await build(project, made, options, read, true, open);
             files = folderFiles(made);
             live.error = null;
-            console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s: ` +
+            console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s${compiled ? ` (compiled: ${compiled.join(" ") || "nothing"})` : ""}: ` +
                 Object.entries(times).filter(([, v]) => v >= 50).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
         } catch (e) {
             live.error = e.message;
@@ -390,6 +392,7 @@ for (let i = 0; i < args.length; i++) {
     if (args[i] === "-o") dist = args[++i];
     else if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--host") host = args[++i];
+    else if (args[i] === "--sealed") options.sealed = true;
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
     else project = args[i];

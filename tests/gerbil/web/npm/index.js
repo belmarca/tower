@@ -1,5 +1,6 @@
 // link({ modules, entries, library }): a Gerbil web app from the Scheme that gxc made for the target js, to WebAssembly. Two programs in WebAssembly do
 // it, with the text handed over here: link.wasm (../link.ss) and Tower's compiler (dist/compiler.wasm). No native tools.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -69,16 +70,70 @@ async function runLinker(found, entries) {
     return JSON.parse(said.join(""));
 }
 
-async function loadCompiler() {
+let parts;
+async function compilerParts() {
     const { createCompiler, readLibrary } = await load("compiler.mjs");
     const libraryFiles = await readLibrary(at("lib"));
     for (const name of fs.readdirSync(at("work"))) libraryFiles["./" + name] = fs.readFileSync(at("work", name));
-    return createCompiler({ compilerWasm: fs.readFileSync(at("compiler.wasm")), libraryFiles, options: { gambit: true, level: "small", hashedNames: true } });
+    const compilerWasm = await WebAssembly.compile(fs.readFileSync(at("compiler.wasm")));
+    return more => createCompiler({ compilerWasm, libraryFiles, ...more });
+}
+async function loadCompiler() {
+    return (await (parts ||= compilerParts()))({ options: { gambit: true, level: "small", hashedNames: true } });
+}
+
+// An open build, for a page on this machine that changes: a base, which is Gerbil's runtime and std and loads the app's modules, and each module
+// compiled for it on its own. kept, an object of the caller's, holds what was made: only what has other text than the last time is compiled. A
+// change of a module that another one's code depends on (a macro, what gxc inlines) changes the text that gxc makes of that one, so it is
+// compiled, too; all else that could matter is in the base's text, and then all is made anew. null: this program cannot be built so.
+const OPEN_IMPORTS = "(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) (gambit) " +
+    "(except (gambit-syntax) include) (only (tower core) %import-modules))\n";
+const APP_INCLUDE = /^\(include "modules\/(?!gerbil\/|std\/)([^"]*)~0\.scm"\)$/;
+
+async function compileOpen(linked, inputs, kept) {
+    const base = [], modules = [];
+    for (const line of linked.program.split("\n")) {
+        const app = APP_INCLUDE.exec(line);
+        // a part of a module: element~1 and the like are of macros and not here; a name with "-" for "/" must still be one module's
+        if (app) modules.push({ id: app[1], name: "module-" + app[1].replaceAll("/", "-"), text: line + "\n", file: `modules/${app[1]}~0.scm` });
+        else base.push(line);
+    }
+    if (!modules.length || new Set(modules.map(m => m.name)).size !== modules.length) return null;
+    const load = `(%import-modules (list ${modules.map(m => `(string->utf8 "${m.name}.wasm")`).join(" ")}))\n`;
+    const text = OPEN_IMPORTS + base.join("\n") + "\n" + load;
+    const own = new Set(modules.map(m => m.file));
+    const digest = (...all) => { const hash = crypto.createHash("sha256"); for (const x of all) hash.update(x).update("\0"); return hash.digest("hex"); };
+    const baseKey = digest(text, ...Object.entries(inputs).filter(([name]) => !own.has(name)).flat());
+    const create = await (parts ||= compilerParts()), said = [];
+    const run = async (compiler, program, options) => {
+        const made = await compiler.compile(program, options);
+        if (!made.ok) throw Object.assign(new Error("the compiler refused it"), { diagnostics: made.diagnostics });
+        said.push(...made.diagnostics);
+        return made.files;
+    };
+    if (kept.baseKey !== baseKey) {
+        const compiler = await create({ options: { gambit: true, level: "small" } });
+        const files = await run(compiler, text, { name: "app", files: inputs, args: ["--with-modules"] });
+        Object.assign(kept, { baseKey, base: files, compiler: await create({ base: files["app.wasm"], options: { gambit: true, level: "small" } }),
+            modules: new Map() });
+    }
+    const compiled = [];
+    for (const module of modules) {
+        const key = digest(inputs[module.file]);
+        if (kept.modules.get(module.name)?.key !== key) {
+            const files = await run(kept.compiler, module.text, { name: module.name, files: { [module.file]: inputs[module.file] } });
+            kept.modules.set(module.name, { key, files });
+            compiled.push(module.id);
+        }
+    }
+    const made = { ...kept.base };
+    for (const module of modules) Object.assign(made, kept.modules.get(module.name).files);
+    return { made, said, compiled };
 }
 
 // split: false makes no cold file: one file of what runs at the start and later, which compiles faster: for a page on this machine.
 // keep: a directory that gets what the compiler is given, to compile it with native tools as well
-export async function link({ modules, entries, library, keep, split = true }) {
+export async function link({ modules, entries, library, keep, split = true, open }) {
     let last = performance.now();
     const timings = {}, took = name => { const now = performance.now(); timings[name] = now - last; last = now; };
     const found = await collect(modules, entries, library);
@@ -96,6 +151,20 @@ export async function link({ modules, entries, library, keep, split = true }) {
             fs.mkdirSync(path.dirname(path.join(keep, name)), { recursive: true });
             fs.writeFileSync(path.join(keep, name), text);
         }
+    // open: a program that imports files when they are asked for is not built so yet; and what the open build refuses, the sealed one is asked about
+    let opened = null;
+    if (open && !linked.files) {
+        try { opened = await compileOpen(linked, inputs, open); }
+        catch (e) { if (!e.diagnostics) throw e; }
+    }
+    if (opened) {
+        took("compile");
+        const kind = name => name.endsWith(".js") ? "js" : name.endsWith(".wasm") ? "wasm" : "data";
+        const files = Object.keys(opened.made).filter(name => !name.endsWith(".json")).sort()
+            .map(name => ({ fileName: name, source: opened.made[name], kind: kind(name) }));
+        return { files, manifest, preload: ["app.wasm"], script: "app.js", compiled: opened.compiled,
+            imports: linked.imports.map(({ file, ...i }) => ({ ...i, fileName: "app.wasm" })), warnings, errors, timings };
+    }
     const made = await (await (compiler ||= loadCompiler())).compile(linked.program,
         { name: "app", files: inputs, ...(split && { coldList: "cold.txt" }), ...(linked.files && { fileList: "app.files" }) });
     took("compile");
@@ -109,7 +178,7 @@ export async function link({ modules, entries, library, keep, split = true }) {
         files.push({ fileName: stem + ".files.json", source: new TextEncoder().encode(linked.manifest), kind: "data" });
     const has = name => name in made.files;
     return {
-        files, manifest, preload: [program, stem + ".cold.wasm"].filter(has),
+        files, manifest, preload: [program, stem + ".cold.wasm"].filter(has), script: stem + ".js",
         imports: linked.imports.map(({ file, ...i }) => ({ ...i, fileName: file === null ? program : stem + "." + file + ".wasm" })),
         warnings: [...warnings, ...said.filter(d => d.severity !== "error").map(({ severity, ...d }) => d)], errors, timings,
     };

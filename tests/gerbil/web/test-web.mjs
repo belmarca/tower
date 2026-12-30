@@ -7,6 +7,7 @@ import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 
 const [dist, browser = "chromium"] = process.argv.slice(2);
+if (!fs.existsSync(path.join(dist || "", "index.html"))) { console.log(`FAILED: there is no index.html in ${dist}`); process.exit(1); }
 // drive.js without the lines that start the program there: here main.js of dist does
 const drive = fs.readFileSync(path.join(import.meta.dirname, "../webapp/drive.js"), "utf8")
     .replace(/const js = await import\("\/app\.js"\);[\s\S]*?(?=\n\s*const root =)/, "");

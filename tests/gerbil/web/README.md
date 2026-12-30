@@ -52,6 +52,11 @@ the page reloads with the change in a few seconds, and an error of the build is 
 - `src/app.ss` is Gerbil. `(import :std/js)` gives JavaScript: `\x` in infix syntax is the Gerbil `x`, `(js! "..." a)` runs JavaScript.
 - `public/`, if there is one, is copied as it is.
 
+`npm run dev` does not make what `build` makes. It builds an open base once (Gerbil's runtime and std, about 9 MB, only ever on this machine) and each module of the app beside it, so
+that a saved file is compiled alone: about 1 s from the save to the page, which reloads. A change that could make another module stale changes that module's compiled text, and it is compiled
+too; a change under the base makes all anew; what the open build refuses (a module's definition of a name the base has) is built sealed, as by `serve --sealed`. What `serve` shows must be
+what a clean `build` shows: `test-serve-edits.mjs` makes random edits and compares.
+
 `npm run build` writes `dist/`, and `npm run preview` shows it here: put it on any server that sends `.wasm` as `application/wasm`. `serve --port N` changes the port, `--host H` lets
 other machines in (by default only this one). If you use Vite already, stay with it and `gerbil-loader`.
 
