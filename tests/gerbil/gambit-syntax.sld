@@ -137,12 +137,29 @@
           ;; as when JavaScript compiles the text, so it asks tower.js.
           (r7:define file? (let ((head "@host2foreign@(\n")) (and (> n (string-length head)) (string=? (substring text 0 (string-length head)) head))))
           (r7:define (name-char? c) (or (char-alphabetic? c) (char-numeric? c) (memv c '(#\_ #\$ #\.))))
-          (r7:define (imports code)             ; code with $import( for each import(, or #f if it has none
+          ;; The end of a literal at i with the name of a module that $import would leave to import(), a bare name or an address, and a `)' after it; else #f
+          (r7:define (bare code i)
+            (let ((end (string-length code)))
+              (define (starts? k word) (and (<= (+ k (string-length word)) end) (string=? (substring code k (+ k (string-length word))) word)))
+              (and (< i end) (memv (string-ref code i) '(#\" #\'))
+                   (not (or (starts? (+ i 1) "gerbil:") (starts? (+ i 1) "./") (starts? (+ i 1) "../")))
+                   (let loop ((j (+ i 1)))
+                     (cond ((or (>= j end) (memv (string-ref code j) '(#\\ #\newline))) #f)
+                           ((char=? (string-ref code j) (string-ref code i)) (and (starts? (+ j 1) ")") (+ j 1)))
+                           (else (loop (+ j 1))))))))
+          ;; Code with $import( for each import(, or #f if it has none. For a bare name the import() stays, as a second argument: a bundler sees it, and it
+          ;; finds the module from prog.js, where packages are
+          (r7:define (imports code)
             (let ((end (string-length code)))
               (let loop ((i 0) (from 0) (parts '()))
                 (cond ((> (+ i 7) end) (and (pair? parts) (apply string-append (reverse (cons (substring code from end) parts)))))
                       ((and (string=? (substring code i (+ i 7)) "import(") (or (= i 0) (not (name-char? (string-ref code (- i 1))))))
-                       (loop (+ i 7) i (cons "$" (cons (substring code from i) parts))))
+                       (let ((after (bare code (+ i 7))))
+                         (if after
+                             (let ((name (substring code (+ i 7) after)))
+                               (loop (+ after 1) (+ after 1)
+                                     (cons (string-append "$import(" name ", () => import(" name "))") (cons (substring code from i) parts))))
+                             (loop (+ i 7) i (cons "$" (cons (substring code from i) parts))))))
                       (else (loop (+ i 1) from parts))))))
           (and (or (not (has? "await")) (and file? (has? "async")))
                (let loop ((i 0) (parts '()) (used '()))

@@ -12,6 +12,8 @@
 //
 // A program with js bodies (docs/HOST-JS.md) is two files, program.wasm and program.js. Here the second is found next to the first; a page imports it
 // and passes it: import * as js from "./program.js", then tower("program.wasm", { js }).
+// A body's import() of a bare name, a package or an address, is in program.js as written, so a bundler sees it, and finds the module from there; a
+// relative one is found from this file. { imports: { "module id": { "name": what import(name) would give } } } gives them instead.
 // A split program (--cold) is two, program.wasm and program.cold.wasm. A page fetches the second one as soon as it has the first, at low
 // priority, while the program runs; { coldLazy: true } only when it is first needed. { coldTrace: (what, name) => ... } is told "fetch",
 // "wait", with the name of the procedure that made the program wait for it, and "ready". So that the first file comes while this script does,
@@ -191,7 +193,7 @@
         let at = 0;
         return {
             args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldLazy: options.coldLazy, coldTrace: options.coldTrace, debug: options.debug,
-            preload: options.preload, manifest: options.manifest, stem: options.stem,
+            preload: options.preload, manifest: options.manifest, stem: options.stem, imports: options.imports,
             compile: options.compile && ((path, now) => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path)))
                 : options.compile(options.base ? new URL(path, options.base) : path, now ? {} : { priority: "low" })),
             // Side modules: from `files', else from the network, beside the program
@@ -555,8 +557,13 @@
             called: (f, x) => { if (x && typeof x.then === "function") { f.then = true; put(f, x); } else put(f, fromHost(x)); },
             // For a text with import(: the module is found from here, not from prog.js. "gerbil:id" is a module of the program, which the
             // program runs when it is first imported; it sets `modules' for that (%gambit-modules, tests/gerbil/gambit-syntax.sld).
-            import: name => {
-                if (!name.startsWith("gerbil:")) return import(name);
+            // A bare name comes with `own', the import() that prog.js has for it. What the option `imports' gives for a name is taken instead
+            import: (name, own) => {
+                if (!name.startsWith("gerbil:")) {
+                    for (const names of Object.values(host.imports || {}))
+                        if (Object.prototype.hasOwnProperty.call(names, name)) return Promise.resolve(names[name]);
+                    return own ? own() : import(name);
+                }
                 const id = name.slice(7);
                 return texts.modules ? texts.modules(id) : Promise.reject(new Error("no module " + id + " in this program"));
             },

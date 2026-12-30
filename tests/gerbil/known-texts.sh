@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-import-names.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -68,6 +68,20 @@ else echo "an app in several files: FAILED"; paged; exit 1; fi
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-page-files.scm --library "$root/lib/" --wasm --files js-page-files.files --cold nothing -o js-page-files.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 if paged | cmp -s - js-page-files.cold.out; then echo "an app in several files, all cold: ok"
 else echo "an app in several files, all cold: FAILED"; paged; exit 1; fi
+# import() of a literal name: a bare one is in prog.js as written and finds a package from there, unless the option `imports' gives it
+for p in tower-test-bare:bare @tower-test/scoped:scoped; do
+    mkdir -p "$tmp/node_modules/${p%:*}" && echo '{"type": "module", "main": "index.js"}' >"$tmp/node_modules/${p%:*}/package.json"
+    echo "export const word = \"${p#*:}\";" >"$tmp/node_modules/${p%:*}/index.js"
+done
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-import-names.scm --library "$root/lib/" --wasm -o js-import-names.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+named() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-import-names.wasm" 2>&1; }
+if named | cmp -s - js-import-names.out; then echo "import() of bare and relative names: ok"
+else echo "import() of bare and relative names: FAILED"; named; exit 1; fi
+if grep -qF "() => import('tower-test-bare'))" "$tmp/js-import-names.js" && grep -qF '() => import("@tower-test/scoped"))' "$tmp/js-import-names.js" \
+    && ! grep -qF "() => import('./tower.js')" "$tmp/js-import-names.js"; then echo "a bare name stays an import() in prog.js: ok"
+else echo "a bare name stays an import() in prog.js: FAILED"; grep -F 'import(' "$tmp/js-import-names.js"; exit 1; fi
+given=$(timeout 60 node js-import-names.js "$root/runtime/wasm/tower.js" "$tmp/js-import-names.wasm" 2>&1 | head -n 1)
+if [ "$given" = '"given" "scoped" ' ]; then echo "the option imports wins: ok"; else echo "the option imports wins: FAILED: $given"; exit 1; fi
 # What JavaScript and the program hold of each other is released, and only then
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-memory.scm --library "$root/lib/" --wasm -o js-memory.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 if timeout 300 node --max-old-space-size=200 "$root/runtime/wasm/tower.js" "$tmp/js-memory.wasm" >"$tmp/memory.out" 2>&1; then echo "what JavaScript holds is released: ok"
