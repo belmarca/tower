@@ -1,31 +1,74 @@
+#!/usr/bin/env node
 // gerbil web, a prototype, in JavaScript alone: no Gerbil, gxc, gsc or C compiler on the machine.
 //
-//     node web.mjs build [project] [-o dist] --runtime DIR --std DIR
+//     node web.mjs new FOLDER
+//     node web.mjs preview [project] [-o dist] [--port N] [--host H]
+//     node web.mjs build [project] [-o dist] [--runtime DIR --std DIR]
+//     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] [--sealed] [--runtime DIR --std DIR]
 //
 // The project is a folder with index.html; its <script type="module" src="X"> is the app. What X imports of .ss files are the modules that the app
 // starts with; its other imports stay JavaScript. gerbil-scheme compiles the modules (gerbil-loader's compile, with its cache), link() of
 // @mighty-gerbils/tower makes WebAssembly, and dist gets what a page needs. --runtime and --std: the sources of Gerbil's runtime (bootstrap) and std,
-// until gerbil-scheme ships their Scheme.
+// until gerbil-scheme ships their Scheme. serve: the same, then over http on this machine; a file that is saved is built again and the page reloads, and
+// an error of the build is shown in the terminal and on the page. serve makes
+// an open build, to be fast: a base once, then only the changed modules anew (--sealed: as build does). A bundler's user has Vite and gerbil-loader instead.
 import fs from "node:fs";
 import path from "node:path";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
-const usage = () => { console.error("usage: gerbil web build [project] [-o dist] --runtime DIR --std DIR"); process.exit(2); };
+const usage = () => {
+    console.error(`usage: gerbil-web new FOLDER
+       gerbil-web serve [project] [--port N] [--host H]
+       gerbil-web build [project] [-o dist]
+       gerbil-web preview [project] [-o dist] [--port N] [--host H]
+and, where Gerbil's sources are not in the package: --runtime DIR --std DIR`);
+    process.exit(2);
+};
+
 
 // Where a package of the project is, as node finds it from there
 function packageOf(project, name) {
-    const require = createRequire(path.join(project, "package.json"));
-    for (const root of require.resolve.paths(name) || [])
-        if (fs.existsSync(path.join(root, name, "package.json"))) return path.join(root, name);
+    // as the project finds it; else as we do, where the package manager keeps what gerbil-web depends on to itself
+    for (const from of [path.join(project, "package.json"), import.meta.filename])
+        for (const root of createRequire(from).resolve.paths(name) || [])
+            if (fs.existsSync(path.join(root, name, "package.json"))) return path.join(root, name);
     throw new Error(`gerbil web: ${name} is not installed: npm install -D ${name}`);
 }
 async function load(project, name, file) {
     const dir = packageOf(project, name);
     return { dir, module: await import(pathToFileURL(path.join(dir, file)).href) };
+}
+
+// Is file, every link in its path followed, the folder dir or in it?
+function inside(dir, file) {
+    const to = path.relative(fs.realpathSync(dir), fs.realpathSync(file));
+    return to !== ".." && !to.startsWith(".." + path.sep) && !path.isAbsolute(to);
+}
+// The files of public/, which go to dist as they are: [name there, file]. A link that leads out of public/, or public/ out of the project, is left
+// out, and leftOut hears of it: what is published or served is what is in that folder.
+function publicFiles(project, leftOut = () => {}) {
+    const root = path.join(project, "public"), found = [], seen = new Set();
+    const walk = (dir, prefix) => {
+        for (const name of fs.readdirSync(dir).sort()) {
+            const file = path.join(dir, name), stat = fs.statSync(file, { throwIfNoEntry: false });
+            if (!stat) continue;
+            if (!inside(root, file)) { leftOut(file); continue; }
+            if (stat.isFile()) found.push([prefix + name, file]);
+            else if (stat.isDirectory() && !seen.has(fs.realpathSync(file))) { seen.add(fs.realpathSync(file)); walk(file, prefix + name + "/"); }
+        }
+    };
+    if (fs.existsSync(root)) {
+        if (inside(project, root)) walk(root, "");
+        else leftOut(root);
+    }
+    return found;
 }
 
 // A build reads files and writes dist. What it read and wrote is noted with one digest, so that a build with nothing changed does nothing: the
@@ -42,10 +85,7 @@ function digestOf(project, options, files) {
         const stat = fs.statSync(path.join(packageOf(project, "@mighty-gerbils/tower"), file));
         add(file, `${stat.size} ${stat.mtimeMs}`);
     }
-    const open = path.join(project, "public");
-    if (fs.existsSync(open))
-        for (const name of fs.readdirSync(open, { recursive: true }).sort())
-            if (fs.statSync(path.join(open, name)).isFile()) add("public/" + name, read(path.join(open, name)));
+    for (const [name, file] of publicFiles(project)) add("public/" + name, read(file));
     for (const file of files) add(file, read(file));
     return hash.digest("hex");
 }
@@ -78,15 +118,19 @@ function appOf(project) {
     return { page, tag: tag[0], script, entries, others };
 }
 
-async function build(project, dist, options) {
+// What it read is added to read, which keeps it when the build fails, too. serving: no sizes, and nothing is noted.
+async function build(project, dist, options, read = new Set(), serving = false, open = undefined) {
     const times = {};
     let last = performance.now();
     const began = last, clock = Date.now(), noted = noteOf(project, dist), note = readNote(noted);
-    if (note.files && unchanged(dist, note, digestOf(project, options, note.files))) {
+    if (!serving && note.files && unchanged(dist, note, digestOf(project, options, note.files))) {
         console.log(`nothing changed: ${dist} is as it was (${((performance.now() - began) / 1000).toFixed(2)} s)`);
         return;
     }
-    const read = new Set([path.join(project, "index.html")]);
+    read.add(path.join(project, "index.html"));
+    // the compiler and std take long the first time: say that something happens
+    if (!fs.existsSync(path.join(project, "node_modules/.cache/gerbil-loader")))
+        console.log("gerbil web: compiling; the first build of a project takes some tens of seconds");
     const took = name => { const now = performance.now(); times[name] = (times[name] || 0) + now - last; last = now; };
     const loader = await load(project, "gerbil-loader", "dist/compile.js"), tower = await load(project, "@mighty-gerbils/tower", "index.js");
     const compile = file => loader.module.compile(file, { target: "wasm" });
@@ -126,8 +170,11 @@ async function build(project, dist, options) {
         }
         return std.get(id) ?? null;
     };
-    const result = await tower.module.link({ modules, entries, library });
-    for (const w of result.warnings) console.error(`gerbil web: ${names.get(w.module) ?? w.module}: warning: ${w.message}`);
+    const result = await tower.module.link({ modules, entries, library, split: !serving, open });
+    // warnings: those of the app's modules; those of Gerbil's and our own libraries are not the app's to mend
+    for (const w of result.warnings)
+        if (w.module === null || names.has(w.module))
+            console.error(`gerbil web: ${names.has(w.module) ? names.get(w.module) + ": " : ""}warning: ${w.message}`);
     if (result.errors.length)
         throw new Error(result.errors.map(e => `gerbil web: ${names.get(e.module) ?? e.module}: ${e.message}`).join("\n"));
     last = performance.now();
@@ -137,7 +184,8 @@ async function build(project, dist, options) {
     fs.rmSync(dist, { recursive: true, force: true });
     fs.mkdirSync(dist, { recursive: true });
     const write = (name, bytes) => { fs.mkdirSync(path.dirname(path.join(dist, name)), { recursive: true }); fs.writeFileSync(path.join(dist, name), bytes); };
-    if (fs.existsSync(path.join(project, "public"))) fs.cpSync(path.join(project, "public"), dist, { recursive: true });
+    for (const [name, file] of publicFiles(project, file => console.error(`gerbil web: warning: ${file} leads out of public/: left out`)))
+        write(name, fs.readFileSync(file));
     for (const f of result.files) write(f.fileName, f.source);
     write("tower.js", fs.readFileSync(path.join(tower.dir, "dist/tower.js")));
 
@@ -145,7 +193,7 @@ async function build(project, dist, options) {
     const copied = new Set();
     const copy = file => {
         const name = path.relative(project, file).split(path.sep).join("/");
-        if (name.startsWith("..")) throw new Error(`gerbil web: ${file} is not in the project`);
+        if (name.startsWith("..") || !inside(project, file)) throw new Error(`gerbil web: ${file} is not in the project`);
         if (!copied.has(file)) {
             copied.add(file);
             const bytes = fs.readFileSync(file);
@@ -166,7 +214,7 @@ async function build(project, dist, options) {
         if (i.dynamic) given.push(`${key} ||= () => import(${JSON.stringify(address(from))});\n`);
         else { imports.push(`import * as m${n} from ${JSON.stringify(address(from))};\n`); given.push(`${key} = m${n};\n`); }
     });
-    const script = result.files.find(f => f.kind === "js").fileName;
+    const script = result.script;
     write("main.js", `// Written by gerbil web: the JavaScript of the app, then the program
 ${imports.join("")}import * as js from ${JSON.stringify("./" + script)};
 const imports = {};
@@ -174,6 +222,7 @@ ${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}
 `);
     write("index.html", app.page.replace(app.tag, () => `<script src="./tower.js"></script><script type="module" src="./main.js"></script>`));
     took("write dist");
+    if (serving) return { times, compiled: result.compiled };
 
     console.log(`${dist} written in ${((performance.now() - began) / 1000).toFixed(1)} s`);
 
@@ -205,17 +254,171 @@ ${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}
     console.log("  " + Object.entries(times).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
 }
 
+// What a page of serve runs besides the app: it reloads after a build, and shows the errors of one that failed
+const RELOAD = `<script>
+new EventSource("/@gerbil-web").onmessage = event => {
+    const error = JSON.parse(event.data);
+    if (error === null) return location.reload();
+    const show = document.getElementById("gerbil-web-error") || document.body.appendChild(document.createElement("pre"));
+    show.id = "gerbil-web-error";
+    show.style.cssText = "position:fixed;inset:0;margin:0;padding:1em;overflow:auto;z-index:2147483647;background:#200;color:#fdd;white-space:pre-wrap";
+    show.textContent = error;
+};
+</script>`;
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".json": "application/json",
+                ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".txt": "text/plain" };
+
+// serve makes no cold file: the page is on this machine, and the compiler has less to do.
+// The files of a folder, by the address of each. A link is no file of it.
+const folderFiles = dir => new Map(fs.readdirSync(dir, { recursive: true }).filter(name => fs.lstatSync(path.join(dir, name)).isFile())
+    .map(name => ["/" + name.split(path.sep).join("/"), fs.readFileSync(path.join(dir, name))]));
+
+// Answers over http with files(), a map as of folderFiles: this machine only, unless --host says otherwise; the next port if that one is taken.
+// live, for serve: the pages that want to hear of builds, and the error of the last one.
+async function answer(port, host, files, live) {
+    // Only requests that name this server: a page of another site whose name points here (DNS rebinding) sends its own name, and gets nothing.
+    // Where all addresses are served, any address as a number, and the machine's name.
+    const everywhere = host === "0.0.0.0" || host === "::";
+    const names = new Set(["localhost", "127.0.0.1", "[::1]", (net.isIPv6(host) ? `[${host}]` : host).toLowerCase(),
+        ...(everywhere ? [os.hostname().toLowerCase()] : [])]);
+    const ours = asked => {
+        const m = /^(\[[^\]]*\]|[^:\[\]]*)(?::(\d+))?$/.exec(asked ?? "");
+        if (!m || Number(m[2] ?? 80) !== server.address().port) return false;
+        const name = m[1].toLowerCase();
+        return names.has(name) || everywhere && net.isIP(name.replace(/^\[|\]$/g, "")) > 0;
+    };
+    const server = http.createServer((request, response) => {
+        if (!ours(request.headers.host)) { response.writeHead(403).end("not this server's name"); return; }
+        let url, asked;
+        try { url = new URL(request.url, "http://localhost"); asked = decodeURIComponent(url.pathname); }
+        catch { response.writeHead(400).end("bad address"); return; }
+        if (live && url.pathname === "/@gerbil-web") {
+            response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+            response.write("retry: 500\n\n");
+            live.pages.add(response);
+            if (live.error !== null) response.write(`data: ${JSON.stringify(live.error)}\n\n`);
+            request.on("close", () => live.pages.delete(response));
+            return;
+        }
+        // only what is in files(), by its name there: no path of the request is looked up in the file system
+        const name = asked === "/" ? "/index.html" : asked;
+        let body = files().get(name);
+        if (live && name === "/index.html")
+            body = Buffer.from((body ?? "<!doctype html><body></body>").toString().replace(/<\/body>|$/, at => RELOAD + at));
+        if (body === undefined) { response.writeHead(404).end("not found"); return; }
+        response.writeHead(200, { "content-type": TYPES[path.extname(name)] ?? "application/octet-stream", "cache-control": "no-store" });
+        response.end(body);
+    });
+    await new Promise((resolve, reject) => {
+        let tries = 0;
+        server.on("error", e => e.code === "EADDRINUSE" && ++tries < 20 ? server.listen(++port, host) : reject(e));
+        server.on("listening", resolve);
+        server.listen(port, host);
+    });
+    const at = everywhere ? "127.0.0.1" : net.isIPv6(host) ? `[${host}]` : host;
+    console.log(`http://${at}:${server.address().port}/`);
+}
+
+// What build wrote to dist, as a server would give it, to see it before it goes to one
+async function preview(dist, port, host) {
+    if (!fs.existsSync(path.join(dist, "index.html"))) throw new Error(`gerbil web: there is no index.html in ${dist}: build first`);
+    const files = folderFiles(dist);
+    await answer(port, host, () => files);
+    await new Promise(() => {});
+}
+
+// The page is served from memory, so that a request never meets a build half written: after a failed one, what the last good one made
+async function serve(project, options, port, host) {
+    const open = options.sealed ? undefined : {};        // what the open build keeps: see link()
+    const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), live = { pages: new Set(), error: null }, read = new Set();
+    let files = new Map(), seen;
+    const tell = () => { for (const page of live.pages) page.write(`data: ${JSON.stringify(live.error)}\n\n`); };
+    // Each file that the last builds read, and those of public/, with its time and size
+    const state = () => {
+        const list = [...read, ...publicFiles(project).map(([, file]) => file)];
+        return new Map(list.map(file => {
+            const stat = fs.statSync(file, { throwIfNoEntry: false });
+            return [file, stat ? `${stat.mtimeMs} ${stat.size}` : ""];
+        }));
+    };
+    // A save is heard of at once where fs.watch works on the folders of those files; the look every 200 ms finds it where it does not (a network
+    // folder, a system out of watches)
+    const watched = new Map();
+    let wake = () => {};
+    const watch = () => {
+        for (const dir of new Set([...seen.keys()].map(file => path.dirname(file)))) {
+            if (watched.has(dir)) continue;
+            try { watched.set(dir, fs.watch(dir, () => wake()).on("error", () => {})); } catch { /* the look finds it */ }
+        }
+    };
+    const change = () => new Promise(resolve => {
+        const timer = setTimeout(resolve, 200);
+        wake = () => { clearTimeout(timer); setTimeout(resolve, 10); };        // a moment for the rest of the save
+    });
+    const again = async () => {
+        const began = performance.now(), clock = Date.now();
+        try {
+            const { times, compiled } = await build(project, made, options, read, true, open);
+            files = folderFiles(made);
+            live.error = null;
+            console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s${compiled ? ` (compiled: ${compiled.join(" ") || "nothing"})` : ""}: ` +
+                Object.entries(times).filter(([, v]) => v >= 50).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
+        } catch (e) {
+            live.error = e.message;
+            console.error(live.error);
+        }
+        seen = state();
+        // saved while we built: once more
+        for (const [file, at] of seen) if (parseFloat(at) > clock) seen.set(file, "?");
+        tell();
+    };
+    await again();
+    await answer(port, host, () => files, live);
+    for (;;) {
+        watch();
+        await change();
+        const now = state();
+        const changed = [...now].filter(([file, at]) => seen.get(file) !== at).map(([file]) => file);
+        const gone = [...seen.keys()].filter(file => !now.has(file));
+        if (!changed.length && !gone.length) continue;
+        console.log(`changed: ${[...changed, ...gone].map(file => path.relative(project, file)).join(", ")}`);
+        await again();
+    }
+}
+
 const args = process.argv.slice(2), options = {};
-let command, project = ".", dist;
+let command, project = ".", dist, port = 8080, host = "127.0.0.1";
 for (let i = 0; i < args.length; i++) {
     if (args[i] === "-o") dist = args[++i];
+    else if (args[i] === "--port") port = Number(args[++i]);
+    else if (args[i] === "--host") host = args[++i];
+    else if (args[i] === "--sealed") options.sealed = true;
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
     else project = args[i];
 }
-if (command !== "build" || !options.runtime || !options.std) usage();
+if (command === "new") {
+    if (project === ".") usage();
+    // beside us in Tower's tree, else the package
+    const own = new URL("./create/create.mjs", import.meta.url);
+    const { create } = await import(fs.existsSync(own) ? own.href : "create-gerbil-web");
+    try { create(path.resolve(project)); } catch (e) { console.error(e.message); process.exit(1); }
+    process.exit(0);
+}
+if (command === "preview") {
+    project = path.resolve(project);
+    try { await preview(path.resolve(project, dist ?? "dist"), port, host); } catch (e) { console.error(e.message); process.exit(1); }
+}
+// the sources that the package carries
+for (const name of ["runtime", "std"])
+    if (!options[name] && fs.existsSync(path.join(import.meta.dirname, name, name === "std" ? "js.ss" : "mop~0.scm")))
+        options[name] = path.join(import.meta.dirname, name);
+if (command !== "build" && command !== "serve" || !options.runtime || !options.std) usage();
 project = path.resolve(project);
+if (!fs.existsSync(path.join(project, "index.html"))) { console.error(`gerbil web: there is no index.html in ${project}`); process.exit(1); }
 process.chdir(project);                 // the compiler keeps its cache in the node_modules of the folder that we are in
-try { await build(project, path.resolve(dist ?? "dist"), options); }
-catch (e) { console.error(e.message); process.exit(1); }
+try {
+    if (command === "serve") await serve(project, options, port, host);
+    else await build(project, path.resolve(dist ?? "dist"), options);
+} catch (e) { console.error(e.message); process.exit(1); }
 process.exit(0);

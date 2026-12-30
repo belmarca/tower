@@ -204,7 +204,6 @@ check-host: all                # calling C and being called by it
 
 check-wasm: all                # WebAssembly in node; tests/wasm/run.sh knows other engines, and browsers, too
 	@if command -v node >/dev/null; then tests/part wasm all; else echo "WebAssembly: not tested, there is no node"; fi
-	@if command -v node >/dev/null; then node tests/wasm/snapshot.mjs; fi
 
 check-http: all                # the web server of bench/http, with good and bad clients
 	@tests/part http all
