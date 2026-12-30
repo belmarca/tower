@@ -1,5 +1,6 @@
-;;; In a page, what an event starts, and the program's start, run without a turn of the event loop until they wait or end, so that nothing half made
-;;; is drawn; one that computes for long has a turn now and then. Elsewhere, and after a wait, turns come as js-breathe.scm has them.
+;;; In a page, what an event starts runs without a turn of the event loop until it waits or ends, so that nothing half made is drawn; one that
+;;; computes for long has a turn now and then. The program's start, anything elsewhere, and after a wait: turns come as js-breathe.scm has them.
+;;; So what the start asks for is answered while it computes.
 ;;; What this prints is in js-handler.out: #t for what is as it should be, wherever it runs.
 (define-host (watch) void (js "globalThis.ticks = 0; const tick = () => { ticks++; globalThis.ticking = setTimeout(tick, 0); }; tick();"))
 (define-host (ticks) int (js "globalThis.ticks | 0"))
@@ -18,7 +19,12 @@
 (define (free n) (> n 8))
 (current-thread)
 (watch)
-(show 'start (held (turns)))
+(show 'start (free (turns)))
+(define answered #f)
+(define asked (now))
+(later (lambda () (set! answered (- (now) asked))))         ; an answer after 10 ms, while the start computes
+(turns)
+(show 'answered-in-the-start (and answered (< answered 60)))
 (sleep 0.001)
 (show 'after-a-wait (free (turns)))
 (define done (new-channel))
