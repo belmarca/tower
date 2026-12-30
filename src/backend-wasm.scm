@@ -925,7 +925,7 @@
   (set! array-of-closures (image-data c-image))
   (set! image-noted-array (and (wasm-moving?) (image-data c-image))) (set! image-starts '())
   (forget-inlined!)
-  (set! image-names-later? (and no-eval? (not wasm-with-modules?) (not wasm-side-module)))
+  (set! image-names-later? (and no-eval? (not wasm-with-modules?) (not wasm-side-module) (not (wasm-splitting?))))
   (set! image-mentioned (make-table)) (set! image-unnamed '()) (set! wasm-assigned (make-table))
   (set! image-described (make-table)) (set! image-described-symbols '()) (set! wasm-names-from 0) (set! wasm-names-to 0)
   (set! image-described-array #f)
