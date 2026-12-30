@@ -13,9 +13,9 @@ WebAssembly.instantiate = (module, imports) => instantiate(module, imports).then
     return made;
 });
 </script><script src="/tower.js"></script><script type="module">
-const said = [], report = l => fetch("/report", { method: "POST", body: JSON.stringify(l) });
+const said = [], printed = [], report = l => fetch("/report", { method: "POST", body: JSON.stringify(l) });
 try {
-    tower("/${name}.wasm", { js: import("/${name}.js"), write() {}, coldLazy: true, coldTrace: (what, procedure) => { if (what === "wait") said.push("wait " + procedure); } })
+    tower("/${name}.wasm", { js: import("/${name}.js"), write(fd, bytes) { if (fd === 2) printed.push(...bytes); }, coldLazy: true, coldTrace: (what, procedure) => { if (what === "wait") said.push("wait " + procedure); } })
         .catch(e => report({ failed: String(e && e.stack || e) }));
     const root = n => document.querySelector(n).shadowRoot;
     for (let i = 0; !(root("todo-counter")?.querySelector("button") && root("todo-list")?.querySelector("p.tip")); i++) {
@@ -29,7 +29,7 @@ try {
         names.forEach((n, i) => { if (n && seen[i]) said.push((seen[i] & 2 ? "!" : "") + n); });
     }
     report({ said });
-} catch (e) { report({ failed: String(e && e.stack || e) }); }
+} catch (e) { report({ failed: String(e && e.stack || e) + "\\n" + new TextDecoder().decode(new Uint8Array(printed)).slice(0, 2000) }); }
 </script>`;
 const server = http.createServer((request, response) => {
     if (request.method === "POST") {
