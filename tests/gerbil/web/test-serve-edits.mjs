@@ -21,7 +21,7 @@ function files() {
     let { element, counter, todo } = original;
     if (s.macro) {
         element = replace(element, "(export define-element", `(export shout define-element`) + `\n(defrules shout () ((_ s) (string-append s "${s.macro} ")))\n`;
-        counter = replace(counter, `"clicked "`, `(shout "clicked ")`);
+        counter = replace(counter, `"clicked "`, `,(shout "clicked ")`);
     }
     if (s.text) element = replace(element, "((string? tree) [tree])", `((string? tree) [(string-append tree "${"·".repeat(s.text)}")])`);
     if (s.button) counter = replace(counter, `" times"`, `" times ${s.button}"`);
