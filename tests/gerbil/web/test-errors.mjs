@@ -19,19 +19,30 @@ const cases = [
     ["tabs before the column", "todo.ss", "\t\t(def (t) (nope))\n", 1, 13],
     ["beyond the BMP before the column", "todo.ss", '(def (u) (list "\u{1F600}\u{1F600}" nope))\n', 1, 21],
     ["CRLF lines", "todo.ss", "(def (c)\r\n  (nope))\r\n", 2, 4],
+    // where gerbil-scheme's LOCATE (its branch scheme-error-location) finds a place that the compiler's error does not have; asserted when
+    // TEST_ERRORS_ALL is set, else only said: gxc as WebAssembly has them only with an image made from a Gerbil with that branch
+    ["a missing import", "todo.ss", '(import "./nope")\n', 1, 9, undefined, undefined, true],
+    ["a missing import in only-in", "todo.ss", '(import (only-in "nope" a))\n', 1, 18, undefined, undefined, true],
+    ["a missing import that is exported", "todo.ss", '(export (import: "nope"))\n', 1, 18, undefined, undefined, true],
+    ["a missing import of an imported file", "element.ss", '(import "./nope")\n', 1, 9, undefined, undefined, true],
+    ["raised while expanding", "todo.ss", '(begin-syntax (error "bad"))\n', 1, 15, undefined, undefined, true],
+    ["a name of a macro", "todo.ss", "(defrules em () ((_ a) (nope a)))\n(def x1 1)\n  (def y (em 1))\n", 3, 10, undefined, undefined, true],
+    ["a name of a macro of a macro", "todo.ss", "(defrules en () ((_ a) (nope a)))\n(defrules em () ((_ a) (en a)))\n(def y (em 1))\n", 3, 8,
+     undefined, undefined, true],
 ];
 const originals = new Map(["todo.ss", "element.ss"].map(n => [n, fs.readFileSync(file(n), "utf8")]));
 let failed = 0;
 try {
-    for (const [name, at, added, line, column, line2, column2] of cases) {
+    for (const [name, at, added, line, column, line2, column2, later] of cases) {
         for (const [n, text] of originals) fs.writeFileSync(file(n), text);
         const before = originals.get(at);
         fs.writeFileSync(file(at), before + added);
         const built = spawnSync(process.execPath, [web, "build", project, "-o", "dist-errors", ...more], { encoding: "utf8" });
         const said = built.stderr, place = (l, c) => `src${path.sep}${at}:${before.split("\n").length - 1 + l}:${c}: error`, want = place(line, column);
         const first = said.split("\n")[0], right = built.status !== 0 && (first === want || line2 !== undefined && first === place(line2, column2));
-        if (!right) failed++;
-        console.log(`${right ? "ok" : "DIFFERS"}: ${name}${right ? "" : `: expected ${want}`}`);
+        const asked = !later || process.env.TEST_ERRORS_ALL;
+        if (!right && asked) failed++;
+        console.log(`${right ? "ok" : asked ? "DIFFERS" : "not yet"}: ${name}${right ? "" : `: expected ${want}`}`);
         console.log(said.split("\n").slice(0, 6).map(l => "    " + l).join("\n"));
     }
 } finally {

@@ -72,6 +72,8 @@ gambit-scheme and gerbil-loader are not loaded, and need not be installed. DIR i
 generated numbers and line layout. It does not yet build with a Gerbil that has `gerbil/compiler/js` (newer than 72a47718a): that reads Gambit's own library as std/js is compiled.
 
 An error in a source file is shown as file:line:column, the line with a mark under the column, then the message, in the terminal and on the page. Lines
-and columns count from 1, the column in characters. With `--gxc` this is so as it is; the JavaScript way needs gerbil-scheme to say where (its branch
-scheme-error-location). `test-errors.mjs` tries it. Some errors have no place (a relative import of a file that is not there, an error raised while
-expanding), and for a form that is not closed gxc as WebAssembly says where the file ends, not where the form starts.
+and columns count from 1, the column in characters. The places are those of gerbil-scheme's LOCATE (its branch scheme-error-location): the JavaScript way
+needs a gerbil-scheme with that branch; `tests/gerbil/gxc/build.sh` puts the same code into the image when the Gerbil it is given has it, and until then
+gxc-driver.ss finds places with its own, which has none for a relative import of a file that is not there or a name from a macro's template. With gxc as
+WebAssembly an error raised while expanding has no place, and a form that is not closed is said to be where the file ends, not where the form starts.
+`test-errors.mjs` tries it; with `TEST_ERRORS_ALL` set it asserts the places that only LOCATE finds.

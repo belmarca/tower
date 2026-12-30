@@ -75,16 +75,33 @@
        (gxc#compile-module (cadr form) [target: 'js output-dir: (caddr form) keep-scm: #t optimize: #t generate-ssxi: #t invoke-gsc: #f]))
      (reply 'ok '()))))
 
+;; LOCATE of gerbil-scheme's compile.js, where the image's build took it from the Gerbil (locate.scm), so that both ways find places with the same
+;; code. It is (located procedure file argument ...), and (located #f) says the place as a vector. Without it, locate above.
+(def located
+  (let (file (path-expand "locate.scm" (getenv "GERBIL_HOME" ".")))
+    (and (file-exists? file) (eval (call-with-input-file file read)))))
+
+;; thunk, about the file; fail has the exception and the place or #f
+(def (with-place file fail thunk)
+  (if located
+    (with-catch (lambda (e) (fail e (let (found (located #f)) (and found (vector->list found)))))
+                (lambda () (located (lambda (file) (thunk)) file)))
+    (let (found #f)
+      (with-catch
+       (lambda (e) (fail e found))
+       (lambda ()
+         ;; the place is taken where the error is raised: with-catch adds a backtrace to what is raised again
+         (with-exception-handler
+          (lambda (e) (set! found (with-catch false (cut locate e))) (raise e))
+          thunk))))))
+
 (let loop ()
   (let (line (read-line))
     (unless (eof-object? line)
-      (let (found #f)
-        (with-catch
-         (lambda (e) (reply 'error (cons (call-with-output-string (lambda (port) (display-exception e port)))
-                                         (if found (list (car found) (number->string (cadr found)) (number->string (caddr found))) '()))))
-         (lambda ()
-           ;; the place is taken where the error is raised: with-catch adds a backtrace to what is raised again
-           (with-exception-handler
-            (lambda (e) (set! found (with-catch false (cut locate e))) (raise e))
-            (lambda () (request (read (open-input-string line))))))))
+      (let (form (read (open-input-string line)))
+        (with-place (cadr form)
+         (lambda (e found)
+           (reply 'error (cons (call-with-output-string (lambda (port) (display-exception e port)))
+                               (if found (list (car found) (number->string (cadr found)) (number->string (caddr found))) '()))))
+         (lambda () (request form))))
       (loop))))
