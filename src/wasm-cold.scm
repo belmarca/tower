@@ -256,18 +256,60 @@
 (define (wasm-table-item? i)
   (and (eq? (car i) 'define)
        (match (caddr i) (('quote v) (and (vector? v) (>= (vector-length v) wasm-table-length))) (_ #f))))
+;; A line "-PREFIX*" makes cold what of the names under PREFIX nothing else says: a list of "-name" lines alone, which has all
+;; else hot, can so leave out a library of which a program calls little, as "-std/*". What the top level calls by name, and what
+;; that calls, stays hot: a start would wait for it.
+(define (wasm-prefix-line? l)
+  (and (> (string-length l) 2) (char=? (string-ref l 0) #\-) (char=? (string-ref l (- (string-length l) 1)) #\*)))
+(define (wasm-under-prefix? name prefix-lines)
+  (any (lambda (l) (string-prefix? (substring l 1 (- (string-length l) 1)) name)) prefix-lines))
 ;; Is the procedure of this name hot by the list? As `wasm-read-profile' and `wasm-cold-procedures' take it.
 (define (wasm-hot-by-list)
   (if wasm-cold-record?
       (lambda (name) #f)
       (let* ((lines (filter (lambda (l) (not (string=? l ""))) (map string-trim (string-split (read-file wasm-cold-names) #\newline))))
              (only-cold? (every (lambda (l) (char=? (string-ref l 0) #\-)) lines))
+             (prefixes (filter wasm-prefix-line? lines))
              (said (make-table)))
         (for-each (lambda (l) (table-set! said l #t)) lines)
         (lambda (name)
           (if only-cold?
-              (not (table-ref said (string-append "-" name) #f))
+              (not (or (table-ref said (string-append "-" name) #f) (wasm-under-prefix? name prefixes)))
               (or (table-ref said name #f) (table-ref said (string-append "!" name) #f)))))))
+;; A table is then fetched once where a way reads it more than once, not at each read: where every way through an expression reads it, and it is
+;; read twice or more there, its value goes into a variable. Only there: a way that reads no table, say that of ASCII, waits for no file.
+(define (wasm-table-read x)             ; the name of the table if x reads one (wasm-defer-tables), else #f
+  (and (pair? x) (eq? (car x) 'call) (null? (cddr x)) (pair? (cadr x)) (memq (car (cadr x)) '(global %global)) (cadr (cadr x))))
+(define (wasm-parts x)                  ; the expressions in x which are evaluated as part of it
+  (case (car x)
+    ((quote global %global lambda) '())
+    ((let letrec) (append (map cadr (cadr x)) (list (caddr x))))
+    ((set-local! set-global!) (list (caddr x)))
+    ((prim hint) (cddr x))
+    (else (cdr x))))
+(define (wasm-always-reads? name x)
+  (and (pair? x)
+       (or (eq? (wasm-table-read x) name)
+           (if (eq? (car x) 'if)
+               (or (wasm-always-reads? name (cadr x))
+                   (and (pair? (cdddr x)) (wasm-always-reads? name (caddr x)) (wasm-always-reads? name (cadddr x))))
+               (any (lambda (p) (wasm-always-reads? name p)) (wasm-parts x))))))
+(define (wasm-reads-of name x)
+  (cond ((not (pair? x)) 0)
+        ((eq? (wasm-table-read x) name) 1)
+        (else (apply + (map (lambda (p) (wasm-reads-of name p)) (wasm-parts x))))))
+(define (wasm-fetch-once names x)
+  (cond ((or (not (pair? x)) (memq (car x) '(quote global %global))) x)
+        ((and (not (eq? (car x) 'begin))        ; (a begin may hold what says how a procedure is compiled)
+              (find (lambda (name) (and (wasm-always-reads? name x) (> (wasm-reads-of name x) 1))) names))
+         => (lambda (name)
+              (let ((v (new-var name)))
+                (define (use y)
+                  (cond ((eq? (wasm-table-read y) name) v)
+                        ((or (not (pair? y)) (memq (car y) '(quote global %global lambda))) y)
+                        (else (map-core use y))))
+                (list 'let (list (list v (list 'call (list 'global name)))) (wasm-fetch-once names (use x))))))
+        (else (map-core (lambda (y) (wasm-fetch-once names y)) x))))
 ;; kept: names that must stay variables. The value is (library . program).
 (define (wasm-defer-tables library program kept)
   (define items (append library program))
@@ -298,7 +340,8 @@
       (if (and (eq? (car i) 'define) (table-ref tables (cadr i) #f))
           (list 'define (cadr i)
                 (list 'lambda (cadr i) '() #f (list 'begin '(prim %inlining '0) (caddr i)) (cons #f #f)))
-          (reads i)))
+          (let ((r (reads i)))
+            (if (equal? r i) i (wasm-fetch-once (table-keys tables) r)))))      ; only where there is a read to place
     (cons (map item library) (map item program))))
 
 (define (wasm-read-profile candidates)
@@ -326,7 +369,8 @@
   (define (group key)
     (if (not groups) (set! groups (wasm-name-groups candidates)))
     (table-ref groups key '()))
-  (define lines (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
+  (define all-lines (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
+  (define lines (remove wasm-prefix-line? all-lines))
   (define moved
     (wasm-moved-names candidates
                       (map (lambda (l) (if (memv (string-ref l 0) '(#\- #\!)) (substring l 1 (string-length l)) l))
@@ -405,7 +449,11 @@
                       (map string-trim (string-split (read-file starts) #\newline))))))
   ;; A list of "-name" lines alone says what is cold, and all else is hot: for what a library knows of all programs.
   (if (and only-cold? (> names 0))
-      (for-each (lambda (name) (if (not (table-ref forced name #f)) (table-set! hot name #t))) (table-keys candidates)))
+      (let ((prefixes (filter wasm-prefix-line? all-lines)))
+        (for-each (lambda (name)
+                    (if (not (or (table-ref forced name #f) (wasm-under-prefix? name prefixes) (wasm-of-unnamed-method? name)))
+                        (table-set! hot name #t)))
+                  (table-keys candidates))))
   (for-each (lambda (key)
               (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) (group key)))
             (table-keys doubtful))
@@ -435,7 +483,17 @@
               (if (wasm-inside? name (lambda (p) (and (not (string=? p "%main")) (member p during-calls))))
                   (begin (table-set! hot name #t) (table-delete! forced name))))
             (table-keys candidates))
-  (cons hot forced))
+  (cons hot (cons forced (if only-cold? (filter wasm-prefix-line? all-lines) '()))))
+
+;; Is it a procedure that only unnamed methods lead to, or one inside such a procedure? See note-unnamed-methods! in r7rs-compile.scm.
+;; The table has all top-level procedures: a "/" may be part of a name, as in hash-table-ref/default, so the longest known one decides.
+(define (wasm-of-unnamed-method? name)
+  (let loop ((i (string-length name)))
+    (and (> i 0)
+         (let ((known (if (or (= i (string-length name)) (char=? (string-ref name i) #\/))
+                          (table-ref wasm-method-colds (substring name 0 i) 'none)
+                          'none)))
+           (if (eq? known 'none) (loop (- i 1)) known)))))
 
 ;; Is the procedure of that name a lambda lexically inside one for which outer? is true? Their names are outer/inner.
 (define (wasm-inside? name outer?)
@@ -453,7 +511,8 @@
 (define (wasm-cold-procedures candidates procs functions not-a-procedure?)
   (define profile (wasm-read-profile candidates))
   (define hot (car profile))
-  (define forced (cdr profile))
+  (define forced (cadr profile))
+  (define prefixes (cddr profile))
   (define callees (make-table))           ; procedure -> names of the procedures that its functions call
   (define roots (map symbol->string (append wasm-raising wasm-never-cold wasm-rooted)))
   (for-each (lambda (f)
@@ -490,6 +549,16 @@
             (for-each (lambda (name) (table-set! path name #t) (table-set! never name #t)) more)
             (for-each (lambda (name) (for-each (lambda (c) (table-set! never c #t)) (table-ref callees name '()))) more)
             (again)))))
+    ;; under a "-PREFIX*" line: what the top level calls by name, and what that calls, is hot
+    (if (pair? prefixes)
+        (let ((seen (make-table)))
+          (let visit ((l (filter (lambda (name) (or (string=? name "%main") (string-prefix? "%main/" name))) (table-keys callees))))
+            (for-each (lambda (name)
+                        (if (not (table-ref seen name #f))
+                            (begin (table-set! seen name #t)
+                                   (if (wasm-under-prefix? name prefixes) (table-set! hot name #t))
+                                   (visit (table-ref callees name '())))))
+                      l))))
     (let ((where (make-table)))
       (for-each (lambda (name)
                   (if (not (table-ref never name #f))
@@ -557,16 +626,31 @@
   (or (eq? f (table-ref wasm-named '$apply-many #f)) (string-suffix? " (any arguments)" (wasm-function-name f))))
 (define wasm-stubbed '())                ; the functions that got a stub, for the .slots file
 (define (wasm-make-stub! f file)
-  (let* ((signature (wasm-function-signature f)) (slot (wasm-slot-of f)) (there (wasm-there-global file))
+  (let* ((signature (wasm-function-signature f))
          (parameters (map (lambda (i) `(local.get ,i)) (iota (- (string-length signature) 1)))))
     (set! wasm-stubbed (cons f wasm-stubbed))
-    (wasm-define-function! f '() '()
-      `((if (i32.eqz (global.get ,there))
-            ((if (i32.eqz (call $wasm-cold-now (i ,file)))
-                 ((return_call ,(if (wasm-general-function? f) (wasm-runtime-function '$cold-general) (wasm-cold-save-function signature))
-                               ,@parameters (l (fix ,(+ (* file 16777216) slot))))))
-             (global.set ,there (i 1))))
-        (return_call_indirect ,signature ,@parameters (i ,slot))))))
+    (wasm-define-function! f '() '() `((return_call ,(wasm-cold-stub f signature file) ,@parameters (i ,(wasm-slot-of f)))))))
+
+;; What the stubs of one signature and file share: they give it the arguments and their slot, so that a stub is a few bytes.
+(define (wasm-cold-stub f signature file)
+  (let* ((general? (wasm-general-function? f))
+         (key (string-append signature " " (number->string file) (if general? " general" ""))))
+    (or (table-ref wasm-cold-stubs key #f)
+        (let* ((n (string-length signature))
+               (parameters (map (lambda (i) `(local.get ,i)) (iota (- n 1))))
+               (slot `(local.get ,(- n 1)))
+               (there (wasm-there-global file))
+               (stub (wasm-new-function (string-append "cold stub " key) (string-append (substring signature 0 (- n 1)) "i>"))))
+          (table-set! wasm-cold-stubs key stub)
+          (wasm-define-function! stub '() '()
+            `((if (i32.eqz (global.get ,there))
+                  ((if (i32.eqz (call $wasm-cold-now (i ,file)))
+                       ((return_call ,(if general? (wasm-runtime-function '$cold-general) (wasm-cold-save-function signature))
+                                     ,@parameters ,(wasm-fix `(i64.extend_i32_u (i32.add ,slot (i ,(* file 16777216))))))))
+                   (global.set ,there (i 1))))
+              (return_call_indirect ,signature ,@parameters ,slot)))
+          stub))))
+(define wasm-cold-stubs (make-table))
 
 ;; calls: those of one function, the last one first; numbers: whom each calls, in that order. Each call has a place of five bytes (see wasm.scm);
 ;; the number goes there as short as it can be and what follows moves up, so this is done once, when the whole function is assembled.

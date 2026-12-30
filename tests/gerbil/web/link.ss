@@ -449,7 +449,10 @@
       (line "(##inline-host-statement \"globalThis.tower$text.modules = @scm2host@(@1@);\" %gambit-run-module!)")
       (line "(%gambit-modules-run! '(" (join (map quoted start) " ") "))"))
     (when (pair? std-roots)
-      (line "(gerbil-runtime-init! '(" (join (map quoted (filter (cut begins? <> "std/") start)) " ") " \"gerbil/runtime\"))"))
+      ;; what is linked, the app's modules too, is loaded: load-module of one, as std/serde does for a type by its name, returns at once
+      (line "(gerbil-runtime-init! '(" (join (map quoted (remove (cut begins? <> "gerbil/") start)) " ") " \"gerbil/runtime\"))")
+      (unless (and files? imports-something?)
+        (line "(set-fetch-library-module! (lambda (name expander?) (error \"module not found\" name)))")))
     (when (and files? imports-something?)
       (line "(set! %gambit-load-file (lambda (name) (%gambit-wasm-load-file (string->utf8 name))))")
       (for-each (lambda (e) (line "(%gambit-files! " (quoted (car e)) " '(" (join (map quoted (cdr e)) " ") "))")) root-files))

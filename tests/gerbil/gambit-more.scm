@@ -205,10 +205,17 @@
   (|##void|))
 (define (|##foreign?| x) (foreign? x))
 (define (|##box| x) (box x))
-;; With --no-eval there is nothing to look a name up in: whoever asks gets the error of eval.
+;; The variables of classes, which the compiler names here when a program looks them up without eval (with-class-variables in src/r7rs-compile.scm).
+(define class-variables (make-hash-table eq?))
+(define (%gambit-class-variable! name get) (hash-table-set! class-variables name get))
+;; With --no-eval there is nothing to look a name up in but that table: other names are not there for ##global-var?, and ##global-var-ref
+;; gets the error of eval.
 (cond-expand
-  (no-eval (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))
-           (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (evaluate name))))
+  (no-eval (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (if (hash-table-ref/default class-variables name #f) #t #f)))
+           (define (|##global-var-ref| name)
+             (cond ((eq? name '|##thread-heartbeat!|) current-heartbeat)
+                   ((hash-table-ref/default class-variables name #f) => (lambda (get) (get)))
+                   (else (evaluate name)))))
   (else (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
         (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (guard (x (#t |#!unbound|)) (evaluate name))))))
 ;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: c-define-type makes a type of Tower for each type that a program defines, and says here how it is called.

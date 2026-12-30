@@ -453,6 +453,9 @@
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (set! optional-names (if evaluates? '() (defined-names (if (or lazy? (and with-eval? no-eval?)) (append theirs items) theirs))))
         (set! module-theirs theirs)
+        (when (and gambit-program? (not evaluates?))
+          (set! items (with-class-variables items (append library-items items))))
+        (when (and wasm? wasm-cold-names gambit-program?) (note-unnamed-methods! (append theirs items)))
         (when wasm-side-module
           (set! module-items (split-clauses (at-run-time items))))
         (f (%with-static-types library)
@@ -462,6 +465,98 @@
                    (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
            (delete-duplicates (append (kept-for-others (append library theirs items))
                                       (cond ((or lazy? stubs? (null? eval-items)) '()) (else (append kept-names (standard-globals)))))))))))
+
+;; Gerbil's std/serde looks a class up by its name, computed: the global variable module#name::t, with ##global-var-ref. Without eval there
+;; is nothing to look in, so a program that reaches that tells (gambit), after each definition of such a variable, how to read it. In the file
+;; where the definition is, so that a file that comes later brings its classes. Only definitions of a top level: a class of a local definition,
+;; or one made at run time, has a type id and no variable, and is not to be found (std/serde takes names from outside).
+(define (with-class-variables items all)
+  (define (named suffix)
+    (let ((x (find (lambda (x) (and (eq? (car x) 'define) (string-suffix? suffix (symbol-name (cadr x))))) all)))
+      (and x (cadr x))))
+  (define (class-variable? name)
+    (let ((s (symbol-name name))) (and (string-suffix? "::t" s) (string-index s #\#))))
+  (define (written name)                  ; as the program has it, without the module's prefix
+    (let ((s (symbol-name name)))
+      (if (string-prefix? "main:" s) (string->symbol (substring s 5 (string-length s))) name)))
+  (define lookup (named "##global-var-ref"))
+  (define register (named "%gambit-class-variable!"))
+  (if (not (and lookup register (refers-to? (list lookup) (reached-items items all)))) items
+      (append-map (lambda (x)
+                    (if (and (eq? (car x) 'define) (class-variable? (cadr x)))
+                        (list x `(call (global ,register) (quote ,(written (cadr x))) (lambda ,(cadr x) () #f (global ,(cadr x)) (#f . #f))))
+                        (list x)))
+                  items)))
+
+;; Gerbil binds its methods at the top level, (bind-method! type 'selector procedure), and most of those of the standard library nobody
+;; calls. A method is called by its selector, so where no code that is reached has that symbol, what only the method leads to can wait in the
+;; second file. It stays bound: a selector that is made when the program runs still finds it, only later. A list of --cold that records what
+;; ran has its own word on this; for a list of "-name" lines, which leaves all else hot, these are cold too.
+(define (note-unnamed-methods! items)
+  (let ((procedures (make-table)) (reached (make-table)) (named (make-table)) (slots-read (make-table)) (waiting '()) (todo '()))
+    (define (procedure? x) (and (eq? (car x) 'define) (pair? (caddr x)) (memq (car (caddr x)) '(lambda case-lambda))))
+    (define (global-name x) (and (pair? x) (eq? (car x) 'global) (symbol->string (cadr x))))
+    (define (method-selector x)          ; of a binding, if x is one whose selector is a literal symbol
+      (and (eq? (car x) 'call) (pair? (cdr x)) (let ((s (global-name (cadr x)))) (and s (string-search s "bind-method!")))
+           (>= (length x) 5) (let ((q (list-ref x 3))) (and (pair? q) (eq? (car q) 'quote) (symbol? (cadr q)) (cadr q)))))
+    (define (name! datum)                 ; every symbol of a literal may be a selector
+      (cond ((symbol? datum) (table-set! named (symbol->string datum) #t))
+            ((pair? datum) (name! (car datum)) (name! (cdr datum)))
+            ((vector? datum) (for-each name! (vector->list datum)))))
+    ;; (definterface I ...) lists the selectors N::I::m of its methods, and calls them through its procedures #I-m, which hold no
+    ;; selector, or, where gxc has inlined the call, reads the method from a slot of the instance with '#f 'm as the last operands:
+    ;; a selector of such a list is named when one of the two is reached.
+    (define (slot-read! e)
+      (if (list? e)
+          (let ((end (reverse e)))
+            (if (and (pair? end) (pair? (cdr end)) (equal? (cadr end) '(quote #f)))
+                (let ((x (car end)))
+                  (if (and (pair? x) (eq? (car x) 'quote) (symbol? (cadr x))) (table-set! slots-read (symbol->string (cadr x)) #t)))))))
+    (define (wrapper! name)
+      (let ((at (string-search name "#")))
+        (when at
+          (let loop ((i (+ at 1)))       ; past "__", "::" or "&" in front of I-m
+            (if (and (< i (string-length name)) (memv (string-ref name i) '(#\_ #\: #\&)))
+                (loop (+ i 1))
+                (table-set! named (substring name i (string-length name)) #t))))))
+    (define (wrapped? selector)          ; "N::I::m" is called through I-m
+      (let* ((s (symbol->string selector)) (colons (let find ((i (- (string-length s) 2)) (found '()))
+                                                     (if (or (< i 0) (>= (length found) 2)) found
+                                                         (if (string=? (substring s i (+ i 2)) "::") (find (- i 2) (cons i found))
+                                                             (find (- i 1) found))))))
+        (and (= (length colons) 2)
+             (let ((interface (substring s (+ (car colons) 2) (cadr colons))) (method (substring s (+ (cadr colons) 2) (string-length s))))
+               (or (table-ref named (string-append interface "-" method) #f) (table-ref slots-read method #f))))))
+    (define (named? selector) (or (table-ref named (symbol->string selector) #f) (wrapped? selector)))
+    (define (visit! x)
+      (let walk ((e x))
+        (if (pair? e)
+            (cond ((eq? (car e) 'quote) (name! (cadr e)))
+                  ((eq? (car e) 'global) (reach! (cadr e)))
+                  ;; the list of an interface's methods names none
+                  ((and (eq? (car e) 'call) (let ((s (global-name (cadr e)))) (and s (string-search s "interface-descriptor:::init!"))))
+                   (for-each walk (list-head (cdr e) 3)))
+                  (else (slot-read! e) (walk (car e)) (walk (cdr e)))))))
+    (define (reach! name)
+      (if (not (table-ref reached name #f))
+          (begin (table-set! reached name #t)
+                 (wrapper! (symbol->string name))
+                 (let ((x (table-ref procedures name #f))) (if x (set! todo (cons (caddr x) todo)))))))
+    (define (root! x)
+      (cond ((eq? (car x) 'begin) (for-each root! (cdr x)))
+            ((method-selector x) (set! waiting (cons x waiting)))
+            ((procedure? x) (table-set! procedures (cadr x) x))
+            (else (set! todo (cons (if (eq? (car x) 'define) (caddr x) x) todo)))))
+    (for-each root! items)
+    (let loop ()
+      (cond ((pair? todo) (let ((x (car todo))) (set! todo (cdr todo)) (visit! x) (loop)))
+            (else (let ((now (filter (lambda (x) (named? (method-selector x))) waiting)))
+                    (when (pair? now)
+                      (set! waiting (remove (lambda (x) (named? (method-selector x))) waiting))
+                      (set! todo now)
+                      (loop))))))
+    (for-each (lambda (name) (table-set! wasm-method-colds (symbol->string name) (not (table-ref reached name #f))))
+              (table-keys procedures))))
 
 ;; The names of --keep, all of which there must be: what is asked for and missing stops the build, not the program that runs.
 (define (kept-for-others items)
@@ -533,7 +628,10 @@
 ;; Does the program refer to a procedure of lib/r7rs/eval.scm, itself or by a procedure of a library that it uses?
 ;; The files of a program for Gambit that name eval or load, or ask for eval by its name: (module . name) of each. Every file that is included
 ;; counts, those of libraries and packages, too, except the modules of Gerbil's runtime: they name these without needing them.
-(define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "eval-syntax" "load-module" "__load-module" "__eval")))
+;; load-module of Gerbil is not one of them: what the program holds it has loaded, and another is "module not found", or, as a
+;; file of Scheme, the error of load that was compiled out. So std/serde, which asks for the module of a type by its name, needs
+;; no eval.
+(define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "eval-syntax" "__eval")))
 (define (files-that-evaluate path forms)
   (define found '())                     ; the last one first
   (define (module-of file)               ; static/std__sugar.scm, gerbil/x~0.scm -> std/sugar, x
