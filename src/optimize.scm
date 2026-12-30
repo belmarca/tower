@@ -725,7 +725,7 @@
          (literals (literals-among program optional))
          (program (if (null? optional) program (without-unused program (remove (lambda (n) (memq n literals)) optional) roots)))
          (_ (if open-calls? (for-each keep-open! program)))
-         (program (without-literals (begin (find-early-reads! program) (map simplify-item program)) literals roots))
+         (program (texts-together (without-literals (begin (find-early-reads! program) (map simplify-item program)) literals roots) program literals))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.
     (for-each (lambda (item)
@@ -792,6 +792,29 @@
         (for-each (lambda (n) (table-set! unused n #f)) roots)
         (for-each (lambda (i) (visit (if (eq? (car i) 'define) (caddr i) i))) program)
         (remove (lambda (i) (and (eq? (car i) 'define) (table-ref unused (cadr i) #f))) program))))
+
+;; A program is full of strings, and each has to be made when it starts, by a call that gcc would have to compile. So of those that follow one another we make
+;; one call, with a vector of names and bytes: %define-texts! in lib/r7rs/strings.scm. before: the program with the calls as they were.
+(define (texts-together program before literals)
+  (define texts (make-table))            ; name -> bytes
+  (define (text i) (and (eq? (car i) 'define) (table-ref texts (cadr i) #f)))
+  (for-each (lambda (n) (table-set! texts n #t)) literals)
+  (for-each (lambda (i)
+              (match i
+                (('define name ('call ('global 'utf8->text) ('quote bytes))) (if (table-ref texts name #f) (table-set! texts name bytes)))
+                (_ #f)))
+            before)
+  (for-each (lambda (n) (if (eq? (table-ref texts n #f) #t) (table-set! texts n #f))) literals)
+  (if (null? literals) program
+      (let loop ((l program) (result '()))
+        (cond ((null? l) (reverse result))
+              ((and (text (car l)) (pair? (cdr l)) (text (cadr l)))
+               (let more ((l l) (words '()))
+                 (if (and (pair? l) (text (car l)))
+                     (begin (set-global-used! (global-info (cadr (car l))) #t)
+                            (more (cdr l) (cons (text (car l)) (cons (cadr (car l)) words))))
+                     (loop l (cons (list 'call '(global %define-texts!) (list 'quote (list->vector (reverse words)))) result)))))
+              (else (loop (cdr l) (cons (car l) result)))))))
 
 ;; The program without the optional definitions that nobody mentions. After `specialize', which has
 ;; removed calls of interpreters that have done their work.
