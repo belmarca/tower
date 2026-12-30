@@ -122,7 +122,8 @@ install: all
 	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a "$(DESTDIR)$(TOWERDIR)/build"
 	cp -R lib/. "$(DESTDIR)$(TOWERDIR)/lib"
 	cp -R runtime/c runtime/wasm "$(DESTDIR)$(TOWERDIR)/runtime"
-	cp src/cfg.html "$(DESTDIR)$(TOWERDIR)/src"
+	# lib/ includes some of the compiler's files: eval and the front end
+	cp src/*.scm src/cfg.html "$(DESTDIR)$(TOWERDIR)/src"
 	cp COPYRIGHT LICENSE-* VERSION "$(DESTDIR)$(TOWERDIR)"
 	tools/install-commands "$(DESTDIR)$(PREFIX)/bin" "$$(realpath -m --relative-to="$(PREFIX)/bin" "$(TOWERDIR)")"
 
