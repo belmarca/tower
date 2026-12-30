@@ -9,9 +9,10 @@ not loaded
 17
 (1 4 9)
 (4 144 (second text a) #t #((changed xy) (1 16 81)))
+(22140 22140 22140)
 ((3 1 2 1 3) #t #t yes (3 1 3))
 (#t #t (1 3 2 3))
 error: car: not a pair: 1
-  0 in side-inner (tests/wasm/modules/side.scm:24)
-  1 in side-outer (tests/wasm/modules/side.scm:25)
+  0 in side-inner (tests/wasm/modules/side.scm:28)
+  1 in side-outer (tests/wasm/modules/side.scm:29)
   2 in %main
