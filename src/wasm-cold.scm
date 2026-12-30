@@ -486,11 +486,14 @@
   (cons hot (cons forced (if only-cold? (filter wasm-prefix-line? all-lines) '()))))
 
 ;; Is it a procedure that only unnamed methods lead to, or one inside such a procedure? See note-unnamed-methods! in r7rs-compile.scm.
+;; The table has all top-level procedures: a "/" may be part of a name, as in hash-table-ref/default, so the longest known one decides.
 (define (wasm-of-unnamed-method? name)
   (let loop ((i (string-length name)))
-    (cond ((= i 0) #f)
-          ((and (or (= i (string-length name)) (char=? (string-ref name i) #\/)) (table-ref wasm-method-colds (substring name 0 i) #f)) #t)
-          (else (loop (- i 1))))))
+    (and (> i 0)
+         (let ((known (if (or (= i (string-length name)) (char=? (string-ref name i) #\/))
+                          (table-ref wasm-method-colds (substring name 0 i) 'none)
+                          'none)))
+           (if (eq? known 'none) (loop (- i 1)) known)))))
 
 ;; Is the procedure of that name a lambda lexically inside one for which outer? is true? Their names are outer/inner.
 (define (wasm-inside? name outer?)

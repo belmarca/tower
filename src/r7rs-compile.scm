@@ -493,7 +493,7 @@
 ;; second file. It stays bound: a selector that is made when the program runs still finds it, only later. A list of --cold that records what
 ;; ran has its own word on this; for a list of "-name" lines, which leaves all else hot, these are cold too.
 (define (note-unnamed-methods! items)
-  (let ((procedures (make-table)) (reached (make-table)) (named (make-table)) (waiting '()) (todo '()))
+  (let ((procedures (make-table)) (reached (make-table)) (named (make-table)) (slots-read (make-table)) (waiting '()) (todo '()))
     (define (procedure? x) (and (eq? (car x) 'define) (pair? (caddr x)) (memq (car (caddr x)) '(lambda case-lambda))))
     (define (global-name x) (and (pair? x) (eq? (car x) 'global) (symbol->string (cadr x))))
     (define (method-selector x)          ; of a binding, if x is one whose selector is a literal symbol
@@ -504,7 +504,14 @@
             ((pair? datum) (name! (car datum)) (name! (cdr datum)))
             ((vector? datum) (for-each name! (vector->list datum)))))
     ;; (definterface I ...) lists the selectors N::I::m of its methods, and calls them through its procedures #I-m, which hold no
-    ;; selector: a selector of such a list is named when one of those is reached.
+    ;; selector, or, where gxc has inlined the call, reads the method from a slot of the instance with '#f 'm as the last operands:
+    ;; a selector of such a list is named when one of the two is reached.
+    (define (slot-read! e)
+      (if (list? e)
+          (let ((end (reverse e)))
+            (if (and (pair? end) (pair? (cdr end)) (equal? (cadr end) '(quote #f)))
+                (let ((x (car end)))
+                  (if (and (pair? x) (eq? (car x) 'quote) (symbol? (cadr x))) (table-set! slots-read (symbol->string (cadr x)) #t)))))))
     (define (wrapper! name)
       (let ((at (string-search name "#")))
         (when at
@@ -518,7 +525,8 @@
                                                          (if (string=? (substring s i (+ i 2)) "::") (find (- i 2) (cons i found))
                                                              (find (- i 1) found))))))
         (and (= (length colons) 2)
-             (table-ref named (string-append (substring s (+ (car colons) 2) (cadr colons)) "-" (substring s (+ (cadr colons) 2) (string-length s))) #f))))
+             (let ((interface (substring s (+ (car colons) 2) (cadr colons))) (method (substring s (+ (cadr colons) 2) (string-length s))))
+               (or (table-ref named (string-append interface "-" method) #f) (table-ref slots-read method #f))))))
     (define (named? selector) (or (table-ref named (symbol->string selector) #f) (wrapped? selector)))
     (define (visit! x)
       (let walk ((e x))
@@ -528,7 +536,7 @@
                   ;; the list of an interface's methods names none
                   ((and (eq? (car e) 'call) (let ((s (global-name (cadr e)))) (and s (string-search s "interface-descriptor:::init!"))))
                    (for-each walk (list-head (cdr e) 3)))
-                  (else (walk (car e)) (walk (cdr e)))))))
+                  (else (slot-read! e) (walk (car e)) (walk (cdr e)))))))
     (define (reach! name)
       (if (not (table-ref reached name #f))
           (begin (table-set! reached name #t)
@@ -547,7 +555,7 @@
                       (set! waiting (remove (lambda (x) (named? (method-selector x))) waiting))
                       (set! todo now)
                       (loop))))))
-    (for-each (lambda (name) (if (not (table-ref reached name #f)) (table-set! wasm-method-colds (symbol->string name) #t)))
+    (for-each (lambda (name) (table-set! wasm-method-colds (symbol->string name) (not (table-ref reached name #f))))
               (table-keys procedures))))
 
 ;; The names of --keep, all of which there must be: what is asked for and missing stops the build, not the program that runs.
