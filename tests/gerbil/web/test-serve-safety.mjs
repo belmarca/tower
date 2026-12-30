@@ -6,7 +6,7 @@ import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 
 const [project, runtime, std] = process.argv.slice(2);
-const open = path.join(project, "public"), outside = fs.mkdtempSync(path.join(os.tmpdir(), "outside."));
+const open = path.resolve(project, "public"), outside = fs.mkdtempSync(path.join(os.tmpdir(), "outside."));
 const added = ["linked-out", "linked-dir", "linked-in"].map(name => path.join(open, name));
 let child, failed = 0;
 const check = (what, ok) => { console.log(`${ok ? "ok" : "FAILED"}: ${what}`); if (!ok) failed++; };
