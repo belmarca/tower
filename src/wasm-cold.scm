@@ -122,7 +122,7 @@
                        n))))
           ;; 1: it has run; 3: during a call from JavaScript, too
           `((i32.store8 ,n (global.get wasm-profile)
-                        ,(if (null? js-functions) '(i 1)
+                        ,(if (not (js-bridged?)) '(i 1)
                              `(i32.or (i32.load8_u ,n (global.get wasm-profile))
                                       (i32.add (i 1) (i32.shl (i32.ne (global.get depth) (i 0)) (i 1)))))))))))
 
@@ -333,7 +333,7 @@
     ;; be had; -2, it is of another build; else the number of a promise for it (-5, which gets the slot too, to say what waits). reporting: 1 while the error that it could not be loaded is
     ;; reported; if the file cannot be had then, outside a call, the program ends. During a call from JavaScript, where nothing can wait: -2, or the name of the procedure (-6).
     (procedure (%wasm-cold-load what reporting) ((bytes i) (n i))
-      ,@(if (null? js-functions) '()
+      ,@(if (not (js-bridged?)) '()
             `((if (global.get depth)
                   ((drop (call path_readlink (i -5) (i32.wrap_i64 ,(wasm-unfix 'reporting)) (i 1) (i32.wrap_i64 ,(wasm-unfix 'what)) (i 0) (i 24)))
                    (set n (i32.load 0 (i 24)))

@@ -284,6 +284,17 @@ command -v node >/dev/null && (
     ! build/tower-r7rs tests/wasm/level-small.scm --level small --library lib/ -o "$d/native.c" 2>"$d/said" && grep -q 'is for --wasm' "$d/said" || { cat "$d/said"; exit 1; }
 ) >"$tmp/level.said" 2>&1 && echo "tests/wasm: --level small: ok" || { echo "tests/wasm: --level small: FAILED"; cat "$tmp/level.said"; : >"$tmp/failed"; }
 
+# js bodies in a program that loads modules and in its modules, each with its .js beside it; in node, and as in a page
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/modules-js; mkdir -p "$d" || exit 1
+    build/tower-r7rs tests/wasm/modules-js.scm --library lib/ --wasm --with-modules -o "$d/base.wasm" 2>"$d/log" &&
+        build/tower-r7rs tests/wasm/modules/js.scm --library lib/ --wasm --base "$d/base.wasm" -o "$d/js.wasm" 2>>"$d/log" &&
+        build/tower-r7rs tests/wasm/modules/js-error.scm --library lib/ --wasm --base "$d/base.wasm" -o "$d/js-error.wasm" 2>>"$d/log" || exit 1
+    timeout 60 node "$loader" "$d/base.wasm" "$d" | diff tests/wasm/modules-js.out - || exit 1
+    timeout 60 node --no-warnings tests/wasm/page.js "$loader" "$d/base.wasm" "$d" | diff tests/wasm/modules-js.out - || exit 1
+) >"$tmp/modules-js.said" 2>&1 && echo "tests/wasm/modules-js.scm: ok" || { echo "tests/wasm/modules-js.scm: FAILED"; head -20 "$tmp/modules-js.said"; tail -n 5 "$tmp/modules-js/log"; : >"$tmp/failed"; }
+
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
 (
     unset TOWER_LANGUAGE

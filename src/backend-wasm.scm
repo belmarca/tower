@@ -47,12 +47,14 @@
              (table-set! wasm-named name f)
              f))
       (let* ((e (assq name wasm-runtime)) (label (string->symbol (substring (symbol->string name) 1 (string-length (symbol->string name))))) (known (assq label runtime-procedures))
-             (f ((if wasm-side-module wasm-new-import wasm-new-function) (symbol->string name)
+             ;; A module compiles the procedures that call its own bodies with calls-back; the others it has from the program.
+             (imported? (and wasm-side-module (not (memq name (js-starting-functions)))))
+             (f ((if imported? wasm-new-import wasm-new-function) (symbol->string name)
                               (cond (e (string-append (list->string (map (lambda (p) (string-ref (symbol->string (cadr p)) 0)) (cadr e))) ">" (caddr e)))
                                     (known (wasm-procedure-signature (cadr known)))
                                     (else (error "not in the runtime for WebAssembly:" name))))))
         (table-set! wasm-named name f)
-        (if (not wasm-side-module) (wasm-later! (lambda ()                       ; a module has it from the program
+        (if (not imported?) (wasm-later! (lambda ()                              ; else it is the program's
                   (set! wasm-asm-test (and e (wasm-runtime-test f e)))
                   (if e (let ((variables (append (cadr e) (cadddr e))))
                           (wasm-define-function! f (map cadr (cadddr e)) (map car variables) (cddddr e)))
