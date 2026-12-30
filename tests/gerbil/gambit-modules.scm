@@ -7,7 +7,21 @@
   (set! %gambit-module-table (cons (cons id (vector needed thunk (make-mutex) #f)) %gambit-module-table)))
 (define (%gambit-modules-run! ids)
   (for-each (lambda (id) (set! %gambit-module-table (cons (cons id (vector '() #f (make-mutex) #t)) %gambit-module-table))) ids))
+;; A program in several files (modules.py --files): what an import needs is loaded first, all asked for at once. A file that cannot be had is an
+;; error of the import, and the next one asks again.
+(define %gambit-file-table '())             ; (id . names of files)
+(define %gambit-load-file (lambda (name) 0))       ; %wasm-load-file, where the program has files
+(define (%gambit-files! id names) (set! %gambit-file-table (cons (cons id names) %gambit-file-table)))
+(define (%gambit-load-files! names)
+  (for-each %gambit-load-file names)
+  (for-each (lambda (name)
+              (let loop ()
+                (let ((n (%gambit-load-file name)))
+                  (cond ((< n 0) (error (string-append "the file " name " of the program cannot be loaded")))
+                        ((> n 0) (%gambit-wait-file n) (loop))))))
+            names))
 (define (%gambit-run-module! id)
+  (cond ((assoc id %gambit-file-table) => (lambda (e) (%gambit-load-files! (cdr e)))))
   (let ((entry (assoc id %gambit-module-table)))
     (if (not entry) (error (string-append "no module " id " in this program")))
     (let* ((m (cdr entry)) (lock (vector-ref m 2)))
@@ -19,6 +33,7 @@
 ;; A deferred one's procedures are definitions of the program, so that the compiler knows them (direct calls, inlining, arity); the rest is done
 ;; when it is first imported. A definition stays in the module's run where it matters when it is made: the name is defined twice, or a form
 ;; before it that is not a procedure mentions it, or the module has define-record-type or the like, which a procedure outside would not see.
+;; deferred?: #f, #t, or the module's id if it is in a file of its own: then (%gambit-unit id ...) stands around what is of that file.
 ;; (%gambit-module "id" deferred? ("needed" ...) (("old" "new") ...) form ...): the forms of a module, with these replacements in its strings (paths,
 ;; which only the build knows). A deferred one defines its names now, and does the rest when it is first imported.
 (define-macro (%gambit-module id deferred? needs replacements . forms)
@@ -44,6 +59,7 @@
     (cond ((not (definition? f)) f)
           ((pair? (cadr f)) (list 'set! (defined f) (cons 'lambda (cons (cdr (cadr f)) (cddr f)))))
           (else (cons 'set! (cdr f)))))
+  (define (in-unit x) (if (string? deferred?) (list '%gambit-unit deferred? x) x))
   (define (procedure-definition? f)
     (and (definition? f)
          (or (pair? (cadr f))
@@ -68,10 +84,10 @@
         (cons 'begin forms)
         (let* ((parts (split forms)) (now (car parts)) (later (cdr parts)))
           (cons 'begin
-                (append now
+                (append (map in-unit now)
                         (let loop ((l later))
                           (cond ((null? l) '())
                                 ((definition? (car l)) (cons (list 'define (defined (car l)) #f) (loop (cdr l))))
                                 (else (loop (cdr l)))))
                         (list (list '%gambit-register-module! id (list 'quote needs)
-                                    (cons 'lambda (cons '() (append (map assignment later) '(#f))))))))))))
+                                    (in-unit (cons 'lambda (cons '() (append (map assignment later) '(#f)))))))))))))
