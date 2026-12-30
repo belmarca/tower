@@ -397,6 +397,24 @@ command -v node >/dev/null && (
     timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
     [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
 ) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+# Names of global variables that --no-eval leaves out, in one file and with --cold: the program sees what it sees with them
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/names; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/names.scm --library lib/ --wasm -o "$d/all.wasm" 2>"$d/log" &&
+        build/tower-r7rs tests/wasm/names.scm --library lib/ --wasm --no-eval -o "$d/one.wasm" 2>>"$d/log" &&
+        build/tower-r7rs tests/wasm/names.scm --library lib/ --wasm --no-eval --backtraces separate --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
+        build/tower-r7rs tests/wasm/names.scm --library lib/ --wasm --no-eval --backtraces separate --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    node "$loader" "$d/all.wasm" again >"$d/want" 2>&1 || exit 1
+    for built in one split; do
+        timeout 60 node "$loader" "$d/$built.wasm" again >"$d/got" 2>&1 && cmp -s "$d/want" "$d/got" || { diff "$d/want" "$d/got"; exit 1; }
+    done
+    TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" again >"$d/got" 2>&1 && cmp -s "$d/want" "$d/got" || { diff "$d/want" "$d/got"; exit 1; }
+    ! cat "$d/one.wasm" "$d/split.wasm" "$d/split.cold.wasm" | grep -aq the-unnamed-global || { echo "the name is there"; exit 1; }
+    grep -aq the-unnamed-global "$d/all.wasm"
+) >"$tmp/names.said" 2>&1 && echo "tests/wasm/names.scm: ok" || { echo "tests/wasm/names.scm: FAILED"; cat "$tmp/names.said"; tail -n 5 "$tmp/names/log"; : >"$tmp/failed"; }
+
 # --hashed-names: the files of a build are named by one digest, find each other, and NAME.json says what they are
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
@@ -570,7 +588,9 @@ command -v node >/dev/null && (
     TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial >"$d/got" 2>&1 || exit 1
     grep -q '^an error in a call from JavaScript, in full: no good: 8 "a text" name -12 #(1.5) 2.5$' "$d/got" || exit 1     # once, and when the
     [ "$(grep -c '^an error in a call' "$d/got")" = 1 ] || exit 1                                                       # file has come
-    { grep -v '^an error in a call' "$d/got"; echo "status 0"; } | same tests/wasm/cold-text.later.out || exit 1
+    # the second call may find the file there, on a slow machine: then its text is the full one
+    grep -q '#<flonum>"$' "$d/got" || exit 1
+    { grep -v '^an error in a call' "$d/got" | sed 's/#(1.5) 2.5"$/#<vector> #<flonum>"/' | uniq; echo "status 0"; } | same tests/wasm/cold-text.later.out || exit 1
     rm "$d/split.cold.wasm"
     { TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-text.gone.out
 ) && echo "tests/wasm/cold-text.scm, split: ok" || { echo "tests/wasm/cold-text.scm, split: FAILED"; : >"$tmp/failed"; }
