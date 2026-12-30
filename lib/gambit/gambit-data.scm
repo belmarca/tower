@@ -153,7 +153,7 @@
 (define (|##fxarithmetic-shift-right| n k) (shift-right n k))
 (define (|##fxarithmetic-shift| n k) (if (|##fx>=| k 0) (shift-left n k) (shift-right n (|##fx-| 0 k))))
 (define (|##fxbit-set?| i n) (odd? (shift-right n i)))
-(define (|##fl>| a b) (> a b))
+(define (|##fl>| a b) (declare (flonum) (not safe)) (> a b))
 (define |##max-fixnum| 1152921504606846975)     ; ours have a bit less than Gambit's
 (define |##min-fixnum| -1152921504606846976)
 
