@@ -256,11 +256,12 @@
 (define (wasm-table-item? i)
   (and (eq? (car i) 'define)
        (match (caddr i) (('quote v) (and (vector? v) (>= (vector-length v) wasm-table-length))) (_ #f))))
-;; A line "-PREFIX*" makes cold what of the names under PREFIX nothing else says: a list of "-name" lines alone, which has all
+;; A line "-PREFIX/*" makes cold what of the names under PREFIX/ nothing else says: a list of "-name" lines alone, which has all
 ;; else hot, can so leave out a library of which a program calls little, as "-std/*". What the top level calls by name, and what
 ;; that calls, stays hot: a start would wait for it.
+;; With the "/": "cons*" and "string-append*" are names of procedures.
 (define (wasm-prefix-line? l)
-  (and (> (string-length l) 2) (char=? (string-ref l 0) #\-) (char=? (string-ref l (- (string-length l) 1)) #\*)))
+  (and (> (string-length l) 3) (char=? (string-ref l 0) #\-) (string-suffix? "/*" l)))
 (define (wasm-under-prefix? name prefix-lines)
   (any (lambda (l) (string-prefix? (substring l 1 (- (string-length l) 1)) name)) prefix-lines))
 ;; Is the procedure of this name hot by the list? As `wasm-read-profile' and `wasm-cold-procedures' take it.
@@ -549,7 +550,7 @@
             (for-each (lambda (name) (table-set! path name #t) (table-set! never name #t)) more)
             (for-each (lambda (name) (for-each (lambda (c) (table-set! never c #t)) (table-ref callees name '()))) more)
             (again)))))
-    ;; under a "-PREFIX*" line: what the top level calls by name, and what that calls, is hot
+    ;; under a "-PREFIX/*" line: what the top level calls by name, and what that calls, is hot
     (if (pair? prefixes)
         (let ((seen (make-table)))
           (let visit ((l (filter (lambda (name) (or (string=? name "%main") (string-prefix? "%main/" name))) (table-keys callees))))
