@@ -52,7 +52,7 @@ the page reloads with the change in a few seconds, and an error of the build is 
 - `src/app.ss` is Gerbil. `(import :std/js)` gives JavaScript: `\x` in infix syntax is the Gerbil `x`, `(js! "..." a)` runs JavaScript.
 - `public/`, if there is one, is copied as it is.
 
-`npm run dev` does not make what `build` makes. It builds an open base once (Gerbil's runtime and std, about 9 MB, only ever on this machine) and each module of the app beside it, so
+Once the page is quiet `serve` loads the compiler, so that the first save costs what later ones do. `npm run dev` does not make what `build` makes. It builds an open base once (Gerbil's runtime and std, about 9 MB, only ever on this machine) and each module of the app beside it, so
 that a saved file is compiled alone: about 1 s from the save to the page, which reloads. A change that could make another module stale changes that module's compiled text, and it is compiled
 too; a change under the base makes all anew; what the open build refuses (a module's definition of a name the base has) is built sealed, as by `serve --sealed`. What `serve` shows must be
 what a clean `build` shows: `test-serve-edits.mjs` makes random edits and compares.
@@ -66,3 +66,7 @@ other machines in (by default only this one). If you use Vite already, stay with
 nothing native runs. `GERBIL=directory sh cli/pack.sh OUT` packs `gerbil-web` for a try; it carries the Scheme sources of Gerbil's runtime and std
 until gerbil-scheme ships them (`--runtime`, `--std` name others). `test-web.mjs`, `test-serve.mjs`, `test-serve-safety.mjs` and
 `test-serve-edits.mjs` start what it made in Chromium.
+
+A trial: `--gxc DIR` (or `GERBIL_WEB_GXC`) compiles the modules with gxc as WebAssembly (`gxc.mjs`, `gxc-driver.ss`) instead of gerbil-scheme's compiler in JavaScript: then gerbil-scheme,
+gambit-scheme and gerbil-loader are not loaded, and need not be installed. DIR is made by `../gxc/build.sh` from a built Gerbil; nothing of it is published. It gives the same code but for
+generated numbers and line layout. It does not yet build with a Gerbil that has `gerbil/compiler/js` (newer than 72a47718a): that reads Gambit's own library as std/js is compiled.

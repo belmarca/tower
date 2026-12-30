@@ -79,11 +79,17 @@ function digestOf(project, options, files) {
     const read = file => { try { return fs.readFileSync(file); } catch { return null; } };
     add("options", JSON.stringify([options, process.env.GERBIL_LOADPATH ?? ""]));
     add("web.mjs", read(new URL(import.meta.url)));
-    for (const name of ["gerbil-scheme", "gerbil-loader", "@mighty-gerbils/tower"]) add(name, read(path.join(packageOf(project, name), "package.json")));
+    for (const name of options.gxc ? ["@mighty-gerbils/tower"] : ["gerbil-scheme", "gerbil-loader", "@mighty-gerbils/tower"])
+        add(name, read(path.join(packageOf(project, name), "package.json")));
     // a package in work keeps its version: its two programs by size and time
     for (const file of ["dist/compiler.wasm", "dist/link/link.wasm"]) {
         const stat = fs.statSync(path.join(packageOf(project, "@mighty-gerbils/tower"), file));
         add(file, `${stat.size} ${stat.mtimeMs}`);
+    }
+    if (options.gxc) {
+        const stat = fs.statSync(path.join(options.gxc, "gxc.wasm"));
+        add("gxc.wasm", `${stat.size} ${stat.mtimeMs}`);
+        for (const name of ["gxc.mjs", "gxc-driver.ss"]) add(name, read(path.join(import.meta.dirname, name)));
     }
     for (const [name, file] of publicFiles(project)) add("public/" + name, read(file));
     for (const file of files) add(file, read(file));
@@ -118,6 +124,21 @@ function appOf(project) {
     return { page, tag: tag[0], script, entries, others };
 }
 
+// The compiler of a module to Gerbil's Scheme: gerbil-scheme's, through gerbil-loader; or with --gxc DIR, gxc as WebAssembly (gxc.mjs)
+const gxcs = new Map();
+async function compilerOf(project, options) {
+    if (!options.gxc) {
+        const loader = await load(project, "gerbil-loader", "dist/compile.js");
+        return file => loader.module.compile(file, { target: "wasm" });
+    }
+    if (!gxcs.has(project)) {
+        const { createGxc } = await import("./gxc.mjs");
+        gxcs.set(project, createGxc({ dir: options.gxc, std: options.std, cache: process.env.GERBIL_WEB_GXC_CACHE || path.join(project, "node_modules/.cache/gerbil-web/gxc") }));
+    }
+    const gxc = gxcs.get(project);
+    return file => gxc.compile(file);
+}
+
 // What it read is added to read, which keeps it when the build fails, too. serving: no sizes, and nothing is noted.
 async function build(project, dist, options, read = new Set(), serving = false, open = undefined) {
     const times = {};
@@ -129,11 +150,10 @@ async function build(project, dist, options, read = new Set(), serving = false, 
     }
     read.add(path.join(project, "index.html"));
     // the compiler and std take long the first time: say that something happens
-    if (!fs.existsSync(path.join(project, "node_modules/.cache/gerbil-loader")))
+    if (!fs.existsSync(path.join(project, "node_modules/.cache", options.gxc ? "gerbil-web/gxc" : "gerbil-loader")))
         console.log("gerbil web: compiling; the first build of a project takes some tens of seconds");
     const took = name => { const now = performance.now(); times[name] = (times[name] || 0) + now - last; last = now; };
-    const loader = await load(project, "gerbil-loader", "dist/compile.js"), tower = await load(project, "@mighty-gerbils/tower", "index.js");
-    const compile = file => loader.module.compile(file, { target: "wasm" });
+    const compile = await compilerOf(project, options), tower = await load(project, "@mighty-gerbils/tower", "index.js");
     took("start");
 
     // The app's modules, and those that they import
@@ -147,7 +167,7 @@ async function build(project, dist, options, read = new Set(), serving = false, 
         for (const source of [file, ...compiled.dependencies]) read.add(source);
         Object.assign(modules, compiled.scheme);
         names.set(compiled.id, file);
-        for (const other of compiled.dependencies) if (other.endsWith(".ss") && fs.existsSync(other)) queue.push(other);
+        for (const other of compiled.dependencies) if (other.endsWith(".ss") && fs.existsSync(other) && !(options.gxc && inside(options.std, other))) queue.push(other);
     }
     const entries = app.entries.map(file => Array.from(names).find(([, f]) => f === file)[0]);
     took("compile the modules");
@@ -222,7 +242,7 @@ ${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}
 `);
     write("index.html", app.page.replace(app.tag, () => `<script src="./tower.js"></script><script type="module" src="./main.js"></script>`));
     took("write dist");
-    if (serving) return { times, compiled: result.compiled };
+    if (serving) return { times, compiled: result.compiled, sealed: result.sealed };
 
     console.log(`${dist} written in ${((performance.now() - began) / 1000).toFixed(1)} s`);
 
@@ -289,6 +309,7 @@ async function answer(port, host, files, live) {
     };
     const server = http.createServer((request, response) => {
         if (!ours(request.headers.host)) { response.writeHead(403).end("not this server's name"); return; }
+        live?.asked?.();
         let url, asked;
         try { url = new URL(request.url, "http://localhost"); asked = decodeURIComponent(url.pathname); }
         catch { response.writeHead(400).end("bad address"); return; }
@@ -329,6 +350,23 @@ async function preview(dist, port, host) {
 
 // The page is served from memory, so that a request never meets a build half written: after a failed one, what the last good one made
 async function serve(project, options, port, host) {
+    // A first build that found all in the cache has not loaded gxc, and the first save would wait some seconds for it: so a small module is compiled
+    // once the page has what it asks for and has been quiet for a second, or after five if none asks. A save that comes before waits.
+    let warming, warmed = false;
+    const warm = async () => {
+        if (warmed) return;
+        warmed = true;
+        try {
+            await compilerOf(project, options);
+            const dir = path.join(made, "../warm");
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, "warm.ss"), `(import :std/js)\n(export)\n(def (warm) (js-call (js-global "window") 'focus))\n`);
+            if (options.gxc) await gxcs.get(project).warm();
+            else await (await load(project, "gerbil-loader", "dist/compile.js")).module.compile(path.join(dir, "warm.ss"), { target: "wasm", cache: false });
+        } catch (e) { console.error(`gerbil web: the compiler is loaded at the first change: ${e.message}`); }
+        console.log("ready for a change");
+    };
+    const asked = wait => { if (!warmed) { clearTimeout(warming); warming = setTimeout(warm, wait); } };
     const open = options.sealed ? undefined : {};        // what the open build keeps: see link()
     const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), live = { pages: new Set(), error: null }, read = new Set();
     let files = new Map(), seen;
@@ -358,9 +396,10 @@ async function serve(project, options, port, host) {
     const again = async () => {
         const began = performance.now(), clock = Date.now();
         try {
-            const { times, compiled } = await build(project, made, options, read, true, open);
+            const { times, compiled, sealed } = await build(project, made, options, read, true, open);
             files = folderFiles(made);
             live.error = null;
+            if (sealed) console.log(`built sealed, so each save compiles all of it: ${sealed}`);
             console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s${compiled ? ` (compiled: ${compiled.join(" ") || "nothing"})` : ""}: ` +
                 Object.entries(times).filter(([, v]) => v >= 50).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
         } catch (e) {
@@ -374,6 +413,8 @@ async function serve(project, options, port, host) {
     };
     await again();
     await answer(port, host, () => files, live);
+    live.asked = () => asked(1000);
+    asked(5000);
     for (;;) {
         watch();
         await change();
@@ -393,6 +434,7 @@ for (let i = 0; i < args.length; i++) {
     else if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--host") host = args[++i];
     else if (args[i] === "--sealed") options.sealed = true;
+    else if (args[i] === "--gxc") options.gxc = path.resolve(args[++i]);
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
     else project = args[i];
@@ -408,6 +450,13 @@ if (command === "new") {
 if (command === "preview") {
     project = path.resolve(project);
     try { await preview(path.resolve(project, dist ?? "dist"), port, host); } catch (e) { console.error(e.message); process.exit(1); }
+}
+// a trial: GERBIL_WEB_GXC is --gxc for the tests
+if (!options.gxc && process.env.GERBIL_WEB_GXC) options.gxc = path.resolve(process.env.GERBIL_WEB_GXC);
+// gxc's image carries the sources of std and of the runtime
+if (options.gxc) {
+    options.std ||= path.join(options.gxc, "std");
+    options.runtime ||= path.join(options.gxc, "runtime");
 }
 // the sources that the package carries
 for (const name of ["runtime", "std"])

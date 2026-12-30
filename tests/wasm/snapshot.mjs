@@ -103,6 +103,15 @@ spoil("something else", () => Buffer.from("not a checkpoint at all, but long eno
 fs.writeFileSync(tmp + "occupied", "");
 r = run({ into: tmp + "occupied" });
 check(/not saved/.test(r.log) && r.data === "changed", "nowhere to save", r.log);
+run({});
+fs.writeFileSync(tmp + "one/early", "new\n");
+r = run({});
+check(!restored(r) && /changed, new/.test(r.log) && r.early === "new", "a file that was looked for and is there now", r.log + " " + r.early);
+r = run({});
+check(restored(r) && r.early === "new", "and then saved with it", r.log);
+fs.unlinkSync(tmp + "one/early");
+r = run({});
+check(!restored(r) && r.early === "none", "a file that has gone", r.log + " " + r.early);
 
 // ---- what cannot be saved
 r = run({ env: { SNAP_HOLD: "1", TOWER_SNAPSHOT_KEY: "hold" } });

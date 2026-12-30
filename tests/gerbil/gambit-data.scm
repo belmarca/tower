@@ -193,6 +193,8 @@
 (define (gensym . prefix)
   (let ((n (atomically (begin (set! gensym-count (+ gensym-count 1)) gensym-count))))
     (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string n)))))
+;; The count, so that a compiler can name what is in a module as if it had compiled nothing before; a new one, if given
+(define (%gambit-gensym-count . new) (let ((n gensym-count)) (if (pair? new) (set! gensym-count (car new))) n))
 ;; The compiler of Gerbil asks for the same symbols again and again: the last hashes are kept, a place for each of 512 values of
 ;; Tower's own hash, which the symbol has. A place holds one pair (symbol . hash), so threads never see half of it.
 (define symbol-hashes (make-vector 512 '(#f . 0)))

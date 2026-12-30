@@ -84,7 +84,7 @@ async function shown(page) {
 async function clean(step) {
     const dist = path.join(temp, "dist" + step);
     const built = spawnSync(process.execPath, [web, "build", project, "-o", dist, ...sources],
-        { env: { ...process.env, GERBIL_LOADER_CACHE: path.join(temp, "cache" + step) }, encoding: "utf8" });
+        { env: { ...process.env, GERBIL_LOADER_CACHE: path.join(temp, "cache" + step), GERBIL_WEB_GXC_CACHE: path.join(temp, "gxc" + step) }, encoding: "utf8" });
     if (built.status !== 0) throw new Error("the clean build failed: " + built.stderr.slice(-2000));
     const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json" };
     const server = http.createServer((request, response) => {
