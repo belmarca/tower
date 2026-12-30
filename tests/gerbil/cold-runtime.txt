@@ -38,8 +38,8 @@
 -%big-shift
 -%big-submul
 -%brief
--%build-literal/lambda 1/2
--%build-literal/lambda 2/2
+-%build-literal/lambda 1/2 data.scm
+-%build-literal/lambda 2/2 data.scm
 -%build-literal/pop-into
 -car
 -%cars
@@ -82,21 +82,21 @@
 -%divide-exactly
 -%divide-part!
 -%divide-simply!
--%division/lambda 1/2
--%division/lambda 2/2
+-%division/lambda 1/2 exact.scm
+-%division/lambda 2/2 exact.scm
 -%downward
 -%drop-newline!
 -%end-now
 -%end-thread
 -%end-with-error
 -%end-with-error/attempt
--%end-with-error/lambda 1/7
--%end-with-error/lambda 2/7
--%end-with-error/lambda 3/7
--%end-with-error/lambda 4/7
--%end-with-error/lambda 5/7
--%end-with-error/lambda 6/7
--%end-with-error/lambda 7/7
+-%end-with-error/lambda 1/7 errors.scm
+-%end-with-error/lambda 2/7 errors.scm
+-%end-with-error/lambda 3/7 errors.scm
+-%end-with-error/lambda 4/7 errors.scm
+-%end-with-error/lambda 5/7 errors.scm
+-%end-with-error/lambda 6/7 errors.scm
+-%end-with-error/lambda 7/7 errors.scm
 -%enter-mutex!
 -%enter-receivers!
 -%enter-senders!
@@ -163,8 +163,8 @@
 -%find-chunk-width
 -%find-cycles
 -%find-keyword
--%find-keyword/lambda 1/2
--%find-keyword/lambda 2/2
+-%find-keyword/lambda 1/2 data.scm
+-%find-keyword/lambda 2/2 data.scm
 -%find-labels
 -%find-labels/walk
 -%find-roots
@@ -190,8 +190,8 @@
 -%frames-of/frames
 -%frames-of/inlined
 -%frames->string
--%frames->string/lambda 1/2
--%frames->string/lambda 2/2
+-%frames->string/lambda 1/2 errors.scm
+-%frames->string/lambda 2/2 errors.scm
 -%from-now
 -(gambit)all-fields
 -(gambit)a-port
@@ -206,8 +206,8 @@
 -(gambit)bytes->number-vector
 -(gambit)bytes->number-vector/fill
 -(gambit)bytes->number-vector/integer
--(gambit)bytes->number-vector/lambda 1/2
--(gambit)bytes->number-vector/lambda 2/2
+-(gambit)bytes->number-vector/lambda 1/2 gambit-js.scm
+-(gambit)bytes->number-vector/lambda 2/2 gambit-js.scm
 -(gambit)checked*
 -(gambit)checked-
 -(gambit)check-limit
@@ -220,9 +220,9 @@
 -(gambit)content-hash/mix
 -(gambit)content-hash/of
 -(gambit)##continuation-capture
--(gambit)##continuation-capture/lambda 1/3
--(gambit)##continuation-capture/lambda 2/3
--(gambit)##continuation-capture/lambda 3/3
+-(gambit)##continuation-capture/lambda 1/3 gambit-control.scm
+-(gambit)##continuation-capture/lambda 2/3 gambit-control.scm
+-(gambit)##continuation-capture/lambda 3/3 gambit-control.scm
 -(gambit)##continuation-graft
 -(gambit)##continuation-graft/lambda
 -(gambit)current-thread-group
@@ -288,9 +288,9 @@
 -(gambit)join-timeout-exception-arguments
 -(gambit)join-timeout-exception-procedure
 -(gambit)js-adapter
--(gambit)js-adapter/lambda 1/3
--(gambit)js-adapter/lambda 2/3
--(gambit)js-adapter/lambda 3/3
+-(gambit)js-adapter/lambda 1/3 gambit-js.scm
+-(gambit)js-adapter/lambda 2/3 gambit-js.scm
+-(gambit)js-adapter/lambda 3/3 gambit-js.scm
 -(gambit)js-apply-now
 -(gambit)js-box-error
 -(gambit)js-box-failed
@@ -299,10 +299,10 @@
 -(gambit)js-chain-length
 -(gambit)js-code
 -(gambit)js-file-details
--(gambit)js-file-details/lambda 1/4
--(gambit)js-file-details/lambda 2/4
--(gambit)js-file-details/lambda 3/4
--(gambit)js-file-details/lambda 4/4
+-(gambit)js-file-details/lambda 1/4 gambit-js.scm
+-(gambit)js-file-details/lambda 2/4 gambit-js.scm
+-(gambit)js-file-details/lambda 3/4 gambit-js.scm
+-(gambit)js-file-details/lambda 4/4 gambit-js.scm
 -(gambit)js-function-of
 -(gambit)js-function-under
 -(gambit)js-message
@@ -319,8 +319,8 @@
 -(gambit)js-request/text
 -(gambit)js-request/write-byte
 -(gambit)js-send
--(gambit)js-send/lambda 1/2
--(gambit)js-send/lambda 2/2
+-(gambit)js-send/lambda 1/2 gambit-js.scm
+-(gambit)js-send/lambda 2/2 gambit-js.scm
 -(gambit)js-take
 -(gambit)js-value
 -(gambit)js-value/many
@@ -328,8 +328,8 @@
 -(gambit)js-value/value
 -(gambit)js-wait
 -(gambit)js-wrapper
--(gambit)js-wrapper/lambda 1/2
--(gambit)js-wrapper/lambda 2/2
+-(gambit)js-wrapper/lambda 1/2 gambit-js.scm
+-(gambit)js-wrapper/lambda 2/2 gambit-js.scm
 -(gambit)leave!
 -(gambit)leave-group!
 -(gambit)limit-of
@@ -337,9 +337,9 @@
 -(gambit)lock-later!
 -(gambit)lock-later!/enter
 -(gambit)lock-later!/give!
--(gambit)lock-later!/lambda 1/3
--(gambit)lock-later!/lambda 2/3
--(gambit)lock-later!/lambda 3/3
+-(gambit)lock-later!/lambda 1/3 threads.scm
+-(gambit)lock-later!/lambda 2/3 threads.scm
+-(gambit)lock-later!/lambda 3/3 threads.scm
 -(gambit)lock-slow!
 -(gambit)macro-character-port-output-width
 -(gambit)macro-character-port-output-width/lambda
@@ -408,11 +408,11 @@
 -(gambit)primordial!
 -(gambit)##primordial-exception-handler
 -(gambit)public-field
--(gambit)put/lambda 1/5
--(gambit)put/lambda 2/5
--(gambit)put/lambda 3/5
--(gambit)put/lambda 4/5
--(gambit)put/lambda 5/5
+-(gambit)put/lambda 1/5 gambit-io.scm
+-(gambit)put/lambda 2/5 gambit-io.scm
+-(gambit)put/lambda 3/5 gambit-io.scm
+-(gambit)put/lambda 4/5 gambit-io.scm
+-(gambit)put/lambda 5/5 gambit-io.scm
 -(gambit)put/put-list
 -(gambit)put/serial
 -(gambit)put-structure
@@ -450,9 +450,9 @@
 -(gambit)##string-contains
 -(gambit)##string=?-hash
 -(gambit)string-prefix-by/lambda
--(gambit)string-suffix-by/lambda 1/3
--(gambit)string-suffix-by/lambda 2/3
--(gambit)string-suffix-by/lambda 3/3
+-(gambit)string-suffix-by/lambda 1/3 gambit-more.scm
+-(gambit)string-suffix-by/lambda 2/3 gambit-more.scm
+-(gambit)string-suffix-by/lambda 3/3 gambit-more.scm
 -(gambit)##string->utf8-length
 -(gambit)##structure
 -(gambit)##structure:clause1
@@ -520,8 +520,8 @@
 -(gambit)wait-in!/enter
 -(gambit)wide-ref
 -(gambit)with-exception-catcher
--(gambit)with-exception-catcher/lambda 1/2
--(gambit)with-exception-catcher/lambda 2/2
+-(gambit)with-exception-catcher/lambda 1/2 gambit-kernel.scm
+-(gambit)with-exception-catcher/lambda 2/2 gambit-kernel.scm
 -(gambit)with-returns
 -(gambit)write
 -(gambit)write-char
@@ -541,11 +541,11 @@
 -%go-to
 -%go-to/lambda
 -%guarded
--%guarded/lambda 1/5
--%guarded/lambda 2/5
--%guarded/lambda 3/5
--%guarded/lambda 4/5
--%guarded/lambda 5/5
+-%guarded/lambda 1/5 control.scm
+-%guarded/lambda 2/5 control.scm
+-%guarded/lambda 3/5 control.scm
+-%guarded/lambda 4/5 control.scm
+-%guarded/lambda 5/5 control.scm
 -%hand-over!
 -%has-ended!
 -%hash-other
@@ -582,21 +582,21 @@
 -%js-back-idle
 -%js-back-idle/lambda
 -%js-back-on-top
--%js-back-on-top/lambda 1/2
--%js-back-on-top/lambda 2/2
+-%js-back-on-top/lambda 1/2 js.scm
+-%js-back-on-top/lambda 2/2 js.scm
 -%js-failure
 -%js-flush
 -%js-forget-dropped
 -%js-full-text-later
--%js-full-text-later/lambda 1/3
--%js-full-text-later/lambda 2/3
--%js-full-text-later/lambda 3/3
+-%js-full-text-later/lambda 1/3 js.scm
+-%js-full-text-later/lambda 2/3 js.scm
+-%js-full-text-later/lambda 3/3 js.scm
 -%js-pump
 -%js-releasing/lambda
 -%js-run-event
 -%js-run-event/failed
--%js-run-event/lambda 1/2
--%js-run-event/lambda 2/2
+-%js-run-event/lambda 1/2 js.scm
+-%js-run-event/lambda 2/2 js.scm
 -%js-short-datum
 -%js-short-fixnum
 -%js-short-text
@@ -604,8 +604,8 @@
 -%js-start/lambda
 -%js-text
 -%js-text-chars
--%js-text/lambda 1/2
--%js-text/lambda 2/2
+-%js-text/lambda 1/2 js.scm
+-%js-text/lambda 2/2 js.scm
 -%late
 -%leave
 -%leave-channel!
@@ -632,24 +632,24 @@
 -%magnitude-of
 -main:as-string__0
 -main:as-string__0/lambda
--main:c4-linearize*__%/_%err%_ 1/2
--main:c4-linearize*__%/_%err%_ 2/2
+-main:c4-linearize*__%/_%err%_ 1/2 c3~0.scm
+-main:c4-linearize*__%/_%err%_ 2/2 c3~0.scm
 -main:c4-linearize*__%/_%get-names%_
 -main:c4-linearize__%/lambda
--main:c4-linearize*__%/lambda 3/12
--main:c4-linearize*__%/lambda 4/12
--main:c4-linearize*__%/lambda 5/12
--main:c4-linearize*__%/lambda 6/12
--main:c4-linearize*__%/lambda 7/12
--main:c4-linearize*__%/lambda 8/12
+-main:c4-linearize*__%/lambda 3/12 c3~0.scm
+-main:c4-linearize*__%/lambda 4/12 c3~0.scm
+-main:c4-linearize*__%/lambda 5/12 c3~0.scm
+-main:c4-linearize*__%/lambda 6/12 c3~0.scm
+-main:c4-linearize*__%/lambda 7/12 c3~0.scm
+-main:c4-linearize*__%/lambda 8/12 c3~0.scm
 -main:c4-linearize*__%/_%merge-suffix%_
 -main:c4-linearize*__%/_%super-suffix?%_
 -main:__call-method
 -main:call-method
 -main:cast
 -main:__cast-to
--%main/_%check%_ 1/2
--%main/_%check%_ 2/2
+-%main/_%check%_ 1/2 hash~0.scm
+-%main/_%check%_ 2/2 hash~0.scm
 -main:class-instance?
 -main:___class-instance-init!
 -main:__class-instance-init!
@@ -687,8 +687,8 @@
 -main:Error::display-exception
 -main:Error::display-exception/lambda
 -main:Error::display-exception::specialize
--main:Error::display-exception::specialize/lambda 1/2
--main:Error::display-exception::specialize/lambda 2/2
+-main:Error::display-exception::specialize/lambda 1/2 error~0.scm
+-main:Error::display-exception::specialize/lambda 2/2 error~0.scm
 -main:Error::display-exception::specialize/__tmp
 -main:Error::display-exception/__tmp
 -%main/error-exception?
@@ -697,8 +697,8 @@
 -main:Error:::init!
 -main:Error:::init!/lambda
 -main:Error:::init!::specialize
--main:Error:::init!::specialize/lambda 1/2
--main:Error:::init!::specialize/lambda 2/2
+-main:Error:::init!::specialize/lambda 1/2 error~0.scm
+-main:Error:::init!::specialize/lambda 2/2 error~0.scm
 -%main/error-object?
 -%main/expression-parsing-exception?
 -%main/expression-parsing-exception-kind
@@ -737,7 +737,7 @@
 -main:gc-table-new:clause2
 -main:gc-table-update!
 -main:gerbil-exception-handler-hook
--main:gerbil-runtime-init!/lambda 1/2
+-main:gerbil-runtime-init!/lambda 1/2 init~0.scm
 -%main/heap-overflow-exception?
 -%main/host-release!
 -main:immediate-hash
@@ -753,83 +753,83 @@
 -%main/join-timeout-exception-arguments
 -%main/join-timeout-exception-procedure
 -main:keyword-dispatch
--%main/lambda 1/52
--%main/lambda 2/52
--%main/lambda 32/52
--%main/lambda 34/52
--%main/lambda 3/52
--%main/lambda 35/52
--%main/lambda 37/52
--%main/lambda 38/52
--%main/lambda 40/52
--%main/lambda 41/52
--%main/lambda 42/52
--%main/lambda 43/52
--%main/lambda 4/52
--%main/lambda 47/52
--%main/lambda 48/52
--%main/lambda 49/52
--%main/lambda 50/52
--%main/lambda 51/52
+-%main/lambda 1/1 69.sld
+-%main/lambda 1/1 gambit-io.scm
+-%main/lambda 1/1 js.scm
+-%main/lambda 1/2 c3~0.scm
+-%main/lambda 1/2 errors.scm
+-%main/lambda 1/3 error~0.scm
+-%main/lambda 1/4 loader~0.scm
+-%main/lambda 2/2 c3~0.scm
+-%main/lambda 2/2 errors.scm
+-%main/lambda 2/3 error~0.scm
+-%main/lambda 2/4 loader~0.scm
+-%main/lambda 2/5 mop~0.scm
+-%main/lambda 3/3 error~0.scm
+-%main/lambda 3/4 loader~0.scm
+-%main/lambda 3/5 mop~0.scm
+-%main/lambda 4/4 hash~0.scm
+-%main/lambda 4/4 loader~0.scm
+-%main/lambda 5/5 mop~0.scm
 -main:__load-module-from-file__%
 -main:load-module-from-file__%
 -main:__load-module-from-path__%
--main:__load-module-from-path__%/lambda 1/4
--main:__load-module-from-path__%/lambda 2/4
--main:__load-module-from-path__%/lambda 3/4
--main:__load-module-from-path__%/lambda 4/4
--main:__load-module-from-path__%/__tmp 1/2
--main:__load-module-from-path__%/__tmp 2/2
+-main:__load-module-from-path__%/lambda 1/1 error~0.scm
+-main:__load-module-from-path__%/lambda 1/3 gambit-control.scm
+-main:__load-module-from-path__%/lambda 2/3 gambit-control.scm
+-main:__load-module-from-path__%/lambda 3/3 gambit-control.scm
+-main:__load-module-from-path__%/__tmp 1/2 loader~0.scm
+-main:__load-module-from-path__%/__tmp 2/2 loader~0.scm
 -main:load-scheme
 -main:load-scheme/__tmp
 -main:_%locked-hash-table::Table::template::clear!%_
--main:_%locked-hash-table::Table::template::clear!%_/lambda 1/3
--main:_%locked-hash-table::Table::template::clear!%_/lambda 2/3
--main:_%locked-hash-table::Table::template::clear!%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 3/3 hash~0.scm
 -main:_%locked-hash-table::Table::template::copy%_
--main:_%locked-hash-table::Table::template::copy%_/lambda 1/3
--main:_%locked-hash-table::Table::template::copy%_/lambda 2/3
--main:_%locked-hash-table::Table::template::copy%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::copy%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::copy%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::copy%_/lambda 3/3 hash~0.scm
 -main:_%locked-hash-table::Table::template::delete!%_
--main:_%locked-hash-table::Table::template::delete!%_/lambda 1/3
--main:_%locked-hash-table::Table::template::delete!%_/lambda 2/3
--main:_%locked-hash-table::Table::template::delete!%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 3/3 hash~0.scm
 -main:_%locked-hash-table::Table::template::for-each%_
--main:_%locked-hash-table::Table::template::for-each%_/lambda 1/3
--main:_%locked-hash-table::Table::template::for-each%_/lambda 2/3
--main:_%locked-hash-table::Table::template::for-each%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 3/3 hash~0.scm
 -main:_%locked-hash-table::Table::template::length%_
--main:_%locked-hash-table::Table::template::length%_/lambda 1/3
--main:_%locked-hash-table::Table::template::length%_/lambda 2/3
--main:_%locked-hash-table::Table::template::length%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::length%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::length%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::length%_/lambda 3/3 hash~0.scm
 -main:_%locked-hash-table::Table::template::new%_
--main:_%locked-hash-table::Table::template::new%_/lambda 1/3
--main:_%locked-hash-table::Table::template::new%_/lambda 2/3
--main:_%locked-hash-table::Table::template::new%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::new%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::new%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::new%_/lambda 3/3 hash~0.scm
 -main:_%locked-hash-table::Table::template::set!%_
--main:_%locked-hash-table::Table::template::set!%_/lambda 1/3
--main:_%locked-hash-table::Table::template::set!%_/lambda 2/3
--main:_%locked-hash-table::Table::template::set!%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::set!%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::set!%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::set!%_/lambda 3/3 hash~0.scm
 -main:_%locked-hash-table::Table::template::update!%_
--main:_%locked-hash-table::Table::template::update!%_/lambda 1/3
--main:_%locked-hash-table::Table::template::update!%_/lambda 2/3
--main:_%locked-hash-table::Table::template::update!%_/lambda 3/3
+-main:_%locked-hash-table::Table::template::update!%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::update!%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::update!%_/lambda 3/3 hash~0.scm
 -main:__locked-table-ref
 -main:locked-table-ref
--main:__locked-table-ref/lambda 1/3
--main:__locked-table-ref/lambda 2/3
--main:__locked-table-ref/lambda 3/3
--main:__make-atomic-promise/lambda 1/3
--main:__make-atomic-promise/lambda 2/3
--main:__make-atomic-promise/lambda 3/3
+-main:__locked-table-ref/lambda 1/3 hash~0.scm
+-main:__locked-table-ref/lambda 2/3 hash~0.scm
+-main:__locked-table-ref/lambda 3/3 hash~0.scm
+-main:__make-atomic-promise/lambda 1/3 control~0.scm
+-main:__make-atomic-promise/lambda 2/3 control~0.scm
+-main:__make-atomic-promise/lambda 3/3 control~0.scm
 -main:__make-atomic-promise/_%thunk%_
 -main:make-class-cached-slot-accessor/lambda
 -main:make-class-cached-slot-mutator/lambda
 -main:make-class-cached-slot-unchecked-accessor/lambda
 -main:make-class-cached-slot-unchecked-mutator/lambda
--main:__make-class-predicate/lambda 1/3
--main:__make-class-predicate/lambda 2/3
--main:__make-class-predicate/lambda 3/3
+-main:__make-class-predicate/lambda 1/3 mop~0.scm
+-main:__make-class-predicate/lambda 2/3 mop~0.scm
+-main:__make-class-predicate/lambda 3/3 mop~0.scm
 -main:make-class-type-descriptor/_%put-all-new-slots!%_
 -main:make-eq-hash-table
 -main:make-eqv-hash-table
@@ -931,13 +931,13 @@
 -%main/terminated-thread-exception?
 -%main/terminated-thread-exception-arguments
 -%main/terminated-thread-exception-procedure
--%main/__tmp 2/8
--%main/__tmp 3/8
--%main/__tmp 4/8
--%main/__tmp 5/8
--%main/__tmp 6/8
--%main/__tmp 7/8
--%main/__tmp 8/8
+-%main/__tmp 1/6 hash~0.scm
+-%main/__tmp 2/2 system~0.scm
+-%main/__tmp 2/6 hash~0.scm
+-%main/__tmp 3/6 hash~0.scm
+-%main/__tmp 4/6 hash~0.scm
+-%main/__tmp 5/6 hash~0.scm
+-%main/__tmp 6/6 hash~0.scm
 -main:try-create-prototype
 -%main/type-exception?
 -%main/type-exception-arg-id
@@ -963,14 +963,14 @@
 -%main/with-exception-handler
 -main:__with-exception-handler
 -main:__with-exception-handler/lambda
--%main/worker 1/9
--%main/worker 2/9
--%main/worker 3/9
--%main/worker 5/9
--%main/worker 6/9
--%main/worker 7/9
--%main/worker 8/9
--%main/worker 9/9
+-%main/worker 1/1 error~0.scm
+-%main/worker 1/2 c3~0.scm
+-%main/worker 1/4 loader~0.scm
+-%main/worker 2/2 c3~0.scm
+-%main/worker 2/2 hash~0.scm
+-%main/worker 2/4 loader~0.scm
+-%main/worker 3/4 loader~0.scm
+-%main/worker 4/4 loader~0.scm
 -main:wrap-runtime-exception
 -main:wrap-runtime-exception/lambda
 -%main/wrong-number-of-arguments-exception?
@@ -1004,14 +1004,14 @@
 -%number->bytes
 -number->string
 -%number-syntax?
--%number-syntax?/lambda 1/2
--%number-syntax?/lambda 2/2
+-%number-syntax?/lambda 1/2 complex.scm
+-%number-syntax?/lambda 2/2 complex.scm
 -%number-vector-kind
 -%odd?
 -%of-kind?
 -%on-complex
--%on-error/lambda 2/3
--%on-error/lambda 3/3
+-%on-error/lambda 2/3 errors.scm
+-%on-error/lambda 3/3 errors.scm
 -%on-others
 -%on-parts
 -%open-file
@@ -1050,8 +1050,8 @@
 -%print
 -%print-datum
 -%print-datum/labelled?
--%print-datum/lambda 1/2
--%print-datum/lambda 2/2
+-%print-datum/lambda 1/2 write.scm
+-%print-datum/lambda 2/2 write.scm
 -%print-datum/print
 -%print-datum/print-keyword
 -%print-datum/print-label
@@ -1148,8 +1148,8 @@
 -r7:string->utf8
 -r7:truncate/
 -r7:uncaught
--r7:uncaught/lambda 1/2
--r7:uncaught/lambda 2/2
+-r7:uncaught/lambda 1/2 control.scm
+-r7:uncaught/lambda 2/2 control.scm
 -r7:utf8->string
 -r7:vector-copy
 -r7:vector-copy!
@@ -1168,9 +1168,9 @@
 -%receive!/lambda
 -%receive-until!
 -%receive-until!/enter
--%receive-until!/lambda 1/3
--%receive-until!/lambda 2/3
--%receive-until!/lambda 3/3
+-%receive-until!/lambda 1/3 threads.scm
+-%receive-until!/lambda 2/3 threads.scm
+-%receive-until!/lambda 3/3 threads.scm
 -%record-fields
 -%record-name
 -%rectangular
@@ -1204,9 +1204,9 @@
 -%send!/lambda
 -%send-until!
 -%send-until!/enter
--%send-until!/lambda 1/3
--%send-until!/lambda 2/3
--%send-until!/lambda 3/3
+-%send-until!/lambda 1/3 threads.scm
+-%send-until!/lambda 2/3 threads.scm
+-%send-until!/lambda 3/3 threads.scm
 -%shortened
 -%shortened/elements
 -%shortest-digits
@@ -1249,7 +1249,7 @@
 -%string-at?
 -%string-escape
 -string-join
--%string->keyword/lambda 2/2
+-%string->keyword/lambda 2/2 data.scm
 -string->list
 -string-search
 -%text-copy!
@@ -1271,9 +1271,9 @@
 -%trap-message
 -%trigonometric
 -try
--try/lambda 1/3
--try/lambda 2/3
--try/lambda 3/3
+-try/lambda 1/3 errors.scm
+-try/lambda 2/3 errors.scm
+-try/lambda 3/3 errors.scm
 -%try-receive
 -%try-send
 -%try-short
@@ -1292,8 +1292,8 @@
 -%wait-for/lambda
 -%wait/lambda
 -%wait-no-longer
--%wait-no-longer/lambda 1/2
--%wait-no-longer/lambda 2/2
+-%wait-no-longer/lambda 1/2 threads.scm
+-%wait-no-longer/lambda 2/2 threads.scm
 -%waits-for-what
 -%wake-early!
 -%wake-early!/leave!
