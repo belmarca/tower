@@ -340,7 +340,7 @@
 ;; name, or #f.
 (define (definition-kind x set)
   (let ((meaning (if (and (pair? x) (identifier? (car x))) (lookup (car x) set) #f)))
-    (if (and (special? meaning) (memq (special-name meaning) '(begin define declare define-syntax begin-for-syntax)))
+    (if (and (special? meaning) (memq (special-name meaning) '(begin define declare define-syntax begin-for-syntax %gambit-unit)))
         (special-name meaning)
         #f)))
 
@@ -359,7 +359,9 @@
   (let loop ((entries (map (lambda (f) (cons f set)) forms)) (items '()) (new? #t))
     (if (null? entries)
         (reverse items)
-        (let* ((entry (expand-macros (caar entries) (cdar entries))) (x (car entry)) (kind (definition-kind x (cdr entry))))
+        (let* ((entry (expand-macros (caar entries) (cdar entries))) (x (car entry)) (kind (definition-kind x (cdr entry)))
+               (unit (identity-ref gambit-unit-of (car entries) #f)))
+          (define (of-the-unit e) (if unit (identity-set! gambit-unit-of e unit)) e)         ; an entry or item that comes from this one
           (define scope (if (and new? (memq kind '(define define-syntax))) (before-definition!) #f))
           (define (with-scope set) (if scope (add-scope scope set) set))
           (define set (with-scope (cdr entry)))
@@ -373,16 +375,21 @@
           (case kind
             ((begin)
              (check-length x 1)
-             (loop (append (map (lambda (f) (cons f set)) (cdr x)) (cdr entries)) items new?))
+             (loop (append (map (lambda (f) (of-the-unit (cons f set))) (cdr x)) (cdr entries)) items new?))
+            ((%gambit-unit)
+             (check-length x 3)
+             (let ((e (cons (caddr x) set)))
+               (identity-set! gambit-unit-of e (strip (cadr x)))
+               (loop (cons e (cdr entries)) items new?)))
             ((define)
              (check-length x 3)
              (let ((target (plain (cadr x))))
                (cond ((pair? target)
                       (check-form (identifier? (car target)) x)
-                      (go-on (make-item (define! (car target) set) (make-procedure-form (cdr target) (cddr x) x) set declared)))
+                      (go-on (of-the-unit (make-item (define! (car target) set) (make-procedure-form (cdr target) (cddr x) x) set declared))))
                      (else
                       (check-form (and (identifier? target) (null? (cdddr x))) x)
-                      (go-on (make-item (define! target set) (caddr x) set declared))))))
+                      (go-on (of-the-unit (make-item (define! target set) (caddr x) set declared)))))))
             ((define-syntax)
              (check-form (and (list? x) (= (length x) 3) (identifier? (cadr x))) x)
              (let ((meaning (within x (lambda () (syntax-meaning (caddr x) set current-context)))))
@@ -396,7 +403,7 @@
              (check-length x 1)
              (declare! (strip (cdr x)) (lambda (d) (warn-of-declaration d)))
              (loop (cdr entries) items new?))
-            (else (loop (cdr entries) (cons (make-item #f x set declared) items) new?)))))))
+            (else (loop (cdr entries) (cons (of-the-unit (make-item #f x set declared)) items) new?)))))))
 
 ;; The forms of a body stand in a place with this set, whose newest scope is that of the form around it. Does that
 ;; bind anything? Then definitions here, which may have the same names, need a scope of their own.
@@ -424,7 +431,8 @@
                       (forget-variables variables)
                       (list 'letrec bindings (make-begin body))))))))))))))
 
-(define (expand-item i) (with-declarations (item-declared i) (lambda () (expand-item-here i))))
+(define (expand-item i)
+  (within-gambit-unit (identity-ref gambit-unit-of i #f) (lambda () (with-declarations (item-declared i) (lambda () (expand-item-here i))))))
 (define (expand-item-here i)
   (let ((form (item-form i)) (v (item-variable i)))
     (if (procedure-form? form)
@@ -536,6 +544,22 @@
 (define-special 'lambda
   (lambda (x set) (check-length x 3) (expand-procedure (cadr x) (cddr x) set x)))
 
+;; (%gambit-unit "ID" form): form belongs to the module ID, which --files may put into a file of its own (docs/SIDE-MODULES.md). At top level
+;; it stands for form, which may be a definition; else it is form's value. What counts is where the procedures are made: all lambdas in it.
+(define current-gambit-unit #f)
+(define gambit-unit-of (make-identities))       ; the source of a lambda, or a scanned entry or item -> its unit
+(define-special '%gambit-unit
+  (lambda (x set)
+    (check-length x 3)
+    (within-gambit-unit (strip (cadr x)) (lambda () (expand-r7rs (caddr x) set)))))
+(define (within-gambit-unit unit f)
+  (if (not unit) (f)
+      (let ((outside current-gambit-unit))
+        (set! current-gambit-unit unit)
+        (let ((e (f)))
+          (set! current-gambit-unit outside)
+          e))))
+
 (define (expand-procedure formals body set x)
   (let loop ((l (plain formals)) (ids '()))
     (cond ((pair? l)
@@ -546,9 +570,10 @@
            (let* ((ids (reverse (if (null? l) ids (cons l ids)))) (inside (add-scope (new-scope) set)) (vars (bind-variables! ids inside x))
                   (e (with-inlining (expand-r7rs-body body inside (pair? ids) x))))
              (forget-variables vars)
-             (list 'lambda #f vars (not (null? l)) e
-                   ;; What debuggers see: the position, and the source without the body.
-                   (append (list (position-of (cons x (plain body))) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))))))
+             ;; What debuggers see: the position, and the source without the body.
+             (let ((source (append (list (position-of (cons x (plain body))) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))
+               (if current-gambit-unit (identity-set! gambit-unit-of source current-gambit-unit))
+               (list 'lambda #f vars (not (null? l)) e source)))))))
 (define keep-source? #f)                 ; for the REPL and the debugger
 (define-special 'case-lambda             ; see `case-procedure' in expand.scm
   (lambda (x set)

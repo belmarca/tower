@@ -755,6 +755,13 @@
        (if (> (length kept) before)
            (begin (for-each (lambda (k) (set-var-value! k #f)) exits) (lower-with-exits label x))
            (generate-all top params))))))
+;; --files: the procedures that belong to a unit, and to which. A procedure is of the unit that its source is noted for, else of that of what it
+;; is in. The front end that has units says which sources are (r7rs-compile.scm).
+(define source-unit (lambda (source) #f))
+(define procedure-units (make-table))           ; the name of a procedure -> its unit
+(define (note-units! top)
+  (define (unit f) (and f (or (source-unit (fn-source f)) (unit (or (fn-whole f) (fn-parent f))))))
+  (for-each (lambda (f) (let ((u (unit f))) (if u (table-set! procedure-units (symbol->string (fn-label f)) u)))) (cons top all-fns)))
 (define (generate-all top params)
   (define (find!) (for-each (lambda (v) (set-var-info! v top)) params) (find-frees! (fn-body top) top))
   (find!)
@@ -763,6 +770,7 @@
       (for-each (lambda (f) (set-fn-mode! f 'closure) (table-set! only-called (fn-label f) #t)) l)
       (for-each (lambda (f) (set-fn-frees! f '()) (set-fn-callees! f '())) (cons top all-fns))
       (find!)))
+  (note-units! top)
   (set! pending-fns (list top))
   (let loop ((procs '()))
     (if (null? pending-fns)

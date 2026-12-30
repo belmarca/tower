@@ -39,6 +39,7 @@
 (define wasm-eval-rest? #f)                  ; --eval-rest: make that third
 (define wasm-eval-has '())                   ; then: the variables of the library that the program has, which that file does not define
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.
+(define wasm-files-list #f)              ; --files: the file that says which units go into which files
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
 (define wasm-cold-record? #f)            ; --cold-record: the program notes which run
 (define wasm-output-name #f)             ; of the program: the cold file is beside it
@@ -49,7 +50,8 @@
 (define (wasm-debug-apart?) (and (memq wasm-debug '(file none)) #t))
 (define (wasm-debug-globals) '((wasm-debug-there i 0 #t)))
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
-(define (wasm-cold-globals record) `((wasm-cold-there i 0 #t) (wasm-profile i ,record #f)))
+(define (wasm-cold-globals record) `((wasm-profile i ,record #f)))
+(define (wasm-there-globals) (map (lambda (n) `(,(wasm-there-global n) i 0 #t)) (iota (length wasm-file-names) 1)))
 (define wasm-library-entries '())             ; a program for modules: names of the library that it never assigns, so that modules can call them directly
 (define wasm-module-needs '())                ; a module: the names of the library that its code mentions, for --keep of its program
 (define wasm-module-kept #f)                 ; a module for a program made with --keep: the names of that list, a table
@@ -182,7 +184,7 @@
       (else f)))
   (map hand-written
    (append (if (or wasm-with-modules? wasm-side-module) (wasm-module-runtime) '())
-           (if wasm-cold-names (wasm-cold-runtime) '())
+           (if (or wasm-cold-names wasm-files-list) (wasm-cold-runtime) '())
    `(;; ---- Start and end
      (_start () "" ((sp i) (hp i) (k i) (end i) (w L))
        (global.set free-place (global.get data-end)) (global.set free-place-end (i32.shl (memory.size) (i 16)))

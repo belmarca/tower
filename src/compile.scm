@@ -203,7 +203,7 @@
                           (expand-part "low.scm")
                           (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
                           (if (and wasm? (or wasm-with-modules? wasm-side-module)) (expand-part "modules.scm") '())
-                          (if (and wasm? wasm-cold-names) (expand-part "cold.scm") '())
+                          (if (and wasm? (or wasm-cold-names wasm-files-list)) (expand-part "cold.scm") '())
                           (if (wasm-debug-file?) (expand-part "debugfile.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
@@ -360,7 +360,7 @@
        (match (caddr i) (('quote d) (or (pair? d) (vector? d))) (_ #f))))
 
 (define called-by-compiler '(%trap %detached %joined))      ; there may be calls of these that the optimizer has not seen
-(define (also-called) (if (and wasm? wasm-cold-names) (cons '%cold-wait called-by-compiler) called-by-compiler))  ; by the stubs
+(define (also-called) (if (and wasm? (or wasm-cold-names wasm-files-list)) (cons '%cold-wait called-by-compiler) called-by-compiler))  ; by the stubs
 
 ;; --eval-on-demand: of the library and the program the second file does not define again what the first one has as a variable: what some of
 ;; its code reads or writes. The symbols of those are there anyway, so it takes no names to find them. A procedure that is only called

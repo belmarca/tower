@@ -6,7 +6,34 @@
 ;; --cold-record makes a program that notes which procedures run (tower.js writes them to $TOWER_PROFILE); --cold NAMES splits by such a list.
 ;; A line -name of the list makes a procedure cold, though it ran.
 
-(define (wasm-splitting?) (and wasm? (or wasm-cold-names wasm-cold-record?)))
+(define (wasm-splitting?) (and wasm? (or wasm-cold-names wasm-cold-record? wasm-files-list)))
+(define (wasm-moving?) (and wasm? (or wasm-cold-names wasm-files-list) (not wasm-cold-record?)))  ; does anything go into another file?
+
+;; The files besides the first, from 1: their names, "cold" for the procedures that the profile did not see, those of --files, and NAME.cold for
+;; those of a unit of NAME that it did not see. The globals that say that a file is there are wasm-there-N.
+(define wasm-file-names '())
+(define wasm-file-after (make-table))       ; name -> names to be loaded before it
+(define wasm-unit-files (make-table))       ; unit -> name
+(define (wasm-file-number! name)
+  (let loop ((l wasm-file-names) (i 1))
+    (cond ((null? l) (set! wasm-file-names (append wasm-file-names (list name))) i)
+          ((string=? (car l) name) i)
+          (else (loop (cdr l) (+ i 1))))))
+(define (wasm-there-global n) (string->symbol (string-append "wasm-there-" (number->string n))))
+(define (wasm-read-files)
+  (define (wrong line)
+    (write-string (string-append "error: " wasm-files-list ": not understood: " line "\n") stderr)
+    (exit 65))
+  (set! wasm-file-names '()) (set! wasm-file-after (make-table)) (set! wasm-unit-files (make-table))
+  (for-each (lambda (line)
+              (let ((words (remove (lambda (w) (string=? w "")) (string-split (string-trim line) #\space))))
+                (cond ((null? words) #f)
+                      ((and (string=? (car words) "file") (pair? (cdr words)))
+                       (table-set! wasm-file-after (cadr words) (if (pair? (cddr words)) (cdr (cddr words)) '())))
+                      ((and (string=? (car words) "unit") (= (length words) 3) (table-ref wasm-file-after (caddr words) #f))
+                       (table-set! wasm-unit-files (cadr words) (caddr words)))
+                      (else (wrong line)))))
+            (string-split (read-file wasm-files-list) #\newline)))
 
 ;; Procedures that are never cold. The wait for the file and everything that it refers to, in any way, but raising errors: it must not need
 ;; what it is waiting for. And raising errors, what the compiler itself calls, and what the runtime calls, with what these call directly.
@@ -55,6 +82,7 @@
     (if space (substring function-name 0 space) function-name)))
 
 (define (wasm-cold-reset!)
+  (if wasm-files-list (wasm-read-files) (set! wasm-file-names '()))
   (set! wasm-calls-of (make-table)) (set! wasm-refs-of (make-table)) (set! wasm-rooted '()) (set! wasm-recorded '()) (set! wasm-recorded-number (make-table)))
 
 ;; Called by wasm-define-function!: what was added to wasm-late-calls while f was assembled.
@@ -95,11 +123,11 @@
                                (exit 65)))
                     (if (char=? mark #\!) (set! during-calls (cons name during-calls)))
                     (table-set! (if (char=? mark #\-) forced hot) name #t))))
-            (map string-trim (string-split (read-file wasm-cold-names) #\newline)))
+            (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
   (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) during-calls)
   (cons hot forced))
 
-;; The procedures that are cold: a table of their names. functions: all of them; runtime?: is f one of the runtime, or a general function?
+;; The procedures that are not in the first file: a table, name -> number of the file. functions: all of them; runtime?: is f one of the runtime, or a general function?
 (define (wasm-cold-procedures candidates procs functions not-a-procedure?)
   (define profile (wasm-read-profile candidates))
   (define hot (car profile))
@@ -123,20 +151,23 @@
                   (if (not (table-ref never name #f))
                       (begin (table-set! never name #t) (visit (table-ref callees name '())))))
                 l))
-    (let ((cold (make-table)))
+    (let ((where (make-table)))
       (for-each (lambda (name)
-                  (if (and (not (table-ref never name #f)) (or (not (table-ref hot name #f)) (table-ref forced name #f)))
-                      (table-set! cold name #t)))
-                (table-keys candidates))
-      cold)))
+                  (if (not (table-ref never name #f))
+                      (let* ((unit (table-ref procedure-units name #f))
+                             (file (and unit (table-ref wasm-unit-files unit #f)))
+                             (cold? (and wasm-cold-names (or (not (table-ref hot name #f)) (table-ref forced name #f)))))
+                        (cond (cold? (table-set! where name (wasm-file-number! (if file (string-append file ".cold") "cold"))))
+                              (file (table-set! where name (wasm-file-number! file)))))))
+                (sort (table-keys candidates) string<?))          ; so that the numbers of the files are the same in every build
+      where)))
 
-;; 1 if the second file is there, having loaded it if that could be done at once (tower.js: path_readlink with -4).
+;; 1 if file n is there, having loaded it if that could be done at once (tower.js: path_readlink with -4, n as the address of the path).
 (define (wasm-cold-runtime)
-  `(($wasm-cold-now () "i" ()
-      (drop (call path_readlink (i -4) (i 0) (i 0) (i 0) (i 0) (i 24)))
-      (if (i32.load 0 (i 24)) ((global.set wasm-cold-there (i 1))))
+  `(($wasm-cold-now ((n i)) "i" ()
+      (drop (call path_readlink (i -4) n (i 0) (i 0) (i 0) (i 24)))
       (return (i32.load 0 (i 24))))
-;; (%wasm-cold-load slot reporting), for lib/cold.scm, when the stub of that slot could not load the file at once: 0, it is there; -1, it cannot
+;; (%wasm-cold-load what reporting), what: the file's number * 2^24 + slot,, for lib/cold.scm, when the stub of that slot could not load the file at once: 0, it is there; -1, it cannot
     ;; be had; -2, it is of another build; else the number of a promise for it (-5, which gets the slot too, to say what waits). reporting: 1 while the error that it could not be loaded is
     ;; reported; if the file cannot be had then, outside a call, the program ends. During a call from JavaScript, where nothing can wait: -2, or the name of the procedure (-6).
     (procedure (%wasm-cold-load what reporting) ((bytes i) (n i))
@@ -150,8 +181,13 @@
                    (set bytes (i32.load 0 (i 24)))
                    ,(wasm-return-word '(call $intern (i32.add hp (i 8)) bytes))))))
       (drop (call path_readlink (i -5) (i32.wrap_i64 ,(wasm-unfix 'reporting)) (i 0) (i32.wrap_i64 ,(wasm-unfix 'what)) (i 0) (i 24)))
-      (if (i32.eqz (i32.load 0 (i 24))) ((global.set wasm-cold-there (i 1))))
-      ,(wasm-return-word (wasm-fix '(i64.extend_i32_s (i32.load 0 (i 24))))))))
+      ,(wasm-return-word (wasm-fix '(i64.extend_i32_s (i32.load 0 (i 24))))))
+;; (%wasm-load-file name), --files: asks for the file of that name, its bytes (-7). 0, it is there; else the number of a promise, or less than 0.
+    ,@(if (not wasm-files-list) '()
+          `((procedure (%wasm-load-file name) ()
+              ,(wasm-unless-ok (wasm-kind? 'name 16) (wasm-trap '%wasm-load-file 'name '(l 5)))
+              (drop (call path_readlink (i -7) ,(wasm-string-start 'name) ,(wasm-address (wasm-count-of 'name)) (i 0) (i 0) (i 24)))
+              ,(wasm-return-word (wasm-fix '(i64.extend_i32_s (i32.load 0 (i 24))))))))))
 
 ;; The stub of f: the file is loaded now if it can be; else the arguments are saved as for a collection, and the thread waits (%cold-wait).
 (define (wasm-cold-save-function signature)
@@ -170,13 +206,14 @@
         save)))
 (define wasm-cold-saves (make-table))
 
-(define (wasm-make-stub! f)
-  (let* ((signature (wasm-function-signature f)) (slot (wasm-slot-of f))
+(define (wasm-make-stub! f file)
+  (let* ((signature (wasm-function-signature f)) (slot (wasm-slot-of f)) (there (wasm-there-global file))
          (parameters (map (lambda (i) `(local.get ,i)) (iota (- (string-length signature) 1)))))
     (wasm-define-function! f '() '()
-      `((if (i32.eqz (global.get wasm-cold-there))
-            ((if (i32.eqz (call $wasm-cold-now))
-                 ((return_call ,(wasm-cold-save-function signature) ,@parameters (l (fix ,slot)))))))
+      `((if (i32.eqz (global.get ,there))
+            ((if (i32.eqz (call $wasm-cold-now (i ,file)))
+                 ((return_call ,(wasm-cold-save-function signature) ,@parameters (l (fix ,(+ (* file 16777216) slot))))))
+             (global.set ,there (i 1))))
         (return_call_indirect ,signature ,@parameters (i ,slot))))))
 
 (define (wasm-patch-calls! calls index-of)
@@ -188,70 +225,73 @@
                     (loop (+ i 1))))))
             calls))
 
-;; The second file is beside the first: name.wasm, name.cold.wasm.
-(define (wasm-cold-file-name output digest)
-  (let ((end (if wasm-cold-digest-name? (string-append ".cold." digest) ".cold")))
+;; The other files are beside the first: name.wasm, name.cold.wasm, name.NAME.wasm.
+(define (wasm-cold-file-name output file digest)
+  (let ((end (string-append "." file (if wasm-cold-digest-name? (string-append "." digest) ""))))
     (if (string-suffix? ".wasm" output) (string-append (substring output 0 (- (string-length output) 5)) end ".wasm") (string-append output end))))
 
 (define (wasm-run-todo!)
   (let loop () (when (pair? wasm-todo) (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop)))))
 
-;; What of the second file the first one has to know: the functions that need a stub, and the static data that nothing in the first file refers
-;; to, which can then wait. The first file has: the functions that stay, the symbols, the descriptions, and what these lead to. A function that
-;; moves needs a stub if something there calls it or holds its slot; the second file fills the slots of the others when it comes.
-;; forced: functions that need a stub in any case. Returns (needs-stub . ((first . end) ...)), the ranges of words of the data that move.
-(define (wasm-cold-reach functions in-cold forced)
+;; What of the other files the first one has to know: the functions that need a stub, and the static data that only one other file refers to,
+;; which can then wait for it. The first file has: the functions that stay, the symbols, the descriptions, and what these lead to. A function that
+;; moves needs a stub if something outside its file calls it or holds its slot; its file fills the slots of the others when it comes. file-of:
+;; index of a function -> the number of its file, if not the first. forced: functions that need a stub in any case. Returns (needs-stub . owners),
+;; owners: for each object of the data, the number of its file, 0 the first.
+(define (wasm-cold-reach functions file-of forced)
   (define data (image-data c-image))
   (define size (array-size data))
   (define starts (list->vector (reverse image-starts)))        ; where the objects begin, ascending
   (define count (vector-length starts))
-  (define reached (make-vector count #f))
+  (define owners (make-vector count #f))
   (define needs-stub (make-table))        ; index of a function -> #t
   (define by-slot (make-vector wasm-slot-count #f))
   (define todo '())                       ; objects whose words are to be looked at
+  (define (of f) (table-ref file-of (wasm-function-index f) 0))
   (define (object-of i)                   ; the last one that begins at or before word i
     (let loop ((low 0) (high (- count 1)))
       (if (= low high) low
           (let ((middle (quotient (+ low high 1) 2)))
             (if (<= (vector-ref starts middle) i) (loop middle high) (loop low (- middle 1)))))))
-  (define (word-of! i)
+  (define (word-of! i from)               ; what two files refer to is the first's
     (if (< i size)
-        (let ((k (object-of i)))
-          (if (not (vector-ref reached k)) (begin (vector-set! reached k #t) (set! todo (cons k todo)))))))
-  (define (function! f) (if (table-ref in-cold (wasm-function-index f) #f) (table-set! needs-stub (wasm-function-index f) #t)))
-  (define (slot! n) (if (< n (vector-length by-slot)) (let ((f (vector-ref by-slot n))) (if f (function! f)))))
-  (define (look! w)                       ; a word of the image
+        (let* ((k (object-of i)) (was (vector-ref owners k)) (now (if (or (not was) (eqv? was from)) from 0)))
+          (if (not (eqv? was now)) (begin (vector-set! owners k now) (set! todo (cons k todo)))))))
+  (define (function! f from) (if (not (or (= (of f) 0) (= (of f) from))) (table-set! needs-stub (wasm-function-index f) #t)))
+  (define (slot! n from) (if (< n (vector-length by-slot)) (let ((f (vector-ref by-slot n))) (if f (function! f from)))))
+  (define (look! w from)                  ; a word of the image
     (match w
-      (('pointer index tag array) (if (eq? array data) (word-of! index)))
-      (('code label) (slot! (wasm-closure-code-slot label)))
-      (('other-code label) (slot! (wasm-slot-of (wasm-general-function label))))
+      (('pointer index tag array) (if (eq? array data) (word-of! index from)))
+      (('code label) (slot! (wasm-closure-code-slot label) from))
+      (('other-code label) (slot! (wasm-slot-of (wasm-general-function label)) from))
       (_ #f)))
   (for-each (lambda (f) (if (wasm-function-slot f) (vector-set! by-slot (wasm-function-slot f) f))) functions)
   (for-each (lambda (f)
-              (if (not (table-ref in-cold (wasm-function-index f) #f))
-                  (begin
-                    (for-each (lambda (call) (function! (cddr call))) (wasm-calls f))
-                    (for-each (lambda (r)
-                                (cond ((< r 0) (slot! (- -1 r)))
-                                      ((and (>= r wasm-base) (< r (+ wasm-base (* 8 size)))) (word-of! (quotient (- r wasm-base) 8)))))
-                              (table-ref wasm-refs-of (wasm-function-index f) '())))))
+              (let ((from (of f)))
+                (for-each (lambda (call) (function! (cddr call) from)) (wasm-calls f))
+                (for-each (lambda (r)
+                            (cond ((< r 0) (slot! (- -1 r) from))
+                                  ((and (>= r wasm-base) (< r (+ wasm-base (* 8 size)))) (word-of! (quotient (- r wasm-base) 8) from))))
+                          (table-ref wasm-refs-of (wasm-function-index f) '()))))
             functions)
-  (for-each function! forced)
-  (for-each (lambda (e) (look! (cdr e))) (table->list (image-symbols c-image)))   ; all of them: string->symbol has to find them
-  (let loop ((i 0)) (when (< i (array-size wasm-info)) (look! (vector-ref (array-words wasm-info) i)) (loop (+ i 1))))
+  (for-each (lambda (f) (function! f 0)) forced)
+  (for-each (lambda (e) (look! (cdr e) 0)) (table->list (image-symbols c-image)))   ; all of them: string->symbol has to find them
+  (let loop ((i 0)) (when (< i (array-size wasm-info)) (look! (vector-ref (array-words wasm-info) i) 0) (loop (+ i 1))))
   (let visit ()
     (when (pair? todo)
       (let* ((k (car todo)) (end (if (< (+ k 1) count) (vector-ref starts (+ k 1)) size)))
         (set! todo (cdr todo))
-        (let loop ((i (vector-ref starts k))) (when (< i end) (look! (vector-ref (array-words data) i)) (loop (+ i 1))))
+        (let loop ((i (vector-ref starts k))) (when (< i end) (look! (vector-ref (array-words data) i) (vector-ref owners k)) (loop (+ i 1))))
         (visit))))
   (cons needs-stub
-        (let loop ((k (- count 1)) (ranges '()))
+        (let loop ((k (- count 1)) (ranges '()))     ; ((first end . file) ...) of what is not the first's
           (if (< k 0) ranges
-              (let ((start (vector-ref starts k)) (end (if (< (+ k 1) count) (vector-ref starts (+ k 1)) size)))
-                (loop (- k 1) (cond ((vector-ref reached k) ranges)
-                                    ((and (pair? ranges) (= (car (car ranges)) end)) (cons (cons start (cdr (car ranges))) (cdr ranges)))
-                                    (else (cons (cons start end) ranges)))))))))
+              (let ((start (vector-ref starts k)) (end (if (< (+ k 1) count) (vector-ref starts (+ k 1)) size))
+                    (file (or (vector-ref owners k) 0)))
+                (loop (- k 1) (cond ((= file 0) ranges)
+                                    ((and (pair? ranges) (= (car (car ranges)) end) (= (cddr (car ranges)) file))
+                                     (cons (cons start (cons (cadr (car ranges)) file)) (cdr ranges)))
+                                    (else (cons (cons start (cons end file)) ranges)))))))))
 
 ;; The segments for the bytes of s from `from' to `to', which belong at wasm-base + that: without the longer runs of zeros, as memory starts so.
 (define (wasm-data-segments s from to)
@@ -265,64 +305,73 @@
                       (loop end (cons (cons (+ wasm-base i) (substring s i end)) segments))))))))
 
 ;; Which functions and data move, and the stubs for them. Before the data and the table of descriptions are made: a stub may take a slot.
-;; Returns what wasm-write-split needs: the functions that move, with their code and calls, which of them have a stub, and the data that moves.
-(define (wasm-make-stubs! cold forced)
-  (define (cold? f) (table-ref cold (wasm-procedure-name-of (wasm-function-name f)) #f))
+;; Returns what wasm-write-split needs: the functions that move, with their code, calls and file, which of them have a stub, and the data that moves.
+(define (wasm-make-stubs! where forced)
+  (define (file f) (table-ref where (wasm-procedure-name-of (wasm-function-name f)) 0))
   (define all (reverse wasm-functions))
-  (define moved (filter cold? all))
-  (define in-cold (make-table))           ; index of a function -> #t
-  (for-each (lambda (f) (table-set! in-cold (wasm-function-index f) #t)) moved)
-  (let* ((reach (wasm-cold-reach all in-cold forced))
+  (define moved (filter (lambda (f) (> (file f) 0)) all))
+  (define file-of (make-table))          ; index of a function -> its file
+  (for-each (lambda (f) (table-set! file-of (wasm-function-index f) (file f))) moved)
+  (set! wasm-globals (append wasm-globals (wasm-there-globals)))
+  (let* ((reach (wasm-cold-reach all file-of forced))
          (needs-stub (car reach))
-         (bodies (map (lambda (f) (list f (wasm-function-code f) (wasm-calls f))) moved)))
-    (for-each (lambda (f) (if (table-ref needs-stub (wasm-function-index f) #f) (wasm-make-stub! f))) moved)
+         (bodies (map (lambda (f) (list f (wasm-function-code f) (wasm-calls f) (file f))) moved)))
+    (for-each (lambda (f) (if (table-ref needs-stub (wasm-function-index f) #f) (wasm-make-stub! f (file f)))) moved)
     (wasm-run-todo!)
-    (list bodies in-cold needs-stub (cdr reach))))
+    (list bodies file-of needs-stub (cdr reach))))
 
 ;; (name kind index) ...: the first of each name.
 (define (wasm-distinct-exports l)
   (define seen (make-table))
   (filter (lambda (e) (and (not (table-ref seen (car e) #f)) (begin (table-set! seen (car e) #t) #t))) l))
 
-;; Writes the first file to port and the second beside it. exports: of the first, but functions, given when it is numbered.
+;; Writes the first file to port and the others beside it. exports: of the first, but functions, given when it is numbered.
 (define (wasm-write-split split port data pages exports custom)
-  (define first-bytes #f)
   (define bodies (car split))
-  (define in-cold (cadr split))
+  (define file-of (cadr split))
   (define needs-stub (caddr split))
-  (define cold-ranges (cadddr split))     ; words of the data
+  (define ranges (cadddr split))          ; words of the data: ((first end . file) ...)
+  (define numbers (iota (length wasm-file-names) 1))
   (define all-data (substring (wasm-bytes-string data) 0 (wasm-bytes-fill data)))
   (define first-data                      ; all but those words
-    (let loop ((from 0) (ranges cold-ranges) (segments '()))
+    (let loop ((from 0) (ranges ranges) (segments '()))
       (if (null? ranges)
           (apply append (reverse (cons (wasm-data-segments all-data from (string-length all-data)) segments)))
-          (loop (* 8 (cdr (car ranges))) (cdr ranges) (cons (wasm-data-segments all-data from (* 8 (car (car ranges)))) segments)))))
-  (define second-data (apply append (map (lambda (r) (wasm-data-segments all-data (* 8 (car r)) (* 8 (cdr r)))) cold-ranges)))
+          (loop (* 8 (cadr (car ranges))) (cdr ranges) (cons (wasm-data-segments all-data from (* 8 (car (car ranges)))) segments)))))
+  (define (data-of n)
+    (apply append (map (lambda (r) (if (= (cddr r) n) (wasm-data-segments all-data (* 8 (car r)) (* 8 (cadr r))) '())) ranges)))
   (define wasi (map (lambda (e) (let ((place (or (wasm-import-place (car e)) (cons "wasi_snapshot_preview1" (symbol->string (car e))))))
                                   (list (car place) (cdr place) 0 (cdr e))))
                     wasm-imports))
-  (define (moved? f) (table-ref in-cold (wasm-function-index f) #f))
-  (define absent (wasm-new-function "not loaded" ">"))           ; in the slots that only the second file fills
+  (define (moved? f) (> (table-ref file-of (wasm-function-index f) 0) 0))
+  (define absent (wasm-new-function "not loaded" ">"))           ; in the slots that only the other files fill
   (define main (filter (lambda (f) (or (not (moved? f)) (table-ref needs-stub (wasm-function-index f) #f))) (reverse wasm-functions)))
   (define main-calls (map wasm-calls main))
-  (define ours (make-table))             ; old index of a function of the second file -> its body
-  (define wanted '())                     ; what the second file calls of the first
-  (define wanted? (make-table))
-  (for-each (lambda (body) (table-set! ours (wasm-function-index (car body)) body)) bodies)
-  (for-each (lambda (body)
-              (for-each (lambda (call)
-                          (let ((to (cddr call)))
-                            (if (not (or (table-ref ours (wasm-function-index to) #f) (table-ref wanted? (wasm-function-index to) #f)))
-                                (begin (table-set! wanted? (wasm-function-index to) #t) (set! wanted (cons to wanted))))))
-                        (caddr body)))
-            bodies)
-  (let* ((wanted (reverse wanted))
-         ;; the callees of the second file, by their old numbers, before the first is numbered anew
-         (targets (map (lambda (body) (map (lambda (call) (wasm-function-index (cddr call))) (caddr body))) bodies))
-         (old-of-wanted (map wasm-function-index wanted))
-         (old-of-bodies (map (lambda (body) (wasm-function-index (car body))) bodies)))
+  ;; For each file: its bodies, and what they call that is not among them, which the first file has. All by the old numbers, before any is new.
+  (define files
+    (map (lambda (n)
+           (let ((mine (filter (lambda (body) (= (cadddr body) n)) bodies))
+                 (ours (make-table)) (wanted? (make-table)) (wanted '()))
+             (for-each (lambda (body) (table-set! ours (wasm-function-index (car body)) #t)) mine)
+             (for-each (lambda (body)
+                         (for-each (lambda (call)
+                                     (let* ((to (cddr call)) (i (wasm-function-index to)))
+                                       (if (not (or (table-ref ours i #f) (table-ref wanted? i #f)))
+                                           (begin (table-set! wanted? i #t) (set! wanted (cons to wanted))))))
+                                   (caddr body)))
+                       mine)
+             (let ((wanted (reverse wanted)))
+               (vector mine wanted
+                       (map (lambda (body) (map (lambda (call) (wasm-function-index (cddr call))) (caddr body))) mine)
+                       (map wasm-function-index wanted)
+                       (map (lambda (body) (wasm-function-index (car body))) mine)))))
+         numbers))
+  (define exported                        ; what the other files call of the first, each once
+    (let ((seen (make-table)))
+      (filter (lambda (f) (and (not (table-ref seen (wasm-function-index f) #f)) (begin (table-set! seen (wasm-function-index f) #t) #t)))
+              (apply append (map (lambda (file) (vector-ref file 1)) files)))))
   (wasm-define-function! absent '() '() '())
-  (let ((number (make-table)) (first (length wasi)))
+  (let ((number (make-table)) (first (length wasi)) (first-bytes #f))
     (for-each (lambda (f i) (table-set! number (wasm-function-index f) (+ first i))) main (iota (length main)))
     (for-each (lambda (calls) (wasm-patch-calls! calls (lambda (to) (table-ref number (wasm-function-index to) #f)))) main-calls)
     (for-each (lambda (f) (set-wasm-function-index! f (table-ref number (wasm-function-index f) #f))) main)
@@ -335,35 +384,48 @@
          (append (exports)
                  (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
                  (list (list "funcref" 1 0))
-                 (map (lambda (f) (list (string-append "f:" (wasm-function-name f)) 0 (wasm-function-index f))) wanted)))
-        '(i 1) (cdr (vector->list slots)) 'segments first-data custom)))))
-    ;; The second file
-    (let* ((imports (append wasi
-                            (list (list "main" "memory" 2 #f) (list "main" "funcref" 1 #f))
-                            (map (lambda (g) (list "main" (symbol->string (car g)) 3 (list (cadr g) #t))) wasm-globals)
-                            (map (lambda (f) (list "main" (string-append "f:" (wasm-function-name f)) 0 (wasm-function-signature f))) wanted)))
-           (defined (map (lambda (body) (make-wasm-function (wasm-function-name (car body)) (wasm-function-signature (car body)) #f
-                                                            (wasm-function-slot (car body)) (cadr body)))
-                         bodies))
-           (new (make-table)))
-      (for-each (lambda (f old i) (table-set! new old (+ first i))) wanted old-of-wanted (iota (length wanted)))
-      (for-each (lambda (f old i) (set-wasm-function-index! f (+ first (length wanted) i)) (table-set! new old (wasm-function-index f)))
-                defined old-of-bodies (iota (length defined)))
-      (for-each (lambda (body olds)
-                  (let loop ((calls (caddr body)) (olds olds))
-                    (when (pair? calls)
-                      (wasm-patch-calls! (list (car calls)) (lambda (to) (table-ref new (car olds) #f)))
-                      (loop (cdr calls) (cdr olds)))))
-                bodies targets)
-      (let* ((second-bytes (wasm-written (lambda (port)
-                                           (wasm-write-sections port imports defined #f #f '() '() #f (wasm-segments defined) 'segments second-data '()))))
-             (digest (wasm-cold-digest first-bytes second-bytes))
-             (out (open-output-file (wasm-cold-file-name wasm-output-name digest))))
-        (write-string first-bytes port)
-        (write-string (wasm-cold-section (if wasm-cold-digest-name? (string-append digest " name") digest)) port)
-        (write-string second-bytes out)
-        (write-string (wasm-cold-section digest) out)
-        (close-output-port out))))))
+                 (map (lambda (f) (list (string-append "f:" (wasm-function-name f)) 0 (wasm-function-index f))) exported)))
+        '(i 1) (cdr (vector->list slots)) 'segments first-data
+        (if wasm-files-list (append custom (list (cons "files" (wasm-files-section)))) custom))))))
+    (let* ((others
+            (map (lambda (file n)
+                   (let* ((mine (vector-ref file 0)) (wanted (vector-ref file 1))
+                          (imports (append wasi
+                                           (list (list "main" "memory" 2 #f) (list "main" "funcref" 1 #f))
+                                           (map (lambda (g) (list "main" (symbol->string (car g)) 3 (list (cadr g) #t))) wasm-globals)
+                                           (map (lambda (f) (list "main" (string-append "f:" (wasm-function-name f)) 0 (wasm-function-signature f))) wanted)))
+                          (defined (map (lambda (body) (make-wasm-function (wasm-function-name (car body)) (wasm-function-signature (car body)) #f
+                                                                           (wasm-function-slot (car body)) (cadr body)))
+                                        mine))
+                          (new (make-table)))
+                     (for-each (lambda (f old i) (table-set! new old (+ first i))) wanted (vector-ref file 3) (iota (length wanted)))
+                     (for-each (lambda (f old i) (set-wasm-function-index! f (+ first (length wanted) i)) (table-set! new old (wasm-function-index f)))
+                               defined (vector-ref file 4) (iota (length defined)))
+                     (for-each (lambda (body olds)
+                                 (let loop ((calls (caddr body)) (olds olds))
+                                   (when (pair? calls)
+                                     (wasm-patch-calls! (list (car calls)) (lambda (to) (table-ref new (car olds) #f)))
+                                     (loop (cdr calls) (cdr olds)))))
+                               mine (vector-ref file 2))
+                     (wasm-written (lambda (port)
+                                     (wasm-write-sections port imports defined #f #f '() '() #f (wasm-segments defined) 'segments (data-of n) '())))))
+                 files numbers))
+           (digest (wasm-cold-digest first-bytes (apply string-append others))))
+      (write-string first-bytes port)
+      (write-string (wasm-cold-section (if wasm-cold-digest-name? (string-append digest " name") digest)) port)
+      (for-each (lambda (name bytes)
+                  (let ((out (open-output-file (wasm-cold-file-name wasm-output-name name digest))))
+                    (write-string bytes out)
+                    (write-string (wasm-cold-section digest) out)
+                    (close-output-port out)))
+                wasm-file-names others))))
+
+;; The section "files" of the first file: "NUMBER NAME [the files to load before it]".
+(define (wasm-files-section)
+  (string-append*
+   (map (lambda (name n)
+          (string-append (number->string n) " " name (string-append* (map (lambda (a) (string-append " " a)) (table-ref wasm-file-after name '()))) "\n"))
+        wasm-file-names (iota (length wasm-file-names) 1))))
 
 ;; Both files carry the digest of what they are, in a custom section "cold": tower.js refuses a second file of another build, as imports by name
 ;; would link it, and its slots and data would be wrong. Of both, not only of the first: a change that leaves the first as it is gives a new name

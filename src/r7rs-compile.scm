@@ -78,6 +78,7 @@
              (once strings table-ref table-set! (text->utf8 x) (lambda () (text x #t)))))
         (else (error "cannot put this in static data" x))))
 (set! image-other-constant %static-constant)
+(set! source-unit (lambda (source) (identity-ref gambit-unit-of source #f)))
 
 ;; The definitions of the two types, in the library: the static ones.
 (define (%with-static-types library)

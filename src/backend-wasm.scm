@@ -916,7 +916,7 @@
   (reset-backend!)
   (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
-  (set! image-noted-array (and (wasm-splitting?) wasm-cold-names (image-data c-image))) (set! image-starts '())
+  (set! image-noted-array (and (wasm-moving?) (image-data c-image))) (set! image-starts '())
   (forget-inlined!)
   (set! image-names-later? (and no-eval? (not wasm-with-modules?) (not wasm-side-module) (not (wasm-splitting?))))
   (set! image-mentioned (make-table)) (set! image-unnamed '()) (set! wasm-assigned (make-table))
@@ -937,7 +937,7 @@
             procs)
   (set! wasm-import-place js-import-place)
   (wasm-reset-assembler! (if wasm-side-module '() (append wasm-system-calls (js-imports))) (wasm-runtime-globals 0 0 0 0 0 0 0 0))
-  (set! wasm-late-calls (if (and (wasm-splitting?) wasm-cold-names) '() #f))
+  (set! wasm-late-calls (if (wasm-moving?) '() #f))
   (set! wasm-prologue #f) (set! wasm-note-calls #f)
   (if (wasm-splitting?)
       (begin
@@ -969,9 +969,9 @@
         (back (and (pair? js-signatures) (wasm-runtime-function '_back)))
         (sync (and (pair? js-signatures) (wasm-runtime-function '_sync))))
     (if wasm-with-modules? (wasm-keep-all-runtime!))
-    (if (and (wasm-splitting?) wasm-cold-names) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-entry-function '%cold-wait)))
+    (if (wasm-moving?) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-entry-function '%cold-wait)))
     (wasm-run-todo!)
-    (let* ((split (if (and (wasm-splitting?) wasm-cold-names)
+    (let* ((split (if (wasm-moving?)
                       (begin
                         ;; all closures of the data, so that all slots that others hold are known
                         (let again ((size -1))
@@ -1026,7 +1026,7 @@
           (let ((names-base (if (wasm-debug-apart?) wasm-info-place wasm-base)))
             (set! wasm-globals (wasm-runtime-globals (+ record record-bytes) end n wasm-info-place table functions
                                                      (+ names-base (* 8 wasm-names-from)) (+ names-base (* 8 wasm-names-to)))))
-          (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record))))
+          (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record) (wasm-there-globals))))
           (if (wasm-debug-apart?) (set! wasm-globals (append wasm-globals (wasm-debug-globals))))))
       (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
