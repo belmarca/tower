@@ -51,7 +51,8 @@
           ((read) (make-gambit-exception 'error-exception 'message (text (condition-message x)) 'parameters irritants))
           (else                           ; the kind is the primitive that failed
            (let* ((m (text (condition-message x))) (n (string-length m)) (k (+ (string-length (symbol->string kind)) 2)) (m (if (< k n) (substring m k (- n 1)) m)))     ; "car: not a pair:"
-             (cond ((host-problem? m) (make-gambit-exception 'cfun-conversion-exception 'procedure kind 'arguments irritants 'code #f 'message m))
+             (cond ((diagnosis kind m irritants))
+                   ((host-problem? m) (make-gambit-exception 'cfun-conversion-exception 'procedure kind 'arguments irritants 'code #f 'message m))
                    ((string=? m "division by zero") (make-gambit-exception 'divide-by-zero-exception 'procedure kind 'arguments irritants))
                    ((string=? m "index out of range") (make-gambit-exception 'range-exception 'arg-id 2 'procedure kind 'arguments irritants))
                    ((assoc m '(("not a number" . NUMBER) ("not both numbers" . NUMBER) ("not a pair" . PAIR) ("not a list" . LIST) ("not a string" . STRING) ("not a symbol" . SYMBOL)
@@ -61,11 +62,35 @@
                                        (make-gambit-exception 'type-exception 'arg-id (wrong-one (cdr p) irritants) 'type-id (cdr p) 'procedure kind 'arguments irritants))))
                    ((error-of-library (string-append (symbol->string kind) ": " m) irritants))
                    (else (make-gambit-exception 'error-exception 'message (string-append (symbol->string kind) ": " m) 'parameters irritants)))))))))
+;; Gambit's own diagnosis of a call that one of our procedures refused: its checks in its order, from what we say is wrong and the operands that the
+;; message shows. Only asked for after an error, so with --cold it is in the cold file; where that has not come, as in a synchronous call from
+;; JavaScript, what we say stands.
+(define (diagnosis who what operands) (with-exception-catcher (lambda (e) #f) (lambda () (gambit-diagnosis who what operands))))
+(define (gambit-diagnosis kind what operands)
+  (define who (let ((s (symbol->string kind))) (if (prefix? "r7:" s) (string->symbol (substring s 3 (string-length s))) kind)))
+  (define (refuse kind i . type)
+    (apply make-gambit-exception kind 'arg-id i 'procedure who 'arguments operands (if (pair? type) (list 'type-id (car type)) '())))
+  (define (whole? x) (and (integer? x) (exact? x)))
+  (define (bad-type i type) (refuse 'type-exception i type))
+  (define (out i) (refuse 'range-exception i))
+  (define (index i x) (if (whole? x) (out i) (bad-type i 'EXACT-INTEGER)))      ; an index that we refused
+  (define (range i)                     ; start and end, the arguments i and i + 1; %range-size is the length that they are for
+    (let ((start (car operands)) (end (cadr operands)))
+      (cond ((not (whole? start)) (bad-type i 'EXACT-INTEGER))
+            ((not (<= 0 start %range-size)) (out i))
+            (else (index (+ i 1) end)))))
+  (case who
+    ((vector-ref vector-set!)           ; the vector and the index
+     (and (pair? operands) (pair? (cdr operands)) (vector? (car operands)) (index 2 (cadr operands))))
+    ((make-vector) (and (pair? operands) (index 1 (car operands))))
+    ((vector-copy) (and (equal? what "start or end out of range") (range 2)))
+    (else #f)))
 (define (error-of-library m irritants)    ; the procedures of R7RS say what is wrong in words: "string-ref: not an index of"
   (let* ((m (if (string? m) m "")) (at (|##string-contains| m ": " 0)) (who (and at (string->symbol (substring m 0 at)))) (what (if at (substring m (+ at 2) (string-length m)) "")))
     (define (range i) (make-gambit-exception 'range-exception 'arg-id i 'procedure who 'arguments irritants))
     (define (type i id) (make-gambit-exception 'type-exception 'arg-id i 'type-id id 'procedure who 'arguments irritants))
-    (cond ((and (string=? what "not the number of a character") (pair? irritants) (not (and (integer? (car irritants)) (exact? (car irritants))))) (type 1 'EXACT-INTEGER))
+    (cond ((diagnosis who what irritants))
+          ((and (string=? what "not the number of a character") (pair? irritants) (not (and (integer? (car irritants)) (exact? (car irritants))))) (type 1 'EXACT-INTEGER))
           ((member what '("not an index of" "start or end out of range")) (range 2))
           ((member what '("not a length" "not the number of a character")) (range 1))
           ((member what '("there is no such part in")) (type 1 'PAIR))
