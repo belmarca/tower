@@ -125,8 +125,25 @@
                     (table-set! (if (char=? mark #\-) forced hot) name #t))))
             (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
   (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) during-calls)
+  ;; A handler runs only when something fails, so no recording sees it: with a "!" procedure, all the lambdas lexically in it stay, too.
+  (for-each (lambda (name)
+              (if (wasm-inside? name (lambda (p) (and (not (string=? p "%main")) (member p during-calls))))
+                  (begin (table-set! hot name #t) (table-delete! forced name))))
+            (table-keys candidates))
   (cons hot forced))
 
+;; Is the procedure of that name a lambda lexically inside one for which outer? is true? Their names are outer/inner.
+(define (wasm-inside? name outer?)
+  (let loop ((i (- (string-length name) 1)))
+    (and (> i 0)
+         (or (and (char=? (string-ref name i) #\/) (outer? (substring name 0 i))) (loop (- i 1))))))
+;; The library's procedures through which errors go: they, what they call and the lambdas in all of these stay.
+(define wasm-error-path '(%trap raise raise-continuable error %on-error with-exception-handler with-exception-catcher))
+(define (wasm-error-path? name)         ; "with-exception-catcher", "(gambit)with-exception-catcher"
+  (let* ((close (and (> (string-length name) 0) (char=? (string-ref name 0) #\() (string-index name #\))))
+         (start (cond (close (+ close 1)) ((string-prefix? "r7:" name) 3) (else 0)))
+         (short (substring name start (string-length name))))
+    (any (lambda (s) (string=? short (symbol->string s))) wasm-error-path)))
 ;; The procedures that are not in the first file: a table, name -> number of the file. functions: all of them; runtime?: is f one of the runtime, or a general function?
 (define (wasm-cold-procedures candidates procs functions not-a-procedure?)
   (define profile (wasm-read-profile candidates))
@@ -151,6 +168,21 @@
                   (if (not (table-ref never name #f))
                       (begin (table-set! never name #t) (visit (table-ref callees name '())))))
                 l))
+    ;; the error path, with the lambdas in its procedures
+    (let ((path (make-table)))
+      (let visit ((l (filter wasm-error-path? (table-keys candidates))))
+        (for-each (lambda (name)
+                    (if (not (table-ref path name #f))
+                        (begin (table-set! path name #t) (table-set! never name #t) (visit (table-ref callees name '())))))
+                  l))
+      (let again ()
+        (let ((more (filter (lambda (name) (and (not (table-ref path name #f))
+                                                (wasm-inside? name (lambda (p) (and (not (string=? p "%main")) (table-ref path p #f))))))
+                            (table-keys candidates))))
+          (when (pair? more)
+            (for-each (lambda (name) (table-set! path name #t) (table-set! never name #t)) more)
+            (for-each (lambda (name) (for-each (lambda (c) (table-set! never c #t)) (table-ref callees name '()))) more)
+            (again)))))
     (let ((where (make-table)))
       (for-each (lambda (name)
                   (if (not (table-ref never name #f))
