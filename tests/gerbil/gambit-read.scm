@@ -398,7 +398,7 @@
                        ((eqv? c #\U) (write-char (integer->char (digits 16 0 8)) out))
                        ((char<=? #\0 c #\7) (write-char (integer->char (digits 8 (- (char->integer c) 48) (if (char<=? c #\3) 2 1))) out))
                        ((char<=? c #\space)                                                   ; the line goes on, after the blanks of the next one
-                        (let skip ((c c)) (if (not (eqv? c #\newline)) (skip (next-of! s))))
+                        (let skip ((c c)) (if (not (or (eqv? c #\newline) (eof-object? c))) (skip (next-of! s))))
                         (let skip () (let ((c (peek-source s))) (if (and (char? c) (memv c '(#\space #\tab))) (begin (next-of! s) (skip))))))
                        (else (fail 'invalid-escaped-character))))
                (loop))
