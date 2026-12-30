@@ -2,9 +2,12 @@
 # Writes tests/gerbil/cold-runtime.txt and cold-runtime-web.txt anew: the procedures of Gerbil's runtime and of our (gambit) that a program of two lines does not call,
 # for --cold. After a new Gerbil, or changes of gambit.sld, the names no longer fit, and the build warns.
 #
-#     GERBIL=directory cold-list.sh         the sources of Gerbil; `make gerbil-cold-list'
+#     GERBIL=directory cold-list.sh [OUT]   the sources of Gerbil; `make gerbil-cold-list'
+#
+# OUT: the directory that gets the two lists, in place of this one: a build that ships another Gerbil makes its own.
 [ -f "$GERBIL/src/bootstrap/gerbil/runtime/mop~0.scm" ] || { echo "cold-list.sh: set GERBIL to the directory of its sources"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
+mkdir -p "${1:-$here}"; out=$(cd "${1:-$here}" && pwd)
 tmp=$(mktemp -d "$root/build/cold-list.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
 cp "$here"/gambit*.s* "$tmp"; cd "$tmp" || exit 1
 {
@@ -20,8 +23,10 @@ TOWER_PROFILE=$tmp/profile node "$root/runtime/wasm/tower.js" record.wasm > out 
 # a procedure's line of --ir begins "(proc name ("; "!name" in a profile: it ran during a call from JavaScript
 sed -n 's/^(proc \(.*\)$/\1/p' ir | sed 's/ (.*//; s/|//g' | grep -v '^%main$' | sort -u > names
 sed 's/^!//' profile | sort -u > ran
-comm -23 names ran | sed 's/^/-/' > "$here/cold-runtime.txt"
+comm -23 names ran | sed 's/^/-/' > "$out/cold-runtime.txt"
 # For a web app, whose start runs more of the runtime (web-start.txt, recorded from the tutorial's): a page must not wait for the cold file.
 sort -u ran "$here/web-start.txt" > hot
-comm -23 names hot | sed 's/^/-/' > "$here/cold-runtime-web.txt"
-echo "$here/cold-runtime.txt: $(wc -l < "$here/cold-runtime.txt") of $(wc -l < names) procedures are cold"
+lost=$(sed 's/^!//' "$here/web-start.txt" | sort -u | comm -23 - names | wc -l)
+[ "$lost" -eq 0 ] || echo "warning: $here/web-start.txt: $lost names not found in this Gerbil's runtime (its own app's procedures are among them)"
+comm -23 names hot | sed 's/^/-/' > "$out/cold-runtime-web.txt"
+echo "$out/cold-runtime.txt: $(wc -l < "$out/cold-runtime.txt") of $(wc -l < names) procedures are cold"

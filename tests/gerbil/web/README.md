@@ -26,7 +26,7 @@ The same input gives the same bytes, whatever the order in a table.
 `npm/` is the package `@mighty-gerbils/tower` (not published): `await link({ modules, entries, library })` gives `{ files, manifest, preload,
 imports, warnings, errors }`, each file `{ fileName, source, kind }` with a digest in its name. `modules` is path to Scheme text; `library`, a
 directory with `id.scm` or `id.scm.br` or a function, gives the rest: Gerbil's runtime and std. It runs link.ss as WebAssembly (`wasm.sh`) and
-Tower's compiler as WebAssembly: no native tools. `npm/build.sh` fills `npm/dist`; `npm/test.mjs` is the tutorial's app through it, `npm/test-imports.mjs` page files, `import-js` and a library of `.br` files. A page starts
+Tower's compiler as WebAssembly: no native tools. `GERBIL=directory npm/build.sh` fills `npm/dist`, with the `--cold` list made from that Gerbil's runtime; `npm/test.mjs` is the tutorial's app through it, `npm/test-imports.mjs` page files, `import-js` and a library of `.br` files. A page starts
 the program with `tower(wasm, { js, imports })`: `js` is what the `.js` file exports, `imports` is `{ "module id": { from: module } }` for the
 `import-js` of `imports`, the module as `import(from)` gives it; for a `dynamic` one a function `() => import(...)`, which is called when the
 program gets there.

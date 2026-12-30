@@ -110,6 +110,6 @@ export async function link({ modules, entries, library, keep }) {
     return {
         files, manifest, preload: [program, stem + ".cold.wasm"].filter(has),
         imports: linked.imports.map(({ file, ...i }) => ({ ...i, fileName: file === null ? program : stem + "." + file + ".wasm" })),
-        warnings, errors, timings,
+        warnings: [...warnings, ...said.filter(d => d.severity !== "error").map(({ severity, ...d }) => d)], errors, timings,
     };
 }
