@@ -385,7 +385,7 @@ async function serve(project, options, port, host) {
             if (options.gxc) await gxcs.get(project).warm();
             else await (await load(project, "gerbil-loader", "dist/compile.js")).module.compile(path.join(dir, "warm.ss"), { target: "wasm", cache: false });
         } catch (e) { console.error(`gerbil web: the compiler is loaded at the first change: ${e.message}`); }
-        console.log("ready for a change");
+        console.log(live.error === null ? "ready for a change" : "not ready: the build failed; it is made again at the next save");
     };
     const asked = wait => { if (!warmed) { clearTimeout(warming); warming = setTimeout(warm, wait); } };
     const open = options.sealed ? undefined : {};        // what the open build keeps: see link()

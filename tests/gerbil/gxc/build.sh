@@ -62,4 +62,5 @@ echo '{ "name": "gerbil-gxc", "version": "0.0.0", "private": true }' > "$out/pac
 (cd "$STD" && find . \( -name test -o -name tests \) -prune -o -type f \( -name '*.ss' ! -name '*-test.ss' -o -name '*.scm' -o -name '*.js' -o -name gerbil.pkg \) -print | tar -cf - -T -) | tar -xf - -C "$out/std"
 # the code of the compiler is in the program: what a build reads of the core is its interfaces, the code for macros and that of the other modules
 find "$out/lib/gerbil/compiler" \( -name '*~0.scm' -o -name '*~0~types.scm' \) -delete
+sh "$here/missing.sh" "$out" "$LIBGERBIL" || exit 1
 ls -l "$out/gxc.wasm"

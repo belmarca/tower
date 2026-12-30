@@ -7,8 +7,11 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import paths from "./gxc-paths.cjs";
 
-const scheme = text => JSON.stringify(text);        // a file name as a Scheme string
+const scheme = text => JSON.stringify(text);        // a text as a Scheme string
+const named = file => scheme(paths.inside(file));     // a file name as the compiler knows it (gxc-paths.cjs)
 const digest = (...parts) => { const hash = crypto.createHash("sha256"); for (const p of parts) hash.update(p).update("\0"); return hash.digest("hex"); };
 
 // the phase of the code in the file of this name, as gxc names them: that of macros is after 0, and so are the types of a phase (foo~0~types)
@@ -29,18 +32,21 @@ export function createGxc({ dir, std, cache }) {
     try { const note = JSON.parse(fs.readFileSync(noted, "utf8")); if (note.image === image) kept = note.modules; } catch (e) { /* none yet */ }
     kept ||= {};
     let child, waiting, talk = "", errors = "";
+    const textImports = import(pathToFileURL(path.join(dir, "pool.mjs")).href).then(pool => pool.imports);
 
     function start() {
         const warm = path.join(cache, "warm");
         const names = "gxc#compile-module gx#import-module gx#current-compilation-target gx#current-expander-compiling?";
         fs.writeFileSync(path.join(warm, "warm.ss"), `(extern namespace: #f ${names})\n` +
-            `(parameterize ((gx#current-compilation-target 'js) (gx#current-expander-compiling? #t)) (gx#import-module ${scheme(path.join(warm, "w.ss"))} #t)\n` +
-            `  (gxc#compile-module ${scheme(path.join(warm, "w.ss"))} [output-dir: ${scheme(path.join(warm, "out"))} target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f optimize: #t]))\n`);
-        const env = { ...process.env, GERBIL_PATH: path.join(cache, "home"), GERBIL_HOME: dir, GERBIL_GSC: "true", TOWER_GXC_WARM: path.join(warm, "warm.ss"),
-            GERBIL_LOADPATH: [out, path.join(dir, "lib"), path.dirname(path.resolve(std)), process.env.GERBIL_LOADPATH].filter(Boolean).join(":") };
+            `(parameterize ((gx#current-compilation-target 'js) (gx#current-expander-compiling? #t)) (gx#import-module ${named(path.join(warm, "w.ss"))} #t)\n` +
+            `  (gxc#compile-module ${named(path.join(warm, "w.ss"))} [output-dir: ${named(path.join(warm, "out"))} target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f optimize: #t]))\n`);
+        const load = [out, path.join(dir, "lib"), path.dirname(path.resolve(std)), ...(process.env.GERBIL_LOADPATH || "").split(path.delimiter)];
+        const env = { ...process.env, GERBIL_PATH: paths.inside(path.join(cache, "home")), GERBIL_HOME: paths.inside(dir), GERBIL_GSC: "true",
+            TOWER_GXC_WARM: paths.inside(path.join(warm, "warm.ss")), GERBIL_LOADPATH: load.filter(Boolean).map(at => paths.inside(at)).join(":"), TOWER_GXC_PATHS: "1" };
         const flags = process.versions.bun ? [] : ["--stack-size=50000"];
-        child = spawn(process.execPath, [...flags, "--require", path.join(dir, "std-test-locks.js"), path.join(dir, "snapshot.mjs"), path.join(cache, "snapshot"),
-            path.join(dir, "gxc.wasm"), path.join(import.meta.dirname, "gxc-driver.ss")], { env, stdio: ["pipe", "pipe", "pipe"] });
+        child = spawn(process.execPath, [...flags, "--require", path.join(dir, "std-test-locks.js"),
+            "--require", path.join(import.meta.dirname, "gxc-paths.cjs"), path.join(dir, "snapshot.mjs"), path.join(cache, "snapshot"),
+            path.join(dir, "gxc.wasm"), paths.inside(path.join(import.meta.dirname, "gxc-driver.ss"))], { env, stdio: ["pipe", "pipe", "pipe"] });
         const self = child;
         child.stderr.on("data", data => errors = (errors + data).slice(-4000));
         child.stdout.setEncoding("utf8").on("data", data => {
@@ -54,15 +60,22 @@ export function createGxc({ dir, std, cache }) {
         child.on("exit", status => {
             if (child !== self) return;
             child = null;
-            waiting?.reject(new Error(`gxc ended with status ${status}: ${errors}`));
+            waiting?.reject(new Error(paths.message(`gxc ended with status ${status}: ${errors}`)));
             waiting = null;
         });
         // it keeps node running only while it is asked something
         for (const handle of [child, child.stdin, child.stdout, child.stderr]) handle.unref?.();
     }
 
-    // one request at a time: the reply is (ok strings) or (error "text")
-    async function ask(request) {
+    // one request at a time, as the replies have nothing that says whose they are (visit() asks for the imports of a module all at once)
+    let asked = Promise.resolve();
+    function ask(request) {
+        const reply = asked.then(() => askNow(request));
+        asked = reply.catch(() => {});
+        return reply;
+    }
+    // the reply is (ok strings) or (error "text")
+    async function askNow(request) {
         if (!child) start();
         child.ref();
         child.stdout.ref?.();
@@ -72,7 +85,7 @@ export function createGxc({ dir, std, cache }) {
             const strings = (reply.match(/"(?:\\.|[^"\\])*"/g) || []).map(s => JSON.parse(s.replace(/\\x([0-9a-f]+);/gi, (m, h) => "\\u" + h.padStart(4, "0"))));
             if (!reply.startsWith("ok")) {
                 const [text, file, line, column] = strings;
-                throw Object.assign(new Error(`${text ?? reply}\n${errors}`.trim()), file && { file, line: Number(line), column: Number(column) });
+                throw Object.assign(new Error(paths.message(`${text ?? reply}\n${errors}`.trim())), file && { file: paths.outside(file), line: Number(line), column: Number(column) });
             }
             return strings;
         } finally {
@@ -82,8 +95,8 @@ export function createGxc({ dir, std, cache }) {
     }
 
     const info = async file => {
-        const [id, ...imports] = await ask(`(info ${scheme(file)} #t)`);
-        return { id, imports: imports.filter(f => f.endsWith(".ss") && fs.existsSync(f)) };
+        const [id, ...imports] = await ask(`(info ${named(file)} #t)`);
+        return { id, imports: imports.map(f => paths.outside(f)).filter(f => f.endsWith(".ss") && fs.existsSync(f)) };
     };
     const made = id => {
         const at = path.join(out, path.dirname(id)), base = path.basename(id);
@@ -96,16 +109,31 @@ export function createGxc({ dir, std, cache }) {
         if (seen.has(file)) return seen.get(file);
         seen.set(file, { key: "a circle" });
         const text = fs.readFileSync(file);
-        const keyOf = async imports => digest(text, ...await Promise.all(imports.map(async f => fs.existsSync(f) ? (await visit(f, seen)).key : "gone")));
+        // one after the other: a module is compiled after all that it imports, or gxc has no types of theirs. (All at once, a module that two import
+        // was "a circle" to the second, which did not wait for it.)
+        const keyOf = async imports => {
+            const keys = [];
+            for (const f of imports) keys.push(fs.existsSync(f) ? (await visit(f, seen)).key : "gone");
+            return digest(text, ...keys);
+        };
         const old = kept[file];
         let { id, imports } = old || {};
         let key = old && await keyOf(imports);
         if (!old || key !== old.key || !made(id).length) {
             try {
-                // expanded anew: this process may have read it, as it was, for a module that imports it
-                ({ id, imports } = await info(file));
+                // what it imports is made before the expander reads it: else it reads that from its source, for good, and has no types of it. What the
+                // text says (pool.mjs reads it) comes first; what only the expander finds is made then, and the module read again.
+                let before = new Set((await textImports)(text.toString(), file, path.resolve(std), []));
+                for (;;) {
+                    await keyOf([...before]);
+                    // expanded anew: this process may have read it, as it was, for a module that imports it
+                    ({ id, imports } = await info(file));
+                    const missed = imports.filter(f => !before.has(f) && !seen.has(f));
+                    if (!missed.length) break;
+                    for (const f of missed) before.add(f);
+                }
                 key = await keyOf(imports);
-                await ask(`(compile ${scheme(file)} ${scheme(out)})`);
+                await ask(`(compile ${named(file)} ${named(out)})`);
             } catch (e) { if (!e.named) { e.message = `${file}: ${e.message}`; e.named = true; } delete kept[file]; throw e; }
             kept[file] = { id, imports, key };
         }
@@ -130,7 +158,7 @@ export function createGxc({ dir, std, cache }) {
         warm() {
             last = last.then(async () => {
                 for (const file of [path.join(cache, "warm/w.ss"), ...Object.keys(kept)])
-                    if (fs.existsSync(file)) await ask(`(info ${scheme(file)} #f)`);
+                    if (fs.existsSync(file)) await ask(`(info ${named(file)} #f)`);
             }).catch(() => {});
             return last;
         },

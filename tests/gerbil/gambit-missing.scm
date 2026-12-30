@@ -107,7 +107,7 @@
   (|##f32vector-set| |##f32vector-set|) (|##f32vector-shrink!| |##f32vector-shrink!|) (|##f32vector-swap!| |##f32vector-swap!|) (|##f64vector->list| |##f64vector->list|)
   (|##f64vector-append| |##f64vector-append|) (|##f64vector-concatenate| |##f64vector-concatenate|) (|##f64vector-copy!| |##f64vector-copy!|) (|##f64vector-copy| |##f64vector-copy|)
   (|##f64vector-fill!| |##f64vector-fill!|) (|##f64vector-set| |##f64vector-set|) (|##f64vector-shrink!| |##f64vector-shrink!|) (|##f64vector-swap!| |##f64vector-swap!|) (|##fifth| |##fifth|)
-  (|##file-info-attributes| |##file-info-attributes|) (|##file-info-last-access-time| |##file-info-last-access-time|) (|##file-info?| |##file-info?|)
+  (|##file-info-attributes| |##file-info-attributes|) (|##file-info?| |##file-info?|)
   (|##file-last-access-and-modification-times-set!| |##file-last-access-and-modification-times-set!|) (|##filter| |##filter|) (|##finite?| |##finite?|) (|##first| |##first|) (|##flacosh| |##flacosh|)
   (|##flacos| |##flacos|) (|##flasinh| |##flasinh|) (|##flasin| |##flasin|) (|##flatanh| |##flatanh|) (|##flatan| |##flatan|) (|##flcosh| |##flcosh|) (|##flcos| |##flcos|)
   (|##fldenominator| |##fldenominator|) (|##fleven?| |##fleven?|) (|##flexpm1| |##flexpm1|) (|##flexpt| |##flexpt|) (|##flexp| |##flexp|) (|##flhypot| |##flhypot|) (|##flilogb| |##flilogb|)

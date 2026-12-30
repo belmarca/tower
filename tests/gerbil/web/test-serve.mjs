@@ -53,6 +53,8 @@ async function run() {
     const until = async (what, expression) => {
         const from = performance.now();
         while (!await value(expression)) {
+            // a first build that failed shows its error instead of the app: no use in waiting for it
+            if (what === "the app" && await value("!!document.getElementById('gerbil-web-error')")) throw new Error("the build failed: " + said.slice(-2000));
             if (performance.now() - from > 60000) throw new Error("the page never showed " + what);
             await pause(20);
         }

@@ -8,7 +8,9 @@ for i in $(seq ${5:-5}); do
         if [ $way = old ]; then project=$old; unset GERBIL_WEB_GXC; r=$runtime; s=$std
         else project=$new; export GERBIL_WEB_GXC="$image"; r=$image/runtime; s=$image/std; fi
         rm -rf "$project/node_modules/.cache" "$project/dist-times"; cp "$project/src/todo.ss" "$project/todo.keep"
-        "$js" "$here/web.mjs" build "$project" -o dist-times --runtime "$r" --std "$s" | grep 'built in' | sed "s/.*built in/TIME $js $way $i cold/"
+        # the first build that fails ends the timing: the others would fail as it did, each after a wait
+        said=$("$js" "$here/web.mjs" build "$project" -o dist-times --runtime "$r" --std "$s") || { mv "$project/todo.keep" "$project/src/todo.ss"; echo "TIME $js $way $i FAILED: the build"; exit 1; }
+        echo "$said" | grep 'built in' | sed "s/.*built in/TIME $js $way $i cold/"
         echo ";; times $i" >> "$project/src/todo.ss"
         "$js" "$here/web.mjs" build "$project" -o dist-times --runtime "$r" --std "$s" | grep 'built in' | sed "s/.*built in/TIME $js $way $i changed/"
         mv "$project/todo.keep" "$project/src/todo.ss"

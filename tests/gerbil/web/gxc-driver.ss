@@ -30,7 +30,6 @@
 
 (def (reply . x) (newline) (display "@") (for-each write x) (newline) (force-output))
 
-(def expanded #f)
 ;; Where an error is, (file line column) counted from 1 and the column in characters, or #f: as LOCATE in gerbil-scheme's compile.js
 (def (locate exn)
   (def (place locat)
@@ -64,6 +63,9 @@
    ((datum-parsing-exception? exn)
     (place (##readenv->locat (datum-parsing-exception-readenv exn))))
    (else #f)))
+
+;; the module that was just expanded, to be compiled next
+(def expanded #f)
 
 (def (request form)
   (case (car form)
