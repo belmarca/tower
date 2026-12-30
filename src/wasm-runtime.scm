@@ -42,6 +42,12 @@
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
 (define wasm-cold-record? #f)            ; --cold-record: the program notes which run
 (define wasm-output-name #f)             ; of the program: the cold file is beside it
+;; --backtraces: where what only backtraces and the names of procedures need is, that is, descriptions, the code table and their names. #f or
+;; `inline' (full): in the program; `file' (separate): in a file of its own beside it, fetched when it is first needed; `none': nowhere.
+;; See `For debuggers' in backend-wasm.scm.
+(define wasm-debug #f)
+(define (wasm-debug-apart?) (and (memq wasm-debug '(file none)) #t))
+(define (wasm-debug-globals) '((wasm-debug-there i 0 #t)))
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
 (define (wasm-cold-globals record) `((wasm-cold-there i 0 #t) (wasm-profile i ,record #f)))
 (define wasm-library-entries '())             ; a program for modules: names of the library that it never assigns, so that modules can call them directly
@@ -197,7 +203,12 @@
          (call $adopt-symbol (i64.load 0 k))
          (set k (i32.add k (i 8)))
          (br again)))
-       ;; In descriptions, strings that stand for symbols: see image-described-word! in image.scm. No other word there is a pointer into them.
+       ,@(if (wasm-debug-apart?) '() '((call $adopt-described)))      ; else when the descriptions come
+       ,(wasm-push-frame '$end)
+       (call (procedure %main) sp hp (l 5))
+       (return))
+     ;; In descriptions, strings that stand for symbols: see image-described-word! in image.scm. No other word there is a pointer into them.
+     ($adopt-described () "" ((k i) (end i) (w L))
        (if (i32.lt_u (global.get names-from) (global.get names-to))
            ((set k (global.get descriptions)) (set end (global.get code-table))
             (block done (loop again
@@ -209,9 +220,16 @@
                   ((i64.store 0 k (call $intern ,(wasm-string-start 'w) ,(wasm-address (wasm-count-of 'w))))))
               (set k (i32.add k (i 8)))
               (br again)))))
-       ,(wasm-push-frame '$end)
-       (call (procedure %main) sp hp (l 5))
        (return))
+     ;; (%wasm-debug-load), for lib/debugfile.scm: 0, the descriptions are there; -1, they cannot be had; else the number of a promise for them.
+     ;; tower.js (path_readlink with -7) puts them where they belong; during a call from JavaScript it cannot wait for them.
+     ,@(if (not (wasm-debug-apart?)) '()
+           `((procedure (%wasm-debug-load) ((n i))
+               (if (global.get wasm-debug-there) (,(wasm-return-word '(l 0))))
+               (drop (call path_readlink (i -7) ,(if (null? js-functions) '(i 1) '(i32.eqz (global.get depth))) (i 0) (i 0) (i 0) (i 24)))
+               (set n (i32.load 0 (i 24)))
+               (if (i32.eqz n) ((global.set wasm-debug-there (i 1)) (call $adopt-described)))
+               ,(wasm-return-word (wasm-fix '(i64.extend_i32_s n))))))
      (_resume () "" () (i32.store 0 (i ,wasm-left) (i 0))
        ,@(if (null? js-functions) '()
              '((global.set breathed (l 0))
@@ -1344,6 +1362,15 @@
             (if (i64.eq code (code $note)) ((set names (l 5))))
             (if (i64.eq code (code $mark)) ((set info (i64.load 8 at)) (set info (call $described ,(wasm-field-of 'info 6)))))))
        (if (i32.lt_u next values) ((set values next)))
+       ;; Without the descriptions a frame says where it is by a number: the slot of its return point, or, after a failed operation or a
+       ;; note, minus the index of the description of the place. tools/wasm-names.py turns them into names.
+       ,@(if (not (wasm-debug-apart?)) '()
+             `((if (i32.eqz (global.get wasm-debug-there))
+                   ((set names (l #x25))
+                    (set info ,(wasm-fix `(i64.extend_i32_u ,(wasm-slot-in 'code))))
+                    (if (i32.or (i64.eq code (code $after-trap)) (i64.eq code (code $note)))
+                        ((set info ,(wasm-fix '(i64.sub (l 0) (i64.shr_u (i64.load 8 at) (l 8)))))))
+                    (if (i64.eq code (code $mark)) ((set info (l 5))))))))
        (set n (i32.sub next values))
        ,(wasm-space-for '(i32.add n (i 56)))
        (i64.store 0 hp ,(wasm-header 2 '(i64.extend_i32_u (i32.add (i32.shr_u n (i 3)) (i 6)))))

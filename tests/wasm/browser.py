@@ -67,7 +67,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         made = {"/": (PAGE, "text/html"), "/script.js": (SCRIPT, "text/javascript"), "/worker.js": ("importScripts('/tower.js', '/script.js');", "text/javascript")}
         if path in made:
             return self.answer(made[path][0].encode(), made[path][1])
-        real = {"/tower.js": loader, "/program.wasm": program}.get(path) or files.get(path[5:] if path.startswith("/file/") else None)
+        debug = program[:-5] + ".debug"            # what --backtraces separate writes beside the program
+        real = {"/tower.js": loader, "/program.wasm": program, "/program.debug": debug if os.path.isfile(debug) else None}.get(path) or files.get(path[5:] if path.startswith("/file/") else None)
         if not real:
             return self.answer(b"", code=404)
         with open(real, "rb") as f:

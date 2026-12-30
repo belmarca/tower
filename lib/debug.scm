@@ -15,9 +15,11 @@
 
 ;;; ---------------------------------------------------------------- Procedures
 
+;; (%debug-wanted!) comes before the descriptions are read: lib/debughere.scm, where they are in the program, or lib/debugfile.scm.
 (define (%description f)                ; or #f; f may be one
   (if (vector? f) f (%description-of-closure f)))
 (define (%description-of-closure f)
+  (%debug-wanted!)
   (let* ((parts (%closure-parts f)) (disguised (%disguised parts)))
     (cond (disguised (car disguised))
           ((vector? (vector-ref parts 0)) (vector-ref parts 0))
@@ -37,6 +39,7 @@
 (define (%part f i) (let ((d (%description f))) (if d (vector-ref d i) #f)))
 
 (define (procedure-name f)              ; a symbol; #f if it has none
+  (%debug-wanted!)
   (let ((parts (if (vector? f) f (%closure-parts f))))
     (if (symbol? (vector-ref parts 0)) (vector-ref parts 0) (%part f 0))))
 (define (procedure-parameters f) (%copy (%part f 1)))
@@ -77,6 +80,7 @@
     (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1) most) '())))
 
 (define (%frames-of k most)             ; k: the object with the stack
+  (define wanted (%debug-wanted!))
   (define (add shown f call)
     (if most (set! most (- most 1)))
     (cons shown (next f call)))
@@ -85,6 +89,7 @@
     (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %disguised-frame (%disguised-frame f call))))
       (cond ((or (not f) (and most (<= most 0))) '())
             ((pair? seen) (add (cdr seen) f (car seen)))
+            ((fixnum? info) (add (make-frame (vector (string->symbol (string-append "#" (number->string info))) '() '() #f #f) '()) f #f))
             ((or seen (not info)) (next f call))
             ((procedure? info)          ; was called with a wrong number of arguments
              (add (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) f #f))

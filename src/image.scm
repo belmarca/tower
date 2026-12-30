@@ -82,12 +82,21 @@
         ((symbol? d)
          (cond ((eq? a image-described-array) (image-described-word! img d))
                (else (if image-names-later? (table-set! image-mentioned d #t)) (image-symbol! img d))))
-        ((string? d) (image-string! img d))
+        ((string? d) (if (and image-described-strings (eq? a image-described-array)) (image-described-string! img a d) (image-string! img d)))
         ((or (bignum? d) (ratio? d)) (image-number! img d))
         ((%flcomplex? d) (image-object! (image-names img) 21 (map (lambda (x) (raw (flonum-high x) (flonum-low x))) (list (%flreal d) (%flimag d)))))
         (else (image-other-constant img a d))))
 ;; What the front end can make static data of besides: see %static-constant in r7rs-compile.scm.
 (define image-other-constant (lambda (img a d) (error "cannot put this in static data" d)))
+
+;; WebAssembly, with the descriptions in a file of their own: their strings are in their array, a, not among those of the program.
+(define image-described-strings #f)     ; then a table: string -> its word
+(define (image-described-string! img a s)
+  (or (table-ref image-described-strings s #f)
+      (let* ((before (image-names img)) (word (begin (set-image-names! img a) (image-new-string! img s))))
+        (set-image-names! img before)
+        (table-set! image-described-strings s word)
+        word)))
 
 (define (image-object! a kind words)     ; words: a list; may only be called with finished words
   (let ((start (array-allocate! a (+ 1 (length words)))))

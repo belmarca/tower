@@ -63,6 +63,10 @@
     (cond ((null? l)
            (if (not input) (usage))
            (if wasm? (set! wasm-output-name (or output "program")))
+           ;; --small means --backtraces separate, if nothing else is said. Modules find theirs in their own data.
+           (if (or (not wasm?) wasm-with-modules? wasm-side-module) (set! wasm-debug #f)
+               (begin (if (and (not wasm-debug) small-code?) (set! wasm-debug 'file))
+                      (if (wasm-debug-apart?) (add-runtime-procedure! '%wasm-debug-load 0))))
            (let* ((program (compile input compile-file report))
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
@@ -86,6 +90,8 @@
           ((string=? (car l) "--eval-record") (set! wasm-eval-record? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--eval-profile") (pair? (cdr l))) (set! wasm-eval-profile (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--eval-rest") (set! wasm-eval-rest? #t) (loop (cdr l) input output ir?))
+          ((and (string=? (car l) "--backtraces") (pair? (cdr l)))
+           (set! wasm-debug (cond ((assoc (cadr l) '(("full" . inline) ("separate" . file) ("none" . none))) => cdr) (else (usage)))) (loop (cddr l) input output ir?))
           ((string=? (car l) "--with-modules") (set! wasm-with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))

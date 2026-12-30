@@ -202,6 +202,7 @@
                           (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
                           (if (and wasm? (or wasm-with-modules? wasm-side-module)) (expand-part "modules.scm") '())
                           (if (and wasm? wasm-cold-names) (expand-part "cold.scm") '())
+                          (expand-part (if (and wasm? (wasm-debug-apart?)) "debugfile.scm" "debughere.scm"))
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
