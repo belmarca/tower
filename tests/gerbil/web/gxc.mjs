@@ -61,8 +61,15 @@ export function createGxc({ dir, std, cache }) {
         for (const handle of [child, child.stdin, child.stdout, child.stderr]) handle.unref?.();
     }
 
-    // one request at a time: the reply is (ok strings) or (error "text")
-    async function ask(request) {
+    // one request at a time, as the replies have nothing that says whose they are (visit() asks for the imports of a module all at once)
+    let asked = Promise.resolve();
+    function ask(request) {
+        const reply = asked.then(() => askNow(request));
+        asked = reply.catch(() => {});
+        return reply;
+    }
+    // the reply is (ok strings) or (error "text")
+    async function askNow(request) {
         if (!child) start();
         child.ref();
         child.stdout.ref?.();
@@ -96,7 +103,13 @@ export function createGxc({ dir, std, cache }) {
         if (seen.has(file)) return seen.get(file);
         seen.set(file, { key: "a circle" });
         const text = fs.readFileSync(file);
-        const keyOf = async imports => digest(text, ...await Promise.all(imports.map(async f => fs.existsSync(f) ? (await visit(f, seen)).key : "gone")));
+        // one after the other: a module is compiled after all that it imports, or gxc has no types of theirs. (All at once, a module that two import
+        // was "a circle" to the second, which did not wait for it.)
+        const keyOf = async imports => {
+            const keys = [];
+            for (const f of imports) keys.push(fs.existsSync(f) ? (await visit(f, seen)).key : "gone");
+            return digest(text, ...keys);
+        };
         const old = kept[file];
         let { id, imports } = old || {};
         let key = old && await keyOf(imports);
