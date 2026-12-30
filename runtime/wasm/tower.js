@@ -584,6 +584,13 @@
                         if (Object.prototype.hasOwnProperty.call(names, name)) return Promise.resolve(names[name]);
                     return own ? own() : import(name);
                 }
+                // A file that a module imports when it runs, where a link step left it to the option `imports': "gerbil:file/module id|./x.js"
+                if (name.startsWith("gerbil:file/")) {
+                    const bar = name.indexOf("|"), module = name.slice(12, bar), from = name.slice(bar + 1), given = host.imports && host.imports[module];
+                    if (!given || !Object.prototype.hasOwnProperty.call(given, from))
+                        return Promise.reject(new Error("module " + module + ": the option imports has nothing for " + JSON.stringify(from)));
+                    return Promise.resolve(typeof given[from] === "function" ? given[from]() : given[from]);
+                }
                 const id = name.slice(7);
                 return texts.modules ? texts.modules(id) : Promise.reject(new Error("no module " + id + " in this program"));
             },
