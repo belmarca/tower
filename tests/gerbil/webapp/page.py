@@ -17,6 +17,9 @@ if sys.argv[4:] == ["imports"]:
              "/imports.wasm": (work + "/imports.wasm", "application/wasm")}
     for name in ["imports.js", "imports.imports.js", "imports/plain.js", "imports/side.js", "imports/word.js", "imports/pages/word.js"]:
         FILES["/" + name] = (work + "/" + name, "text/javascript")
+    for name in os.listdir(work):               # the page files of modules.py --files
+        if name.startswith("imports.") and name.endswith(".wasm"):
+            FILES["/" + name] = (work + "/" + name, "application/wasm")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
