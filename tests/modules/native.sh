@@ -24,11 +24,15 @@ OPT=-O1 quiet "$tower" --gambit --with-modules gambit.scm -o gambit     # all of
 # Linked into an executable, with the (gambit) object; block.scm declares (block): as Gambit, what it defines is its own
 for m in block order; do quiet "$tower" --gambit --loadable-module $m.scm -o $m.o; rm $m.scm; done
 quiet "$tower" --gambit linked.scm block.o order.o -o linked
+# One namespace, as in Gambit: what a later module defines again of (gambit), an earlier one sees; (gambit)'s own calls keep its own
+for m in names-early names-later; do quiet "$tower" --gambit --loadable-module $m.scm -o $m.o; rm $m.scm; done
+quiet "$tower" --gambit names.scm names-early.o names-later.o -o names
 ./host >out 2>&1; status=$?
 quiet "$tower" plain.scm -o plain
 ./plain >>out 2>&1
 ./gambit >>out 2>&1
 ./linked >>out 2>&1
+./names >>out 2>&1
 sed "s/$("$tower" --native-abi)/ABI/g; s/![0-9a-f]\{15\}/OTHER/; s|$tmp|DIR|g" out >got
 [ $status = 0 ] || { cat got; fail "the program ends with $status"; }
 diff "$here/native.expected" got || fail "not what native.expected says"

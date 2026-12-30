@@ -251,9 +251,13 @@
   (set! module-mark (case object-part ((gambit) "g.") ((eval) "e.") (else (string-append (number->string (content-hash (read-file path))) "."))))
   (set! object-name (string->symbol (string-append "object." module-mark)))
   (set! literal-prefix (string-append "literal:" module-mark))
+  (set! one-namespace? #t)
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
       (set! optional-names '()) (set! keep-all? #t) (set! shared-globals? #t)
+      ;; (gambit)'s calls of its own are its own, as in Gambit's library, which is compiled with (declare (block))
+      (if (eq? object-part 'gambit) (set! block-declared? #t))
+      (if (not object-part) (set! assigned-elsewhere (redefinable module-theirs)))
       (let* ((theirs (if object-part '() module-theirs))         ; described here; in the object of a part, ours
              (items (case object-part
                       ((gambit) (append (list '(set-global! %uncaught (global r7:uncaught))) module-theirs (if no-eval? '() (list module-note))))
@@ -291,9 +295,11 @@
               (let ((abi (map (lambda (l) (car l)) (filter (lambda (l) (string-prefix? "tower-abi:" (car l))) note))))
                 (if (not (equal? abi (list (string-append "tower-abi:" (or native-abi "")))))
                     (error "compiled by another Tower, C compiler or collector than this program:" path)))
-              (for-each (lambda (name)
-                          (if (member name assigned) (error (string-append path " may have in its code the value of a variable that the program assigns:") name)))
-                        (of-kind "v" note))
+              ;; not so the (gambit) object: what it defines is its own, as said above
+              (if (not (member "object.g." (of-kind "m" note)))
+                  (for-each (lambda (name)
+                              (if (member name assigned) (error (string-append path " may have in its code the value of a variable that the program assigns:") name)))
+                            (of-kind "v" note)))
               (for-each (lambda (l)
                           (if (not (member (cadr l) external-libraries))
                               (error (string-append path " imports a library that the (gambit) object does not have:") (cadr l))))
@@ -307,6 +313,16 @@
               (if (not (table-ref elsewhere (symbol->string name) #f))
                   (error "the (gambit) object does not have what this program means by:" name)))
             (defined-names theirs-elsewhere)))
+
+;; Of (gambit), what another file may define again: no value of it is in the code of a module, and calls look at the variable. Not so what
+;; Gambit's compiler knows as primitives, under (declare (standard-bindings) (extended-bindings)): that stays inline, as there.
+(define (redefinable items)
+  (define (primitive? name)
+    (any (lambda (p) (string-prefix? p name))
+         '("(gambit)##fx" "(gambit)##fl" "(gambit)fx" "(gambit)fl" "(gambit)##car" "(gambit)##cdr" "(gambit)##cadr" "(gambit)##cddr" "(gambit)##cons" "(gambit)##char"
+           "(gambit)##set-c" "(gambit)##vector" "(gambit)##u8vector" "(gambit)##f64vector" "(gambit)u8vector-" "(gambit)f64vector-" "(gambit)##structure"
+           "(gambit)##unchecked" "(gambit)##direct" "(gambit)##mutable?")))
+  (filter (lambda (n) (let ((s (symbol->string n))) (and (string-prefix? "(gambit)" s) (not (primitive? s))))) (delete-duplicates (defined-names items))))
 
 ;; What an object says, a line each, as lists (kind word ...); see note-facts.
 (define (object-note path)
@@ -355,7 +371,8 @@
          (for-each (lambda (i) (assignments! (value i))) library)
          (table-set! assigned '%uncaught #t)
          (for-each (lambda (i) (visit (value i))) items)
-         (filter (lambda (name) (not (table-has? assigned name))) (table-keys seen)))))
+         ;; nor what is of (gambit): as in Gambit, code that is compiled keeps what it has of a primitive, and calls the others by their variables
+         (filter (lambda (name) (not (or (table-has? assigned name) (string-prefix? "(gambit)" (symbol->string name))))) (table-keys seen)))))
 ;; A record type and its constructor may have one name, and what is defined twice is nothing to inline: it is left to the variable.
 (define (defined-again items)
   (let ((once (make-table)))
@@ -404,10 +421,12 @@
         (set! external-eval? (not no-eval?))
         (set! shared-globals? #t)
         (set! object-names (map (lambda (note) (string->symbol (car (of-kind "m" note)))) notes))))
+  (set! one-namespace? (or (pair? module-objects) (and wasm-with-modules? (not wasm?))))
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       (note-library-symbols! library)
       (if (pair? module-objects) (check-objects notes library program))
+      (if one-namespace? (set! assigned-elsewhere (redefinable module-theirs)))
       ;; A program that modules are loaded into has all of its libraries, and every variable can be found by name.
       (if wasm-with-modules?
           (begin (set! keep-all? #t) (set! shared-globals? (not wasm?)) (set! optional-names '()) (set! kept-names (delete-duplicates (defined-names (append module-theirs program))))))

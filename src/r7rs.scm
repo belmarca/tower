@@ -1265,12 +1265,22 @@
 ;; A program written for Gambit (tower --gambit), where what is loaded later replaces what was there: docs/R7RS.md.
 (define gambit-program? #f)
 (define inherited #f)                    ; ((global . imported one) ...) for the imports that the program defines again
+;; A program read with --gambit whose files are compiled by themselves (modules): what one of them defines again of (gambit), the others
+;; must see, as in Gambit. There the definition assigns the variable of (gambit).
+(define one-namespace? #f)
 ;; Until the definition of such a name it is the imported one. A name defined twice is assigned the second time. And procedures are there
 ;; from the beginning, as in a module that Gambit compiles with (declare (block)): one may be used before its definition.
 (define (expand-gambit-program forms module)
   (set! inherited '())
   (let ((items (expand-top-level forms module)) (defined (make-table)))
     (for-each (lambda (p) (table-set! defined (car p) #t)) inherited)
+    (if one-namespace?
+        (let ((theirs (filter (lambda (p) (string-prefix? "(gambit)" (symbol->string (cdr p)))) inherited))
+              (new (make-table)))
+          (for-each (lambda (p) (table-set! new (car p) (cdr p))) theirs)
+          (set! items (replace-globals (map (lambda (x) (if (and (eq? (car x) 'define) (table-ref new (cadr x) #f)) (cons 'set-global! (cdr x)) x)) items)
+                                       new))
+          (set! inherited (remove (lambda (p) (memq p theirs)) inherited))))
     (let loop ((l items) (procedures '()) (others '()))
       (if (null? l)
           (let ((first (map (lambda (p) (list 'define (car p) (list 'global (cdr p)))) (reverse inherited))))

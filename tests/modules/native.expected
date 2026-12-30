@@ -29,7 +29,10 @@ what only a module's data holds stays
 9
 "this program was not built for loadable modules: see tower --with-modules"
 (2 42)
-(DIR/assigned.so does not fit this program: it assigns what the module uses of the library, (gambit)reverse!)
+(1 2 3)
 #(2 3)
 modules run in the order given
 (2 1 20 10 201 201 5 5 4 4)
+("mine" "mine" "mine too" "mine too" ours)
+the library's own 1
+(abc "abc")
