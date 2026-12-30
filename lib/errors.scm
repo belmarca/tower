@@ -148,7 +148,8 @@
           ((or (< b 0) (>= b size)) "index out of range")
           (else "not a byte, for this place")))
   (let ((rule (%operand-rule op)))
-    (cond ((string? rule) rule)
+    (cond ((and (eq? op 'apply) (list? b)) "too many arguments")     ; a list, and yet refused: WebAssembly has room for about a million
+          ((string? rule) rule)
           ((and (pair? rule) (eq? (car rule) 'two)) (cadr rule))
           ((symbol? rule)
            (if (memq op '(vector-ref vector-set!))
