@@ -316,6 +316,7 @@
     (set! project-directories (find-project library-root))
     (set! source-file path)
     (set! gambit-program? (eq? compiler-language 'r7rs-gambit))
+    (set! static-cells? gambit-program?)
     (let ((forms (gambit-imports (read-source-file path #f gambit-program?))))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))

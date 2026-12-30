@@ -606,6 +606,13 @@ program cells.scm <<'END'
 END
 try 70 ' n = 6'      tower run cells.scm
 try 70 ' total = 42' tower run cells.scm
+# The static data of a program for Gambit, which refers to other static data: written without casts (STATIC_CELLS in vm.h), in the program
+# that is linked with the compiled library and in the whole one.
+program data.scm <<'END'
+(define l (list "a" (quote (b "c" . 1.5)) (vector 1 "d")))
+(write l)
+END
+for way in '' --whole; do try 0 '' env TOWER_LANGUAGE= tower --gambit $way data.scm -o data; try 0 '("a" (b "c" . 1.5) #(1 "d"))' ./data; done
 
 # ---- The macros of the library, also where the library is not read again
 program macros.scm <<'END'

@@ -996,11 +996,21 @@ typedef float __attribute__((may_alias)) any_float;
 
 /* ---- What the generated file provides ---------------------------------------------------------- */
 
+/*
+** STATIC_CELLS: the C of a program for Gambit whose data is not in assembler. Its words are initialized without casts, as `cell`s; else
+** they are words. Both are the same in memory. See `static-cells?' in src/backend-c.scm.
+*/
+typedef union cell { word w; const char *p; } cell;
+
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
     __attribute__((packed, aligned(8))) segment code;      /* or gcc aligns it as it aligns functions, to 16 */
     word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
+};
+struct code_row {                        /* the same, as it is written with STATIC_CELLS */
+    __attribute__((packed, aligned(8))) segment code;
+    union cell info, saved;
 };
 
 /*
@@ -1008,11 +1018,40 @@ struct code_info {
 ** arrays, and the library, which is divided into pieces so that the linker can drop what a program does not
 ** need, has them for each piece n. See docs/RUNTIME.md, "What gets into an executable".
 */
+#ifdef STATIC_CELLS
+#define PIECE_DATA(n)                                                     \
+    extern cell data##n[];         /* pairs and vectors from the program: it can change them, so all of them */ \
+    extern cell symbols##n[];      /* only the values, the global variables */ \
+    extern cell names##n[];        /* strings and numbers: nothing */    \
+    extern const cell info##n[];   /* descriptions of procedures, closures: nothing, as nobody can change them */ \
+    BYTES(data, n); BYTES(symbols, n); BYTES(names, n); BYTES(info, n)
+
+/*
+** A word of the static data, as it is initialized. An address is written as one of bytes, without a cast, and a constant
+** without one too: with casts, GCC needed 2.3 KB of memory for each word of a large program's data, and now 0.7.
+** BYTES(data, 0) comes before the first of them: the names a##_B are the same arrays, as bytes. The tags are 1 and 2.
+*/
+#define BYTES(a, n)      extern const char a##n##_B[] __asm__(#a #n)
+#define D_PAIR(n, i)     {.p = &data##n##_B[8 * (i) + 1]}
+#define D_OBJECT(n, i)   {.p = &data##n##_B[8 * (i) + 2]}
+#define D_SYMBOL(n, i)   {.p = &symbols##n##_B[8 * (i) + 2]}
+#define D_NAME(n, i)     {.p = &names##n##_B[8 * (i) + 2]}
+#define D_IPAIR(n, i)    {.p = &info##n##_B[8 * (i) + 1]}
+#define D_INFO(n, i)     {.p = &info##n##_B[8 * (i) + 2]}
+#define D_FALSE          {0x05u}
+#define D_TRUE           {0x15u}
+#define D_NIL            {0x25u}
+#define D_VOID           {0x35u}
+#define D_EOFVAL         {0x45u}
+#define D_UNBOUND        {0x55u}
+#define D_CLAUSES        {0x75u}
+#else
 #define PIECE_DATA(n)                                                     \
     extern word data##n[];         /* pairs and vectors from the program: it can change them, so all of them */ \
     extern word symbols##n[];      /* only the values, the global variables */ \
     extern word names##n[];        /* strings and numbers: nothing */    \
     extern const word info##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
+#endif
 
 /* Pointers to them */
 #define PAIR(n, i)       ((word)(uintptr_t)&data##n[i] + TAG_PAIR)
@@ -1032,6 +1071,19 @@ struct code_info {
 #else
 # define IN_TABLE(name, n)  __attribute__((aligned(8), section(name)))
 #endif
+#ifdef STATIC_CELLS
+#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) cell symbols##n[]
+#define NAMES(n)         cell names##n[]
+#define INFO(n)          const cell info##n[]
+#ifdef FOR_MODULE                   /* module.c knows where they are */
+# define DATA(n)         cell data##n[]
+# define ROWS(n)         const struct code_row rows##n[]
+#else
+# define DATA(n)         IN_TABLE("tower_data", n) cell data##n[]
+# define ROWS(n)         REFER_TO(".Lrows" #n); \
+    static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_row rows##n[] __asm__(".Lrows" #n)
+#endif
+#else
 #define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols##n[]
 #define NAMES(n)         word names##n[]
 #define INFO(n)          const word info##n[]
@@ -1043,6 +1095,8 @@ struct code_info {
 # define ROWS(n)         REFER_TO(".Lrows" #n); \
     static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
+#endif
+
 struct binding { word symbol, value; };
 _Static_assert(sizeof(struct code_info) == 3 * sizeof(word) && sizeof(struct binding) == 2 * sizeof(word), "as ROWS_ASM and BINDINGS_ASM have them");
 #define BINDINGS(n)      REFER_TO(".Lbindings" #n);                        \
@@ -1113,10 +1167,17 @@ struct module {
     int *first_host_export, host_exports;
     struct module *next;
 };
+#ifdef STATIC_CELLS
+#define MODULE(name, ...)                                                 \
+    __attribute__((visibility("default"))) struct module name = {         \
+        &data0->w, sizeof data0 / sizeof data0[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
+        (const struct code_info *)rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
+#else
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
         data0, sizeof data0 / sizeof data0[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
         rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
+#endif
 
 /* A program and the modules it uses, in the order in which they run. The name says for which collector they are: module.c looks for it, and
 ** other names of modules end in _generational (src/backend-c.scm), so that the linker refuses to mix them. */
