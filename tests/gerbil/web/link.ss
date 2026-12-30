@@ -65,7 +65,7 @@
                 (let* ((begin-at (+ i 14)) (end (string-find text "\")" begin-at)))
                   (loop end (cons (substring text begin-at end) found)))))))))
 
-;; the paths of the .ss files that import() in the module's JavaScript means: import(\"./x.ss\") as gxc writes it, or import('./x.ss')
+;; the relative paths that import() in the module's JavaScript means: import(\"./x.ss\") as gxc writes it, or import('./x.ss'), of modules and of files
 (def (js-imports text)
   (def (quote-at i) (cond ((at? text i "\\\"") 2) ((at? text i "'") 1) (else #f)))
   (let loop ((from 0) (found []))
@@ -80,7 +80,7 @@
                        (let (c (quote-at j))
                          (if (and c (at? text (+ j c) ")"))
                            (let (p (substring text start j))
-                             (loop (+ j c 1) (if (ends? p ".ss") (cons p found) found)))
+                             (loop (+ j c 1) (cons p found)))
                            (loop (+ i 1) found))))
                       (else (path (+ j 1)))))))))))
 
@@ -228,7 +228,7 @@
 ;; locate: (module path) -> the path to write for an import-js, for tower's own import-js as modules.py does; #f: see `imports' of the result.
 ;; A module given as text alone is included too, under the name modules/id.scm, and ("includes" . ((name . id) ...)) says which: the caller gives
 ;; tower those files. Never is such a text put into the program as it is: what it declares would hold for all that follows.
-;; The result is an alist: ("program" . text) ("files" . text or #f) ("manifest" . ((id file ...) ...)) ("imports" . (#(module from names file) ...), file #f: the first one)
+;; The result is an alist: ("program" . text) ("files" . text or #f) ("manifest" . ((id file ...) ...)) ("imports" . (#(module from names file dynamic?) ...), file #f: the first one)
 ;; ("warnings" . ...) ("errors" . ...), a warning or error as (module importer message), importer #f for a root.
 (def (link-program modules: modules roots: roots std-roots: (std-roots '("std/js")) runtime: (runtime runtime-modules)
                    files?: (files? #f) merge: (merge 30000) locate: (locate #f))
@@ -275,9 +275,13 @@
   (def all-targets (make-hash-table))    ; module -> ((path . module) ...)
   (def (targets module)
     (or (hash-get all-targets module)
-        (let (l (apply append (map (lambda (text) (map (lambda (path) (cons path (imported module path))) (js-imports text))) (texts module))))
+        (let (l (map (lambda (path) (cons path (imported module path))) (filter (cut ends? <> ".ss") (relative-imports module))))
           (hash-put! all-targets module l)
           l)))
+  (def (relative-imports module) (apply append (map js-imports (texts module))))
+  ;; (js-import "./x.js") of a file that is not a module: without `locate' the option `imports' gives it, as for an import-js
+  (def (file-imports module)
+    (if locate [] (unique (filter (lambda (path) (not (ends? path ".ss"))) (relative-imports module)))))
 
   (def done (make-hash-table))
   (def (reach from)                      ; the modules that these need and they, each after what it needs, without those done
@@ -376,7 +380,7 @@
   ;; ---- the program's text
   (def out (open-output-string))
   (def (line . l) (for-each (cut write-string <> out) l) (write-char #\newline out))
-  (def imports [])                       ; (vector module from names file), in source order
+  (def imports [])                       ; (vector module from names file dynamic?), in source order
   (def import-count 0)
 
   (def (descriptors module)              ; ((text of the function, path, names) ...), each text once
@@ -397,7 +401,7 @@
                         found-targets)
               (for-each (lambda (d)
                           (with ([code from names] d)
-                            (set! imports (cons (vector module from names (and late? (hash-get unit module))) imports))
+                            (set! imports (cons (vector module from names (and late? (hash-get unit module)) #f) imports))
                             (let (new (if locate
                                         (let (name (string-append "i" (number->string import-count)))
                                           (set! import-count (+ import-count 1))
@@ -407,6 +411,12 @@
                                           (string-append "() => " (if (equal? names "*") (string-append "({ \"*\": " call " })") call)))))
                               (set! t (append t (list (cons code new)))))))
                         (descriptors module))
+              (for-each (lambda (path)
+                          (set! imports (cons (vector module path "*" (and late? (hash-get unit module)) #t) imports))
+                          ;; "gerbil:", so that it does not become an import() in prog.js, which a bundler would take for a file
+                          (let (new (string-append "import(\"gerbil:file/" (no-at module) "|" (no-at path) "\")"))
+                            (set! t (append t (list (cons (string-append "import(\"" path "\")") new) (cons (string-append "import('" path "')") new))))))
+                        (file-imports module))
               (unique-keys t))))
       (cond ((and (not late?) (null? replacements))
              (for-each include-module (car found)))
@@ -433,7 +443,7 @@
 
   (when (null? errors)
     (for-each include-module runtime-units)
-    (when (ormap (lambda (m) (or (pair? (targets m)) (pair? (descriptors m)))) (append start deferred))
+    (when (ormap (lambda (m) (or (pair? (targets m)) (pair? (descriptors m)) (pair? (file-imports m)))) (append start deferred))
       (line "(include \"gambit-modules.scm\")"))
     (when imports-something?
       (line "(##inline-host-statement \"globalThis.tower$text.modules = @scm2host@(@1@);\" %gambit-run-module!)")
@@ -482,7 +492,7 @@
    ",\"imports\":" (arr (map (lambda (v)
                                (string-append "{\"module\":" (str (vector-ref v 0)) ",\"from\":" (str (vector-ref v 1)) ",\"names\":"
                                               (let (n (vector-ref v 2)) (if (equal? n "*") "\"*\"" (arr (map str n))))
-                                              ",\"file\":" (str (vector-ref v 3)) "}"))
+                                              ",\"file\":" (str (vector-ref v 3)) ",\"dynamic\":" (if (vector-ref v 4) "true" "false") "}"))
                              (get "imports")))
    ",\"includes\":" (arr (map (lambda (e) (string-append "{\"name\":" (str (car e)) ",\"module\":" (str (cdr e)) "}")) (get "includes")))
    ",\"warnings\":" (arr (map message (get "warnings")))
