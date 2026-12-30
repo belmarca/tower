@@ -266,8 +266,9 @@
                       #'(cond-expand
                           ((compilation-target (_)) (slow code (box 'in)))
                           (,(compilation-target? js) (let ((cell '#(#f)))
+                                                       ;; The box holds the procedure from the start: its text is in prog.js, and need not be here too
                                                        (or (vector-ref cell 0)
-                                                           (let ((b (box 'in))) (set-box! b function) (vector-set! cell 0 b) b))))
+                                                           (let ((b (box function))) (vector-set! cell 0 b) b))))
                           (else (slow code (box 'in))))))
                    (bridge? (with-syntax ((procedure (datum->syntax #'k '|%js:sync-bridge|))) #'(procedure code argument ...)))
                    (known (with-syntax ((procedure (datum->syntax #'k (cdr known)))) #'(procedure code argument ...)))
