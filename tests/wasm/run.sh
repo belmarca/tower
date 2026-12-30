@@ -306,6 +306,11 @@ command -v node >/dev/null && (
         build/tower-r7rs tests/wasm/modules/js-error.scm --library lib/ --wasm --base "$d/base.wasm" -o "$d/js-error.wasm" 2>>"$d/log" || exit 1
     timeout 60 node "$loader" "$d/base.wasm" "$d" | diff tests/wasm/modules-js.out - || exit 1
     timeout 60 node --no-warnings tests/wasm/page.js "$loader" "$d/base.wasm" "$d" | diff tests/wasm/modules-js.out - || exit 1
+    # a module that cannot be had at first is asked for again
+    TOWER_FAIL_WHAT='/js[^/]*\.wasm$' TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=503 TOWER_FETCHES=1 timeout 60 node --no-warnings tests/wasm/page.js "$loader" "$d/base.wasm" "$d" >"$d/got" 2>"$d/asked" &&
+        diff tests/wasm/modules-js.out "$d/got" && [ "$(grep -c '^fetched ' "$d/asked")" -ge 2 ] || { cat "$d/asked"; exit 1; }
+    # in a real page, where import() loads the script file: tried again after a 503, never run twice (BROWSER; without one, not tested)
+    ! command -v "${BROWSER:-chromium}" >/dev/null || python3 -I tests/wasm/bodies-retry.py "${BROWSER:-chromium}" "$d" "$PWD/tests/wasm/modules-js.out" || exit 1
 ) >"$tmp/modules-js.said" 2>&1 && echo "tests/wasm/modules-js.scm: ok" || { echo "tests/wasm/modules-js.scm: FAILED"; head -20 "$tmp/modules-js.said"; tail -n 5 "$tmp/modules-js/log"; : >"$tmp/failed"; }
 
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
@@ -397,6 +402,42 @@ command -v node >/dev/null && (
     done <"$d/profile"
     [ $n -ge 40 ] || { echo "only $n procedures tried"; exit 1; }
 ) && echo "tests/wasm/cold-args.scm: ok" || { echo "tests/wasm/cold-args.scm: FAILED"; : >"$tmp/failed"; }
+# The file fails while what the printer is made of is still being set up: the loader says which file, and why
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-start; mkdir -p "$d" && echo '(import (scheme base) (scheme write)) (display 1)' >"$d/a.scm" &&
+        build/tower-r7rs "$d/a.scm" --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
+        { cat "$d/profile"; grep '^%main/add!' "$d/profile" | sed 's/^/-/'; } >"$d/list" &&
+        build/tower-r7rs "$d/a.scm" --library lib/ --wasm --cold "$d/list" -o "$d/a.wasm" 2>>"$d/log" || exit 1
+    TOWER_FAIL_FETCH=1 TOWER_RETRIES=0 timeout 60 node tests/wasm/page.js "$loader" "$d/a.wasm" >"$d/got" 2>&1
+    [ $? = 70 ] && grep -q "cold part of the program could not be loaded: the connection is lost" "$d/got" || { cat "$d/got"; exit 1; }
+    # asked for again, twice: whoever waits shares the attempts
+    cat >"$d/b.scm" <<'END'
+(import (scheme base) (scheme write) (scheme process-context) (srfi 18))
+(define (cold x) (+ x 1))
+(define (run n) (make-thread (lambda () (cold n))))
+(if (pair? (cdr (command-line))) (let ((a (run 1)) (b (run 2))) (thread-start! a) (thread-start! b) (write (list (thread-join! a) (thread-join! b)))))
+END
+    build/tower-r7rs "$d/b.scm" --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" && TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
+        build/tower-r7rs "$d/b.scm" --library lib/ --wasm --cold "$d/profile" -o "$d/b.wasm" 2>>"$d/log" || exit 1
+    try() {     # status, what is printed, how often the file is asked for, then the failures
+        status=$1 want=$2 fetches=$3; shift 3
+        env "$@" TOWER_FETCHES=1 TOWER_LAZY=1 timeout 60 node tests/wasm/page.js "$loader" "$d/b.wasm" go >"$d/got" 2>&1
+        [ $? = $status ] && grep -qF "$want" "$d/got" && [ "$(grep -c '^fetched ' "$d/got")" = "$fetches" ] || { echo "$*:"; cat "$d/got"; exit 1; }
+        [ $status != 0 ] || ! grep -q "cannot be loaded" "$d/got" || { echo "$*:"; cat "$d/got"; exit 1; }
+    }
+    try 0 '(2 3)' 2 TOWER_FAIL_FETCH=1
+    try 0 '(2 3)' 3 TOWER_FAIL_FETCH=2 TOWER_FAIL_STATUS=503
+    try 70 "the cold part of the program cannot be loaded" 4 TOWER_FAIL_FETCH=3
+    try 70 "the cold part of the program cannot be loaded: 503 Not Now" 6 TOWER_FAIL_FETCH=9 TOWER_FAIL_STATUS=503
+    try 70 "the cold part of the program cannot be loaded" 2 TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=404
+    try 70 "the cold part of the program cannot be loaded" 2 TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=garbage
+    # the program's own file, when the page gives its address
+    main='/b\.wasm$'
+    try 0 '(2 3)' 2 TOWER_ADDRESS=1 TOWER_FAIL_WHAT="$main" TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=503
+    try 70 "404 Not Now" 1 TOWER_ADDRESS=1 TOWER_FAIL_WHAT="$main" TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=404
+) && echo "tests/wasm: a failed fetch while the program starts is told: ok" || { echo "tests/wasm: a failed fetch while the program starts is told: FAILED"; : >"$tmp/failed"; }
 # A list of --cold on another build of the program: its names are without numbers, so other numbers of gxc lose nothing; where the program has
 # another number of procedures of one name than the list, all of them stay in the first file, and it says so.
 command -v node >/dev/null && (
@@ -598,11 +639,11 @@ command -v node >/dev/null && (
         build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
         TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" record >/dev/null &&
         build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
-    [ "$(TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
+    [ "$(TOWER_FAIL_FETCH=1 TOWER_RETRIES=0 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
 8" ] || exit 1
-    [ "$(TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" idle 2>&1)" = "42
+    [ "$(TOWER_FAIL_FETCH=1 TOWER_RETRIES=0 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" idle 2>&1)" = "42
 8" ] || exit 1
-    [ "$(TOWER_LAZY=1 TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
+    [ "$(TOWER_LAZY=1 TOWER_FAIL_FETCH=1 TOWER_RETRIES=0 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
 8" ] || exit 1
     TOWER_TRACE=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go >/dev/null 2>"$d/trace" && grep -q '^cold: wait .*cold-one' "$d/trace" &&
         [ "$(grep -c '^cold: fetch' "$d/trace")" = 1 ] || exit 1
@@ -686,6 +727,12 @@ for engine; do
     then echo "the compiler by itself, $engine: ok"; else echo "the compiler by itself, $engine: FAILED"; : >"$tmp/failed"; fi
     rm -f "$tmp/again.wasm"
 done
+
+# The hunt for bugs in programs in several files (hunt.py): the same few cases each time. Longer hunts are run by hand
+if command -v node >/dev/null && command -v python3 >/dev/null; then
+    if GERBIL= python3 tests/wasm/hunt.py --seed 1 --cases 20 --seconds 600 --jobs 2 >"$tmp/hunt.said" 2>&1; then echo "tests/wasm/hunt.py: ok"
+    else echo "tests/wasm/hunt.py: FAILED"; head -c 3000 "$tmp/hunt.said"; : >"$tmp/failed"; fi
+fi
 
 # Checkpoints (runtime/wasm/snapshot.mjs), and the list of what tower.js keeps
 if command -v node >/dev/null; then node tests/wasm/snapshot.mjs || : >"$tmp/failed"; fi

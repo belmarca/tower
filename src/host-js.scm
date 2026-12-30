@@ -715,6 +715,8 @@
 (define (js-file imports)               ; the name of the file of static imports, or #f
   (string-append "// Written by Tower next to the .wasm file: the js bodies of the program, and what converts for them. runtime/wasm/tower.js loads both.\n"
                  (if imports (string-append "import * as tower$imported from \"./" (js-base-name imports) "\";\n") "")
+                 ;; a module's file says that it has begun to run: tower.js never asks again for one that has (import() fails for both)
+                 (if wasm-side-module "(globalThis.towerBodiesRan ||= new Set()).add(import.meta.url);\n" "")
                  (js-code)
                  "const tower$module = \"" (js-module-name) "\";\nexport { tower$module as module };\n"))
 

@@ -18,8 +18,9 @@
      let clicks = 0, worst = 0, calls = 0;
      const count = e => { clicks++; worst = Math.max(worst, performance.now() - e.timeStamp); };
      document.body.addEventListener('mousedown', count);
-     const start = Date.now();
-     while (Date.now() - start < 1000) { await _1(); calls++; }
+     // a second at least; how many clicks the driver sends in one depends on the machine, so then until there are 20, ten seconds at most
+     const start = Date.now(), going = () => Date.now() - start < 1000 || (clicks < 20 && Date.now() - start < 10000);
+     while (going()) { await _1(); calls++; }
      document.body.removeEventListener('mousedown', count);
      return (clicks >= 20 && worst < 100 && calls > 1000 ? 'input served' : 'starved: ' + clicks + ' clicks, ' + worst + ' ms, ' + calls + ' calls'); })"))
 (display (starve (lambda () 0))) (newline)

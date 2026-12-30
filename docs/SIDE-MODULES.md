@@ -225,7 +225,12 @@ all stay in the first file (`string->symbol` must find them), and so do the desc
 
 Both files carry a digest of the two, so that a second file of another build is refused ("the cold part is of another build"): an open or cached
 page would else link a new second file to an old first. With `--cold-digest-name` the second is `p.cold.DIGEST.wasm`, so a deploy can keep both
-and caches can keep them for ever (the option `cold` of tower.js is the name without the digest). A fetch that fails is an error that can be caught,
+and caches can keep them for ever (the option `cold` of tower.js is the name without the digest). In a page, the program (when `tower` gets its address), a cold file, a file of `--files` or a
+module that the network or the server cannot give just now (no answer, a body that breaks off, or status 408, 429, 500, 502, 503 or 504) is asked for
+again twice, after about 0.3 and 1 s; all who wait for it share the attempts. The option `retries` of tower.js says how often, 0 for never. Not asked
+for again: another status, such as 404, and a file that arrives but does not compile. The script file of a module's js bodies is asked for again in the same way; `import()` does
+not say why it failed, so after every failure to load, though not for a file that does not compile or one that has begun to run, and with
+`&retry=N` added to its address, as a browser may remember a failure. A fetch that has failed is an error that can be caught,
 and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. A fetch that
 nobody waits for yet and that fails is nobody's error.
 

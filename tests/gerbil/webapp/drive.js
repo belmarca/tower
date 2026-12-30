@@ -9,6 +9,15 @@ const wait = async (what, test) => {
 };
 (async () => {
     try {
+        // Leave while the second file is on its way (page.py, HUNT_LEAVE): the page that comes then is as any other
+        if (!sessionStorage.getItem("left") && (await fetch("/leave")).ok) {
+            sessionStorage.setItem("left", "1");
+            const js = await import("/app.js");
+            tower("/app.wasm", { js, write: () => {} }).catch(() => {});
+            await new Promise(r => setTimeout(r, 500));
+            location.reload();
+            return;
+        }
         const start = performance.now();
         const js = await import("/app.js");
         const output = [];
