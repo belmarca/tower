@@ -29,7 +29,8 @@ stage() {
             find "$build/lib/gerbil" -name '*.scm' -print0 | JOBS=1 xargs -0 -n 1 -P "$jobs" "$here/gsc" ;;
         stdlib|lang|tools)
             d=$1; [ "$d" = stdlib ] && d=std
-            (cd "$out/src/$d" && export PATH="$build/bin:$PATH" JOBS=1 && gxi ./build.ss) && [ "$1" != tools ] ||
+            (cd "$out/src/$d" && export PATH="$build/bin:$PATH" JOBS=1 && gxi ./build.ss) || return
+            [ "$1" = tools ] || return 0
             for t in "$out"/src/tools/gx*.ss; do case $t in *-test.ss) ;; *) ln -sf gerbil "$build/bin/$(basename "$t" .ss)" ;; esac; done ;;
         test) export PATH="$build/bin:$PATH"; python3 -I "$here/test.py" "$out" "$jobs" ;;
         *) usage ;;
