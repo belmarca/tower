@@ -41,6 +41,7 @@
 
 ;; Line of each pair of the top-level form being compiled: ((pair . line) ...)
 (define source-lines '())
+(define mapped-path (lambda (path) path)) ; what it is called in what we write out: src/modules.scm, which programs that evaluate do not have
 (define source-file "")
 
 ;; The form being expanded, and those around it, innermost first. If a macro has made
@@ -199,7 +200,7 @@
 (define (mark-call x line outer e)
   (cond ((or (not (pair? e)) (string-prefix? "lib/" source-file)) e)
         ((unchecked? e) (list 'begin (cadr e) (mark-call x line outer (caddr e))))
-        ((eq? (car e) 'call) (list 'begin (list 'prim '%line (list 'quote (string-append source-file ":" (number->string line)))) e))
+        ((eq? (car e) 'call) (list 'begin (list 'prim '%line (list 'quote (string-append (mapped-path source-file) ":" (number->string line)))) e))
         (else e)))
 (define (marked-call? x)
   (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%line)))
@@ -630,7 +631,7 @@
 (define (source-position source)
   (let ((at (or (any (lambda (x) (and (pair? x) (assq x source-lines))) (cons source (cddr source)))
                 (and (pair? source-lines) (last source-lines)))))  ; made by a macro: where the form is
-    (and at (string-append source-file ":" (number->string (cdr at))))))
+    (and at (string-append (mapped-path source-file) ":" (number->string (cdr at))))))
 
 ;; Name a lambda after the variable it is bound to: for people reading
 ;; backtraces and generated code.

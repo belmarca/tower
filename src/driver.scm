@@ -99,6 +99,7 @@
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))
           ((string=? (car l) "--small") (use-small-code!) (loop (cdr l) input output ir?))
+          ((and (string=? (car l) "--path-map") (pair? (cdr l))) (add-path-map! (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--short-backtraces") (set! short-backtraces? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--keep") (pair? (cdr l)))      ; a file of names, one on each line
            (set! names-to-keep (map string->symbol (remove (lambda (s) (string=? s "")) (map string-trim (string-split (read-file (cadr l)) #\newline)))))
