@@ -417,6 +417,7 @@
           (let ((found (files-that-evaluate path forms)))
             (if (pair? found) (say-eval-stays found)
                 (begin (set! no-eval? #t)
+                       (if (pair? files-that-load-modules) (say-only-own-modules (car (reverse files-that-load-modules))))
                        (if (not (member "no-eval" %features)) (set! %features (cons "no-eval" %features)))))))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
@@ -632,6 +633,7 @@
 ;; file of Scheme, the error of load that was compiled out. So std/serde, which asks for the module of a type by its name, needs
 ;; no eval.
 (define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "eval-syntax" "__eval")))
+(define files-that-load-modules '())      ; those that name load-module, the last one first
 (define (files-that-evaluate path forms)
   (define found '())                     ; the last one first
   (define (module-of file)               ; static/std__sugar.scm, gerbil/x~0.scm -> std/sugar, x
@@ -642,9 +644,11 @@
           (if at (loop (string-append (substring s 0 at) "/" (substring s (+ at 2) (string-length s)))) s)))))
   (define (file! path forms)
     (define mention #f)
+    (define loads #f)
     (define (mention! name) (if (not mention) (set! mention (symbol->string name))))
     (define (walk x)
-      (cond ((symbol? x) (if (memq x evaluating-names) (mention! x)))
+      (cond ((symbol? x) (if (memq x evaluating-names) (mention! x)
+                             (if (memq x '(load-module __load-module)) (set! loads #t))))
             ((not (pair? x)) #f)
             ;; a name that is data: what (##global-var-ref 'eval) is asked with
             ((eq? (car x) 'quote) (if (and (pair? (cdr x)) (memq (cadr x) (list 'eval (string->symbol "##eval")))) (mention! (cadr x))))
@@ -654,7 +658,9 @@
                (if (and (not (string-search other "/gerbil/runtime/")) (file-exists? other)) (file! other (read-source-file other #f #t)))))
             (else (walk (car x)) (walk (cdr x)))))
     (walk forms)
-    (if mention (set! found (cons (cons (module-of path) mention) found))))
+    (if mention (set! found (cons (cons (module-of path) mention) found)))
+    (if loads (set! files-that-load-modules (cons (module-of path) files-that-load-modules))))
+  (set! files-that-load-modules '())
   (file! path forms)
   (reverse found))
 (define (say-eval-stays files)           ; ((module . name) ...)
@@ -662,6 +668,11 @@
   (write-string (string-append "level small: eval stays in the program, which names it in " (first files 5)
                                (if (> (length files) 5) (string-append " and " (number->string (- (length files) 5)) " more") "")
                                "; it is much larger with it (--no-eval leaves it out, and to evaluate is then an error)\n")
+                stderr))
+
+(define (say-only-own-modules file)
+  (write-string (string-append "level small: eval is left out; load-module, named in " file
+                               ", finds only the modules that are part of the program (--eval keeps eval)\n")
                 stderr))
 
 (define (uses-eval? items)

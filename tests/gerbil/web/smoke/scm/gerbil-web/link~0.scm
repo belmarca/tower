@@ -2229,20 +2229,27 @@
                            '"))")))
                       '#!void)
                   (if (pair? _%std-roots944%_)
-                      (let ((__tmp2391
-                             (gerbil-web/link#join
-                              (map gerbil-web/link#quoted
-                                   (filter (lambda (_%$%g10041006%_)
-                                             (gerbil-web/link#begins?
-                                              _%$%g10041006%_
-                                              '"std/"))
-                                           _%start979%_))
-                              '" ")))
-                        (declare (not safe))
-                        (_%line988%_
-                         '"(gerbil-runtime-init! '("
-                         __tmp2391
-                         '" \"gerbil/runtime\"))"))
+                      (begin
+                        (let ((__tmp2391
+                               (gerbil-web/link#join
+                                (map gerbil-web/link#quoted
+                                     (remove (lambda (_%$%g10041006%_)
+                                               (gerbil-web/link#begins?
+                                                _%$%g10041006%_
+                                                '"gerbil/"))
+                                             _%start979%_))
+                                '" ")))
+                          (declare (not safe))
+                          (_%line988%_
+                           '"(gerbil-runtime-init! '("
+                           __tmp2391
+                           '" \"gerbil/runtime\"))"))
+                        (if (and _%files?948%_ _%imports-something?983%_)
+                            '#!void
+                            (let ()
+                              (declare (not safe))
+                              (_%line988%_
+                               '"(set-fetch-library-module! (lambda (name expander?) (error \"module not found\" name)))"))))
                       '#!void)
                   (if (and _%files?948%_ _%imports-something?983%_)
                       (begin

@@ -666,6 +666,24 @@ command -v node >/dev/null && (
         timeout 60 $how "$d/split.wasm" x | same tests/gerbil/static-literals.out || exit 1
     done
 ) && echo "tests/gerbil/static-literals.scm: ok" || { echo "tests/gerbil/static-literals.scm: FAILED"; tail -n 5 "$tmp/static-literals/log"; : >"$tmp/failed"; }
+# More than 127 files: what a stub says of its file and slot is then past 2^31
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/many-files; mkdir -p "$d" && : >"$d/files" &&
+        { echo "(import (scheme base) (scheme write) (only (tower core) %gambit-unit))"
+          for i in $(seq 1 140); do
+              echo "(%gambit-unit \"u$i\" (define (f$i x) (if (< x 0) (f$i (- x)) (+ x $i))))"; printf 'file f%s\nunit u%s f%s\n' $i $i $i >>"$d/files"
+          done
+          echo "(define sum 0)"
+          for i in $(seq 1 140); do echo "(set! sum ((%gambit-unit \"u$i\" (lambda (x) (f$i x))) sum))"; done
+          echo "(write sum) (newline)"; } >"$d/many.scm" &&
+        build/tower-r7rs "$d/many.scm" --library lib/ --wasm --files "$d/files" -o "$d/many.wasm" 2>"$d/log" && [ -s "$d/many.f140.wasm" ] &&
+        build/tower-r7rs "$d/many.scm" --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null && grep -v 'main:f1[34]' "$d/profile" >"$d/seen" &&
+        build/tower-r7rs "$d/many.scm" --library lib/ --wasm --files "$d/files" --cold "$d/seen" -o "$d/both.wasm" 2>>"$d/log" &&
+        for f in many both; do [ "$(timeout 60 node "$loader" "$d/$f.wasm")" = 9870 ] || exit 1; done
+) && echo "tests/wasm/many-files: ok" || { echo "tests/wasm/many-files: FAILED"; cat "$tmp/many-files/log"; failed=1; }
+
 # Files of their own for units (--files): the same output as in one file, when they can be had at once and when waited for; with --cold, too, where
 # the second unit was not recorded; and without one of them an error
 command -v node >/dev/null && (

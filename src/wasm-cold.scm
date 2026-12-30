@@ -449,7 +449,7 @@
                             (for-each (lambda (name) (table-set! hot name #t)) (group k))))
                       (map string-trim (string-split (read-file starts) #\newline))))))
   ;; A list of "-name" lines alone says what is cold, and all else is hot: for what a library knows of all programs.
-  (if (and only-cold? (> names 0))
+  (if (and only-cold? (or (> names 0) (any wasm-prefix-line? all-lines)))
       (let ((prefixes (filter wasm-prefix-line? all-lines)))
         (for-each (lambda (name)
                     (if (not (or (table-ref forced name #f) (wasm-under-prefix? name prefixes) (wasm-of-unnamed-method? name)))
@@ -647,7 +647,7 @@
             `((if (i32.eqz (global.get ,there))
                   ((if (i32.eqz (call $wasm-cold-now (i ,file)))
                        ((return_call ,(if general? (wasm-runtime-function '$cold-general) (wasm-cold-save-function signature))
-                                     ,@parameters ,(wasm-fix `(i64.extend_i32_u (i32.add ,slot (i ,(* file 16777216))))))))
+                                     ,@parameters ,(wasm-fix `(i64.add (i64.extend_i32_u ,slot) (l ,(* file 16777216)))))))  ; past 2^31 from file 128
                    (global.set ,there (i 1))))
               (return_call_indirect ,signature ,@parameters ,slot)))
           stub))))
