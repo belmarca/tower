@@ -13,9 +13,7 @@
 (def (compile-one module)
   (compile-module (string-append module ".ss")
                   [output-dir: (path-expand "lib" (getenv "GERBIL_BUILD_PREFIX")) debug: #f optimize: #t gsc-options: []
-                   (if (and js? (not (equal? module "ffi"))) [target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f] [])
-                   ;; GERBIL_WASM: as gxc -gerbil-wasm, which gives cond-expand the features gerbil-wasm and gerbil-tower
-                   (if (getenv "GERBIL_WASM" #f) [gerbil-wasm: #t] []) ...]))
+                   (if (and js? (not (equal? module "ffi"))) [target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f] []) ...]))
 (def js? (equal? (getenv "TARGET" "C") "js"))
 (def modules (getenv "MODULES" #f))
 (if modules

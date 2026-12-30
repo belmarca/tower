@@ -247,12 +247,6 @@
                     (lambda arguments (apply runner number arguments))))
               (with-syntax ((procedure (datum->syntax k 'js-procedure)))
                 #'(let () (define-host (javascript-function) js (js body)) (procedure (javascript-function))))))))
-    ;; The bridge of js-sync and the call of it: they use Gambit's scheduler
-    (define-for-syntax needs-gambit?
-      (r7:lambda (text)
-        (r7:define (at? i word) (and (<= (+ i (string-length word)) (string-length text)) (string=? (substring text i (+ i (string-length word))) word)))
-        (or (at? 0 "@foreign2host@(@1@)(")
-            (let loop ((i 0)) (and (< i (string-length text)) (or (at? i "_thread_save") (loop (+ i 1))))))))
     (define-for-syntax expand-text
       (r7:lambda (x run statement?)
         (syntax-case x ()
@@ -265,11 +259,6 @@
                   (constant-box (and (= (length arguments) 1) (quoted-box (car arguments))))
                   (function (and (equal? text "/*host-function*/@1@") constant-box (expand-host-function #'k (car arguments) run)))
                   (body (and (not known) (not bridge?) (not function) (string? text) (text-body text statement?))))
-             ;; A text of std/js's js-sync that is not recognised any more would run as JavaScript and fail there, so the build says so
-             (if (and (not known) (not bridge?) (string? text) (needs-gambit? text))
-                 (write-string (string-append "warning: a text of JavaScript that needs Gambit's runtime is not one that we know (see gambit-known.scm): "
-                                              (substring text 0 (min 60 (string-length text))) "\n")
-                               (current-error-port)))
              (cond (function
                     (with-syntax ((function (host-function-procedure #'k function)) (in (datum->syntax #'k constant-box)) (slow (datum->syntax #'k run))
                                   (box (datum->syntax #'k 'box)) (unbox (datum->syntax #'k 'unbox)) (set-box! (datum->syntax #'k 'set-box!)))

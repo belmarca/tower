@@ -1,15 +1,8 @@
 ;;; gambit-more.scm -- part of gambit.sld: what the library of Gerbil (std) asks for and Gerbil itself does not. Mostly other names.
 
 ;; ---- Numbers
-(define-syntax define-flonum-operation    ; none: what it gives without arguments, or #f if that is an error, as a lambda without the clause says it
-  (syntax-rules ()
-    ((_ name op #f) (define name (case-lambda ((a b) (if (and (flonum? a) (flonum? b)) (op a b) (all-flonums 'name a b)))
-                                              ((a . l) (apply all-flonums 'name a l) (apply op a l)))))
-    ((_ name op none) (define name (case-lambda ((a b) (if (and (flonum? a) (flonum? b)) (op a b) (all-flonums 'name a b)))
-                                                (() none)
-                                                ((a . l) (apply all-flonums 'name a l) (apply op a l)))))))
-(define-syntax define-flonum-operations
-  (syntax-rules () ((_ (name op none) ...) (begin (define-flonum-operation name op none) ...))))
+(define-syntax define-flonum-operations  ; what they give without arguments, or #f if that is not possible
+  (syntax-rules () ((_ (name op none) ...) (begin (define name (case-lambda ((a b) (if (and (flonum? a) (flonum? b)) (op a b) (all-flonums 'name a b))) (() (or none (op))) (l (apply all-flonums 'name l) (apply op l)))) ...))))
 (define-flonum-operations (fl+ + 0.) (fl- - #f) (fl* * 1.) (fl/ / #f) (fl< < #t) (fl<= <= #t) (fl> > #t) (fl>= >= #t) (fl= = #t) (flmax max #f) (flmin min #f))
 (define-syntax define-flonum-functions
   (syntax-rules () ((_ (name op) ...) (begin (define (name x) (if (flonum? x) (op x) (all-flonums 'name x))) ...))))

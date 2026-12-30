@@ -74,7 +74,6 @@
 (define (%js-linger)
   (if %js-pumping
       (begin (%js-flush)
-             (%js-lingers!)                  ; from here on, a JavaScript that has nothing left to do ends the program well
              (channel-receive! %js-finished)
              (%js-linger))))
 (define (%js-flush)                      ; what events print is seen when we wait for the next
