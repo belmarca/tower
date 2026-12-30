@@ -8,7 +8,7 @@
   (syntax-rules () ((_ (name op) ...) (begin (define (name x) (if (flonum? x) (op x) (all-flonums 'name x))) ...))))
 (define (|##flsqrt| x) (if (< x 0.) +nan.0 (sqrt x)))
 (define-flonum-functions (flfloor floor) (flceiling ceiling) (flround round) (fltruncate truncate) (flabs abs) (flsqrt |##flsqrt|) (flfinite? finite?) (flinfinite? infinite?) (flnan? nan?)
-  (flzero? zero?) (flpositive? positive?) (flnegative? negative?) (flexp exp) (fllog (lambda (x) (if (< x 0.) +nan.0 (log x)))))
+  (flzero? zero?) (flpositive? positive?) (flnegative? negative?) (flexp exp) (fllog (lambda (x) (if (< x 0.) +nan.0 (if libm? (libm:log x) (log x))))))
 (define-same
   (|##fl+| +) (|##fl-| -) (|##fl*| *) (|##fl/| /) (|##fl<| <) (|##fl<=| <=) (|##fl>=| >=) (|##fl=| =) (|##flfloor| floor) (|##flceiling| ceiling) (|##flround| round) (|##fltruncate| truncate)
   (|##flabs| abs) (|##flmax| max) (|##flmin| min) (|##flfinite?| finite?) (|##flinfinite?| infinite?) (|##flnan?| nan?) (|##flzero?| zero?) (|##flpositive?| positive?)

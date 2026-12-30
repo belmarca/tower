@@ -111,7 +111,7 @@
   (define file (string-append directory name))
   (define (so-from source)
     (string-append (compiler-command) " -shared -Wl,-z,pack-relative-relocs " (quoted (string-append file source)) (object-files (map unit-path units))
-                   " -o " (quoted (string-append file ".so")) (link-options units) (if native-module? (string-append " " (setting "LDFLAGS" "")) "")))
+                   " -o " (quoted (string-append file ".so")) (link-options units) (if native-module? (string-append " " (setting "LDFLAGS" "") " -lm") "")))
   (write-c program (string-append file ".c") (map unit-name units))
   (if count-tests?
       (set! native-code-hash
