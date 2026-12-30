@@ -105,7 +105,7 @@
   (let ((at (string-index text #\=)))
     (if (not (and at (> at 0))) (begin (write-string (string-append "error: --path-map wants OLD=NEW: " text "\n") stderr) (exit 64)))
     (set! path-maps (cons (cons (substring text 0 at) (substring text (+ at 1) (string-length text))) path-maps))))
-(define (mapped-path path)
+(set! mapped-path (lambda (path)
   (define (after prefix) (and (string-prefix? prefix path) (substring path (string-length prefix) (string-length path))))
   (define (directory d) (if (or (string=? d "") (string-suffix? "/" d)) d (string-append d "/")))
   (define mapped
@@ -122,7 +122,7 @@
            (cond ((and library (after library)) (string-append "lib/" (after library)))
                  ((and (> (string-length here) 1) (after here)) (after here))
                  (else (let ((parts (reverse (string-split path #\/))))
-                         (if (pair? (cdr parts)) (string-append (cadr parts) "/" (car parts)) (car parts)))))))))
+                         (if (pair? (cdr parts)) (string-append (cadr parts) "/" (car parts)) (car parts))))))))))
 
 ;; Positions in a module do not depend on where the module is.
 (define (path-in-module path)

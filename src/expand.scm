@@ -41,6 +41,7 @@
 
 ;; Line of each pair of the top-level form being compiled: ((pair . line) ...)
 (define source-lines '())
+(define mapped-path (lambda (path) path)) ; what it is called in what we write out: src/modules.scm, which programs that evaluate do not have
 (define source-file "")
 
 ;; The form being expanded, and those around it, innermost first. If a macro has made
