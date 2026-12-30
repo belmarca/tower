@@ -1,7 +1,7 @@
-// js-page-ahead.js tower.js program [browser]: program.wasm, program.js and the program's other files in a page of chromium without a window. Before the
+// js-page-ahead.js tower.js program [browser]: program.wasm, program.js and the program's other files in a page of a browser without a window (browser.js). Before the
 // program starts, the page asks ahead for the files of the module "two" (tower.preload). Prints what the program writes and what was asked for: a cold
 // file that is asked for while a file of a module is still on its way is one too soon (the server holds each back a little, to see that).
-const http = require("http"), fs = require("fs"), os = require("os"), path = require("path"), { spawn } = require("child_process");
+const http = require("http"), fs = require("fs"), { open } = require(__dirname + "/browser.js");
 const [loader, program, browser = "chromium"] = process.argv.slice(2);
 const page = `<!doctype html><meta charset="utf-8"><script src="/tower.js"></script><script type="module">
 const report = line => fetch("/report", { method: "POST", body: line });
@@ -19,13 +19,12 @@ try {
 const asked = new Set();
 const soon = [];
 let pending = 0;                                   // files of modules that are on their way
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ahead."));
-let child = null, over = false;
-const end = status => {
+let close = null, over = false;
+const end = async status => {
     if (over) return;
     over = true;
-    try { process.kill(-child.pid, "SIGKILL"); } catch (e) { /* it has ended */ }
-    setTimeout(() => { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 }); process.exit(status); }, 200);
+    if (close) await close();
+    process.exit(status);
 };
 const server = http.createServer((request, response) => {
     if (request.method === "POST") {
@@ -53,8 +52,9 @@ const server = http.createServer((request, response) => {
     pending++;
     setTimeout(() => { pending--; send(); }, 300);
 });
-server.listen(0, "127.0.0.1", () => {
-    child = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking",
-        "--user-data-dir=" + profile, "http://127.0.0.1:" + server.address().port + "/"], { detached: true, stdio: "ignore" });
+server.listen(0, "127.0.0.1", async () => {
     setTimeout(() => { console.log("FAILED: the page did not end in 60 s"); end(1); }, 60000);
+    try { close = await open(browser, "http://127.0.0.1:" + server.address().port + "/"); }
+    catch (e) { console.log("FAILED: " + e.message); end(1); }
+    if (over && close) await close();
 });

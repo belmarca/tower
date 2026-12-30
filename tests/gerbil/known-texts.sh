@@ -2,6 +2,10 @@
 # Are the procedures of gambit-inline.scm, and the texts in prog.js, the same as the JavaScript that they stand for? Needs a build (make) and node.
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
+# The tests of pages run in $BROWSER (browser.js): chromium, unless it says firefox, webkit or safari
+BROWSER=${BROWSER:-chromium}
+pages=false
+if [ "$BROWSER" = webkit ] || [ "$BROWSER" = safari ] || command -v "$BROWSER" > /dev/null; then pages=true; fi
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
 cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
@@ -47,11 +51,11 @@ else echo "bytevectors that JavaScript keeps and writes: FAILED"; given | cut -c
 turns() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-turns.wasm" 2>&1; }
 if turns | cmp -s - js-turns.out; then echo "callbacks in order, timers between them: ok"
 else echo "callbacks in order, timers between them: FAILED"; turns; exit 1; fi
-if command -v chromium > /dev/null; then
+if "$pages"; then
     (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-input.scm --library "$root/lib/" --wasm -o js-input.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
-    input=$(timeout 90 node "$root/tests/gerbil/js-input.js" "$root/runtime/wasm/tower.js" "$tmp/js-input")
+    input=$(timeout 90 node "$root/tests/gerbil/js-input.js" "$root/runtime/wasm/tower.js" "$tmp/js-input" "$BROWSER")
     case $input in "one click: first second
-input served") echo "clicks in chromium, in order and between callbacks: ok" ;; *) echo "clicks in chromium: FAILED"; echo "$input"; exit 1 ;; esac
+input served") echo "clicks in $BROWSER, in order and between callbacks: ok" ;; *) echo "clicks in $BROWSER: FAILED"; echo "$input"; exit 1 ;; esac
 fi
 # The modules of an app, run when they are imported
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-modules.scm --library "$root/lib/" --wasm -o js-modules.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
@@ -83,13 +87,13 @@ else echo "a bare name stays an import() in prog.js: FAILED"; grep -F 'import(' 
 given=$(timeout 60 node js-import-names.js "$root/runtime/wasm/tower.js" "$tmp/js-import-names.wasm" 2>&1 | head -n 1)
 if [ "$given" = '"given" "scoped" ' ]; then echo "the option imports wins: ok"; else echo "the option imports wins: FAILED: $given"; exit 1; fi
 # In a page, a file's cold one is asked for with it, and tower.preload asks for the files of an import before it is made
-if command -v chromium > /dev/null; then
+if "$pages"; then
     (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-page-ahead.scm --library "$root/lib/" --wasm --files js-page-files.files --cold-record -o p.wasm 2>warnings \
         && TOWER_PROFILE=p.names timeout 60 node "$root/runtime/wasm/tower.js" p.wasm >/dev/null \
         && "$root/build/tower-r7rs" --gambit js-page-ahead.scm --library "$root/lib/" --wasm --files js-page-files.files --cold p.names -o p.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
-    ahead() { (cd "$tmp" && timeout 90 node "$root/tests/gerbil/js-page-ahead.js" "$root/runtime/wasm/tower.js" "$tmp/p" 2>&1); }
-    if ahead | cmp -s - js-page-ahead.out; then echo "files of an import ahead, in chromium: ok"
-    else echo "files of an import ahead, in chromium: FAILED"; ahead; exit 1; fi
+    ahead() { (cd "$tmp" && timeout 90 node "$root/tests/gerbil/js-page-ahead.js" "$root/runtime/wasm/tower.js" "$tmp/p" "$BROWSER" 2>&1); }
+    if ahead | cmp -s - js-page-ahead.out; then echo "files of an import ahead, in $BROWSER: ok"
+    else echo "files of an import ahead, in $BROWSER: FAILED"; ahead; exit 1; fi
 fi
 # What JavaScript and the program hold of each other is released, and only then
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-memory.scm --library "$root/lib/" --wasm -o js-memory.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }

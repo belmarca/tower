@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""page.py tower.js work [browser [page]]: the web app that build.sh has made, in a page of a browser without a window, where drive.js uses it as a user
-does. Prints what drive.js reports; status 0 if it says `done'. With the page `imports': the program of imports/, under a policy that forbids code made
+"""page.py tower.js work [browser [page]]: the web app that build.sh has made, in a page of a browser without a window (../browser.js), where drive.js uses
+it as a user does. Prints what drive.js reports; status 0 if it says `done'. With the page `imports': the program of imports/, under a policy that forbids code made
 from strings; status 0 once it has written its last line, `done'."""
-import http.server, os, signal, subprocess, sys, tempfile, threading
+import http.server, os, subprocess, sys, threading
 
 loader, work = sys.argv[1], sys.argv[2]
 browser = sys.argv[3] if len(sys.argv) > 3 else "chromium"
@@ -53,17 +53,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
-with tempfile.TemporaryDirectory(prefix="page.", ignore_cleanup_errors=True) as profile:
-    process = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking",
-                                "--user-data-dir=" + profile, "http://127.0.0.1:%d/" % server.server_port],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+process = subprocess.Popen(["node", os.path.join(here, "..", "browser.js"), browser, "http://127.0.0.1:%d/" % server.server_port], stdin=subprocess.DEVNULL)
+try:
+    if not finished.wait(90):
+        print("FAILED: the page said no more for 90 s")
+finally:
+    process.terminate()                         # browser.js ends the browser
     try:
-        if not finished.wait(60):
-            print("FAILED: the page said no more for 60 s")
-    finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        process.wait()
+        process.wait(15)
+    except subprocess.TimeoutExpired:
+        process.kill()
 sys.exit(0 if ok[0] else 1)
