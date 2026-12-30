@@ -556,7 +556,8 @@
           (set! eval-items (append eval-items
                                    (list (lazy-eval-item library theirs (append eval-items items) unit-items
                                                          (lazy-contents forms theirs items main)
-                                                         (delete-duplicates (append (defined-names theirs) (standard-globals)))
+                                                         ;; %exit-to and the like: what the forms of evaluated code expand into
+                                                         (delete-duplicates (append (defined-names theirs) (standard-globals) r7rs-internal-names))
                                                          (remove (lambda (name) (string-prefix? "%" (symbol-name name)))
                                                                  (delete-duplicates (defined-names items))))))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))

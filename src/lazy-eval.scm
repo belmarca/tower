@@ -147,8 +147,13 @@
                     (set! others (cons e others)))))
             evaluator)
   (let* (;; A variable that is the program's is named here all the same, which keeps it there: `reached' counts what later passes drop.
-         (register (map (lambda (name) (list 'prim 'set-symbol-value! (datum name) (global name)))
-                        (append (filter (lambda (name) (table-ref definitions name #f)) names) own)))
+         ;; The program may evaluate before it has defined all its variables, so they are read without the check (src/declare.scm).
+         (register (map (lambda (name)
+                          (let ((value (global name)))
+                            (list 'prim 'set-symbol-value! (datum name)
+                                  (if (eq? (car value) 'global) (list 'begin '(prim %unchecked) value) value))))
+                        ;; (some of the internal names are procedures of the runtime, without a definition)
+                        (append (filter (lambda (name) (or (table-ref definitions name #f) (memq name r7rs-internal-names))) names) own)))
          (contain (copy contain (make-identities)))
          (entries '(r7:eval r7:load r7:environment r7:interaction-environment r7:scheme-report-environment r7:null-environment))
          ;; eval, load and the environments themselves: the program's, if it has them.

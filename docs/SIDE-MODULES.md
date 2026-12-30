@@ -131,6 +131,8 @@ where the file cannot be had at once, raises an error; so does a missing file, a
 of procedures that the program only calls directly. It may not assign a variable that the program never does (an error that names it), and a definition of such
 a name makes a new variable for `eval`: the compiled code goes on with the old one. Gambit differs: it lets `set!` change any global, and a definition by `eval`
 reaches compiled code unless that was compiled with `(declare (block))`.
+One more: in one file, a procedure of the program can be there for `eval` already before the program has come to its definition; with `--lazy-eval` it is unbound
+until then, as a variable is.
 
 ## Literals
 

@@ -3,3 +3,8 @@ error
 #t
 300
 (1 4 9)
+caught
+error
+error
+(later 7)
+8
