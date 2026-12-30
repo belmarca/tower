@@ -191,6 +191,7 @@ jobs:
           node $web/test-web.mjs project-gxc/dist-node "$BROWSER"
           node $web/test-serve.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std "$BROWSER"
           node $web/test-serve-safety.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std
+          node $web/test-errors.mjs project-gxc $sources
           node $web/test-serve-edits.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std "$BROWSER" 10 1
       - name: bun, gxc
         if: always()
