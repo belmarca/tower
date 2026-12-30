@@ -45,16 +45,29 @@
       (write-file (string-append path ".leaves")     ; for `program-linker'
                   (with-output-to-string (lambda () (write (leaves-for-programs (remove low? (cddr program))))))))))
 
-;; The IR of a main program as its executable gets it, when the library is compiled separately: to see, and to test, what
-;; the passes have found out.
-(define (separate-ir compile-program report)
-  (lambda (path rest)
+;; --to STAGE program.scm [-o file]: what there is after this stage of `stage' in src/compile.scm, without the library: as the executable gets it.
+(define (stage-writer compile-program report)
+  (lambda (wanted arguments)
+    (define name (find (lambda (s) (string=? (symbol->string s) wanted)) (append stages '(segments))))
+    (define path (and (pair? arguments) (car arguments)))
+    (define file (match arguments ((_ "-o" file) file) (_ #f)))
+    (define (write-and-exit x)
+      (let ((port (if file (or-exit report (lambda () (open-output-file file))) stdout)))
+        (if (not (eq? name 'segments)) (write-data (stage->data name x) port)
+            (begin
+              (set! cut-done (lambda (label segments) (write-segments label segments port) segments))
+              (generate-c x (open-output-string) '())))
+        (close-output-port port)
+        (exit 0)))
+    (if (not (and name path (or file (null? (cdr arguments))))) (begin (write-string "usage: --to core|optimized|lowered|ir|segments program.scm [-o file]\n" stderr) (exit 64)))
     (set! for-executable? #t)
-    (write-ir (compile path compile-program report) stdout)))
+    (set! stage (lambda (s x rest) (if (and (eq? s name) (not (eq? s 'ir))) (write-and-exit x) (rest x))))
+    (write-and-exit (compile path compile-program report))))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
 ;; gets the path of a program and its arguments
+(define (before-command) (void))         ; the options are known, and nothing is compiled yet: src/compiler.scm
 (define (main compile-file report start-repl commands arguments)
   (if (environment-variable "TOWER_CHECK_TYPES") (set! check-types? #t))       ; improve.scm
   (choose-collector!)
@@ -71,8 +84,9 @@
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
-          ((string=? (car l) "--repl") (set! always-safe? #t) (start-repl (cdr l)))
+          ((string=? (car l) "--repl") (before-command) (set! always-safe? #t) (start-repl (cdr l)))
           ((and (assoc (car l) commands) (pair? (cdr l)))
+           (before-command)
            (if (string=? (car l) "--debug") (set! always-safe? #t))
            ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
           ((string=? (car l) "--wasm") (set! wasm? #t) (set! host-target 'wasm) (loop (cdr l) input output ir?))

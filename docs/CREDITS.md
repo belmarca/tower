@@ -3,6 +3,12 @@
 Whose ideas are in Tower, and where. The rule: nothing is copied, unless it is a small piece of code that makes sense to copy, and
 then its authors, file and licence stand beside it. What only inspired us is named, too: here, and in a comment where it is used.
 
+## Who wrote parts of it
+
+- **Drew Crampsie**: the elementary functions, correctly rounded without libm (lib/elementary.scm, tests/numbers/elementary.py; what they rest on stands at the top of the file);
+  the back end for WebAssembly (src/wasm.scm, src/backend-wasm.scm, src/wasm-runtime.scm, runtime/wasm/, tests/wasm/, docs/WASM.md), pull requests 2 and 3, December 2026.
+  That back end also showed what two back ends have in common: src/checks.scm.
+
 ## In the code
 
 | idea | from | where |
@@ -48,7 +54,8 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Square root of large integers | Zimmermann: *Karatsuba square root*, 1999 | lib/integers.scm |
 | The name of a symbol as a constant string, not copied | Chez Scheme's `symbol->string` returns it, too (tried with 10.4.1) | lib/r7rs/strings.scm |
 | Hash codes of texts, 8 bytes at a time | a multiplication, then the high half brought down, as in MurmurHash, Austin Appleby | lib/r7rs/strings.scm |
-| Elementary functions | argument reduction and coefficients of fdlibm, Sun Microsystems, 1993; its notice is in COPYRIGHT | lib/numbers.scm |
+| Elementary functions, correctly rounded: two flonums as one number, small tables and short series | sums and products without loss: Møller, 1965; Knuth, TAOCP 2; Dekker, *A floating-point technique for extending the available precision*, 1971, with Veltkamp's splitting. Tables: Tang, *Table-driven implementation of the exponential* (1989) *and the logarithm function* (1990), TOMS; Gal, Bachelis, TOMS 1991. The code, coefficients and tables are ours | lib/elementary.scm |
+| Reduction of angles | Cody, Waite: *Software Manual for the Elementary Functions*, 1980; Payne, Hanek: *Radian Reduction for Trigonometric Functions*, SIGNUM 1983. The split of pi/2 in pieces of 33 bits is the one of fdlibm (`pio2_1`, `pio2_2`, `pio2_3`, `pio2_3t` in `e_rem_pio2.c`), Sun Microsystems 1993 | lib/elementary.scm |
 
 ## Studied, with an influence on what we build or do not build
 

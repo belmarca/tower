@@ -179,7 +179,23 @@ square is exact, `inexact->exact` gives a ratio, `max` with a flonum is a flonum
 - `string->number` and the reader know `1/3`, and `string->number` also `#e1.5` and `#xff`.
 - `expt` with an exponent beyond the fixnums is an error, except for the bases 0, 1 and -1.
 
+## Flonum functions
+
+`exp log sin cos tan asin acos atan expt sqrt` give the flonum next to the true value (lib/elementary.scm; no libm, so that
+WebAssembly computes the same). A value is computed as a sum of two flonums with an error of some 2^-68, and rounded once;
+only a value closer than that to the middle between two flonums can get the other one, and we know of one in 100000 random
+arguments. `log` and `sqrt` of an exact number are rounded from that number, not from the flonum next to it.
+`expt` with a fixnum as exponent uses all its bits, also above 2^53.
+
+This needs each product to be rounded by itself. A C compiler may fuse it with a sum (`-march=native`, `-ffp-contract=fast`,
+or any gcc for ARM), so the low-level procedures of the library hide their products from it (`ROUNDED` in runtime/c/vm.h),
+whatever `CFLAGS` says. The code of programs is not touched: there gcc may fuse, and a loop over flonums gains from it.
+
 ## Tests
+
+`tests/numbers/elementary.scm` has some thousand arguments, hard ones and random ones, with the correctly rounded results.
+`tests/numbers/elementary.py` computes them and the tables of lib/elementary.scm from integers, and the bounds that its comments state;
+`make check` compares. In `make check-long` the program runs a second time, with fused multiply-add allowed.
 
 `tests/numbers/run.sh`, part of `make check` (what takes minutes: of `make check-long`). `compare.py` asks for some 41000 results on random numbers and compares them
 with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, digits like 2^60 - 1 and

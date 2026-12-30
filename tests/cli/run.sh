@@ -506,6 +506,13 @@ END
 try 0 'assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own' tower run assigns.scm
 try 0 'mine'                                                           tower run assigns.scm
 # a variable that is only assigned: probably another one was meant
+# What the whole program shows to be a certain procedure is true, for an `if', too: here the handler that %guarded has captured.
+program raises.scm <<'END'
+(import (scheme base) (scheme write))
+(define (check-raises f) (guard (e (#t (display "raised") (newline))) (f)))
+(check-raises (lambda () (vector-ref (vector 1 2) 3)))
+END
+try 0 'raised' sh -c 'tower --whole raises.scm -o raises && ./raises'
 program only-set.scm <<'END'
 (define counter 0)
 (define (next!)

@@ -1,6 +1,6 @@
 ;; Loops that are interrupted, by a full heap or since it is another thread's turn, with what they need in all the places there are: registers,
 ;; vm.more, frames that are still in place, closures, C doubles. With --small they go on in the segment that they had to leave: see `home-of!` in
-;; src/backend-c.scm. Threads do the same at the same time and compare. Prints nothing but the last line if good.
+;; src/cut.scm. Threads do the same at the same time and compare. Prints nothing but the last line if good.
 
 (define (size-argument default)
   (let ((args (command-line))) (if (null? args) default (string->number (car args)))))

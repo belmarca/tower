@@ -6,7 +6,7 @@
 ;;     tower --debug program.scm argument ...
 ;;     tower --profile program.scm argument ...
 ;;     tower --separate program.scm program         an executable from modules, see run.scm
-;;     tower --separate-ir program.scm              its IR, for people changing the compiler
+;;     tower --to stage program.scm [-o file]       stop after core, optimized, lowered, ir or segments, and write what there is
 ;;     tower --cfg program.scm [procedure] [-o file.dot|file.html] [--all]     its control-flow graphs, see cfg.scm
 ;;     tower --module file.scm                      only compile this module
 ;;     tower --compile-library library.c
@@ -21,6 +21,7 @@
 (exact-library)                         ; programs that we run may use exact numbers
 (hide-program)                          ; what follows
 (include "prims.scm")
+(include "checks.scm")
 (include "declare.scm")
 (include "expand.scm")
 (include "arithmetic.scm")
@@ -42,8 +43,12 @@
 (include "low.scm")
 (include "ir-check.scm")
 (include "ir-data.scm")
+(include "nodes.scm")
 (include "live.scm")
 (include "blocks.scm")
+(include "segments.scm")
+(include "cut.scm")
+(include "segment-data.scm")
 (include "image.scm")
 (include "backend-c.scm")
 (include "direct.scm")
@@ -74,7 +79,7 @@
 (main compile-file report repl
       (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-program exact-program? report))
-            (cons "--separate-ir" (separate-ir compile-program report))
+            (cons "--to" (stage-writer compile-program report))
             (cons "--cfg" (cfg-command compile-program report))
             (cons "--module" (module-compiler report))
             (cons "--compile-library" (library-compiler (lambda () (compile-library #f))))

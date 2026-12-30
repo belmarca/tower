@@ -11,6 +11,7 @@
         (list 'quote x)
         (let ((name (string->symbol (string-append "literal:" (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
+          (note-symbol! name)
           (set-symbol-value! name x)     ; for libraries that run while we expand
           (set! literal-items (cons (list 'define name (literal-code x)) literal-items))
           (list 'global name)))))
@@ -61,9 +62,11 @@
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       ;; Literals come with the library: they are there before the program starts.
-      (compile-items (append library literals)
-                     (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
-                     exported))))
+      (stage 'core program
+        (lambda (program)
+          (compile-items (append library literals)
+                         (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
+                         exported))))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
 (define (r7rs-library-file name library?) (split-clauses (expand-file (string-append library-directory "r7rs/" name) library?)))
@@ -81,16 +84,20 @@
 ;; For `tower run': we have the library already, see src/run.scm. Errors go where they
 ;; go in this process: to the report, or to the debugger.
 (define (compile-r7rs-program path)
+  (set! hosted? #t)
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
       (compile-module library (then-exit (append literals program))))))
+
+;; (tower compiler), (tower ast) and (tower ir) are procedures of this process.
+(define hosted? #f)                      ; will what we compile run in it? See also src/r7rs-specialize.scm
 
 ;; The same for `tower -s', where the library does not contain our front end.
 (define (compile-r7rs-separate path)
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       (note-library-symbols! library)
-      (compile-module library (then-exit (append literals (set-uncaught program)))))))
+      (stage 'core (append literals program) (lambda (program) (compile-module library (then-exit (set-uncaught program))))))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
   (compile-library-items (r7rs-library (expand-library #t))))
@@ -102,7 +109,9 @@
     (lambda (path there?)
       (if main-directory (set! sources (cons (list (absolute path) (if there? (content-hash (read-file path)) 'absent) #f) sources)))))
   (set! note-evaluated
-    (lambda (e) (if (refers-to? names-of-the-world (list e)) (set! depends-on-more? #t)))))
+    (lambda (e)
+      (if (eq? (car e) 'define) (note-symbol! (cadr e)))      ; src/state.scm
+      (if (refers-to? names-of-the-world (list e)) (set! depends-on-more? #t)))))
 ;; With these, a macro can find out what we do not note.
 (define names-of-the-world
   (append '(eval load environment read-file file-exists? open-input-file read-line %open %open-file %run-command %clock setting command-line %load-module)
@@ -133,7 +142,8 @@
   (set! note-file (lambda (path there?) (void)))
   (set! note-evaluated (lambda (e) (void)))
   ;; We are hidden from the program (see src/r7rs-main.scm), except for these.
-  (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator))
+  (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator)
+  (provide-compiler!))
 (define evaluator                        ; the procedures of lib/r7rs/environments.scm
   (list (cons 'r7:eval r7:eval) (cons 'r7:load r7:load) (cons 'r7:environment r7:environment)
         (cons 'r7:interaction-environment r7:interaction-environment) (cons '%note-program! %note-program!)
@@ -144,17 +154,18 @@
 ;; literals, the program with its own libraries; and names needed at run time.
 ;; What nobody uses of those libraries is not compiled: see `optional-names' in src/compile.scm.
 ;; with-eval?: a program that uses `eval' contains lib/r7rs/eval.scm.
-(define (expand-r7rs-file path with-eval? f)
+(define (expand-r7rs-file source with-eval? f)      ; source: a file, or a list of forms
   ;; WebAssembly runs beside JavaScript, so js code serves it, too.
   (set! compiled-targets (if wasm? '(js wasm) '(C)))
-  (let* ((library (r7rs-library (expand-library #t)))
+  (let* ((path (if (list? source) "program" source))
+         (library (r7rs-library (expand-library #t)))
          (main (new-module "main:")))
     (if steps? (set! mark-form mark-position))
     (set! pure-r7rs? (eq? compiler-language 'r7rs-strict))
     (set! library-root (directory-of path))
     (set! project-directories (find-project library-root))
     (set! source-file path)
-    (let ((forms (read-source-file path #f)))
+    (let ((forms (if (list? source) source (read-source-file path #f))))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (usual-libraries) main))

@@ -1,7 +1,7 @@
 # From source to machine code: the pipeline
 
-What happens to a program, in which order, and why in this order. The first part describes the compiler as it is on 29 December 2026; *Where we want to go*, at the end, is a plan.
-Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the plan for the lower half is in [LOWER-IR.md](LOWER-IR.md).
+What happens to a program, in which order, and why in this order. The first part describes the compiler as it is on 29 December 2026; *Where we want to go*, at the end, is in part a plan, and says what is built.
+Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the lower half is in [LOWER-IR.md](LOWER-IR.md).
 
     source text
       | read                                   lib/read.scm
@@ -24,7 +24,12 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
       |   and inline, in the same walk         src/inline.scm
       | check                                  src/ir-check.scm        always; a mistake stops the compiler
       v
-      | leaves, direct, counted, segments      src/backend-c.scm and its neighbours
+      | leaves, direct                         src/leaves.scm, src/direct.scm   procedures that become ordinary C functions
+      | live, frames                           src/live.scm, src/blocks.scm     what each call saves, and where
+      | cut, share, check                      src/cut.scm, src/segment-data.scm
+      v
+    SEGMENTS, trees that refer to each other   docs/LOWER-IR.md
+      | write; counted loops                   src/backend-c.scm, src/counted.scm
       v
     C text
       | gcc -O2                                nearly all of the time is spent here
@@ -107,13 +112,15 @@ after an interruption. The compilers themselves are built with `--small`, which 
 
 | What | Compiler | REPL |
 |:--|:--|:--|
-| after macros | - | `,expand (when a b)` |
+| after macros | `tower --to core f.scm` | `,expand (when a b)` |
+| core after inlining; the IR before and after improvement | `tower --to optimized`, `lowered`, `ir` | |
+| segments: what the C is written from | `tower --to segments` | |
 | IR | `build/tower-r7rs f.scm --library lib/ --ir` | `,ir name` |
 | graph of control flow | `tower cfg f.scm` | `,cfg name` |
 | C, C without macros, assembly | `-o f.c` | `,c name`, `,cpp name`, `,asm name` |
 | what the partial evaluator did | `--explain` | `,explain name` |
 
-The IR is written as data with nothing left out, and can be read again: [IR.md](IR.md#written-and-read) has an example that uses it. But a program cannot ask the compiler for it, nor give it a changed one yet.
+After each stage one can stop: `tower --to core`, `optimized`, `lowered` or `ir`, and a program can do the same, change what there is, and go on: see below.
 
 ## Where we want to go
 
@@ -121,32 +128,37 @@ The user of this section is somebody who writes a pass, a linter, or a compiler 
 
 ### Two IRs, no more
 
-**Core** is the language in which programs come in, a tree, and what an `ast` module will give you. The **IR** is what is optimized. The [lower one](LOWER-IR.md) replaces what the C back end does by itself today.
+**Core** is the language in which programs come in, a tree, and what an `ast` module will give you. The **IR** is what is optimized. For the back ends it is cut into [segments](LOWER-IR.md): the same nodes, but several trees that refer to each other.
 So there are core, which is a language and not an IR, and two IRs. A pass goes from one of these to the same one or to the next one, and each has a grammar, a printer, a reader and a checker.
 
 ### A program can get them
 
-    (import (scheme base) (scheme write) (tower compiler))                ; planned, not built
+Built, on 29 December 2026: `(tower compiler)`, `(tower ast)` for core, `(tower ir)`. [COMPILER-LIBRARY](COMPILER-LIBRARY.md) is the manual, with complete examples: a linter, a pass, a compiler for another language.
 
-    (define program (compile-to 'ir "example.scm"))                       ; or 'core, 'blocks
-    ;; Which procedures still call something unknown?
-    (for-each (lambda (p)
-                (ir-for-each (lambda (node)
-                               (if (and (call? node) (not (known-call? node)))
-                                   (begin (write (list (procedure-name p) (call-operator node))) (newline))))
-                             (procedure-body p)))
-              (program-procedures program))
+    (define (add-instead node)                                            ; x * 2 -> x + x
+      (if (and (ir-operation? node) (eq? (ir-operation-name node) '%wrap*) (equal? (cadr (ir-operation-operands node)) ''2))
+          (let ((x (car (ir-operation-operands node)))) (make-ir-operation '%wrap+ x x))
+          node))
+    (compile-file "example.scm" "example" `(after ir ,(lambda (program) (ir-map add-instead program))))
 
-    ;; A pass of one's own: x * 2 -> x + x
-    (define (double-by-adding node)
-      (if (and (operation? node '*) (equal? (operand node 1) ''2)) (make-operation '+ (operand node 0) (operand node 0)) node))
-    (compile-file "example.scm" "example" `((after types ,(lambda (program) (ir-map double-by-adding program)))))
+| Wanted | |
+|:--|:--|
+| Data in, data out: what is written can be read, and compiled | built for core and the IR; a test does it with the compiler itself |
+| Constructors, predicates, accessors, so that a change of the representation does not break programs | built, from one description of each grammar: src/nodes.scm |
+| The checker runs after a foreign pass, and names it | built. The IR is checked by src/ir-check.scm, core by `check-core` |
+| Several compilations in one process | built, one at a time: src/state.scm |
+| The same in executables; in programs in the core language | planned |
+| The [lower IR](LOWER-IR.md) as data | planned |
 
-1. **Data in, data out.** *Done for the IR of today (src/ir-data.scm).* `(ir->data x)` and `(data->ir x)` are inverses, so any program that can handle lists can handle an IR, in a file, too. A test does this with the compiler itself: written, read, and compiled, it must give the same C.
-2. **Constructors and accessors** for programs in Tower, so that a change of the representation does not break them.
-3. **The checker runs after a foreign pass**, so that a mistake is an error message with the name of the pass, not a crash of the program compiled.
+The source goes through one procedure, `stage` in src/compile.scm, at each of the four places. Whoever sets it can stop there; for all others it calls what comes next, and costs nothing.
 
-For this the compiler has to lose its global variables: `(tower compiler)` compiles in a context of its own, as many as you like.
+**The state of the compiler** is still in global variables. We have left it there, and exchange their values when another compilation goes on. What we did not do:
+
+- *A context as an argument of each procedure*: some 300 variables and tables, longer code, and slower.
+- *Procedures that reset the variables, registered in each file*: the first one forgotten is an error that shows itself only in the second compilation. And a program stopped at a stage could not go on after another one was compiled.
+- *A process for each compilation*: nothing to exchange, but a pass could not have a side effect, or keep a node.
+
+A macro finds the variables in the sources of the compiler, so nobody has to remember anything.
 
 ### Attributes instead of fields
 
@@ -163,7 +175,7 @@ What we want from that is the discipline, not a generator of compilers:
       ...)
 
 An attribute has a name and one definition; it is computed when first asked for, and kept. **What a pass rewrites is a new node, which has no attributes yet.** This is what a tree with many annotations is dangerous for: a fact that was true before the last pass.
-Tools can ask for attributes as well, and the printer can show them: `--ir types,live`.
+Tools could ask for attributes as well, and the printer can show them: `--ir types,live`.
 
 ### The order, then
 

@@ -9,6 +9,8 @@
 #                                   it is slow at other places than the usual program
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
 #     tower prog.c   -o prog        start from the C code
+#     tower --to core prog.scm      stop after a stage of the compiler, core, optimized, lowered, ir or segments, and print what there
+#                                   is, or write it with -o: docs/COMPILER-LIBRARY.md
 #     tower --wasm prog.scm -o prog.wasm   for WebAssembly, without C compiler; without -o, prog.wasm here. All at once, with
 #                                   the library. To run it: node runtime/wasm/tower.js prog.wasm arg ...; or compile and run
 #                                   at once with tower run --wasm prog.scm arg ... (needs node): docs/BACKENDS.md
@@ -78,7 +80,9 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= wasm=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage= wasm=
+
+[ "$1" != --link-options ] || { echo "$relocations $collect $LDFLAGS"; exit; }       # for src/run.scm
 
 fail() { echo "tower: $*" >&2; exit 64; }
 # Is this program, or without a name the REPL, in Scheme: ours, which is R7RS with extensions, or pure R7RS? An option says it, or else imports, a language defined by a file
@@ -427,6 +431,8 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
+        --to) [ $# -gt 1 ] || fail "--to needs a stage: core, optimized, lowered, ir or segments"
+            stage=$2; shift ;;
         --explain|--strict|--safe|--small) options="$options $1" ;;
         --whole) whole=1 ;;
         --wasm) wasm=1 ;;
@@ -453,6 +459,10 @@ check_input "$input"
 case $input in *.c) ;; *)
     choose_compiler "$input"; options="$options $strictly" ;;
 esac
+if [ -n "$stage" ]; then
+    check_built
+    exec "$compiler" --library "$root/lib/" $options --to "$stage" "$input" ${output:+-o "$output"}
+fi
 if [ -n "$wasm" ]; then                 # the compiler writes the module itself; a module is always the whole program
     case $input in *.c) fail "--wasm compiles Scheme, not C" ;; esac
     [ -z "$only_c$debug$link$define$steps" ] || fail "--wasm does not go with -c, -g, -D, -I, -l, object files or tower explore"
