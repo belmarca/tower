@@ -102,14 +102,12 @@
 -eqv?
 -error-frames
 -%escape
--%exact-
 -%exact/
 -%exact<=
 -%exact=
 -%exact>
 -%exact>=
 -exact:=
--exact:abs
 -exact:arithmetic-shift
 -exact:atan
 -exact:=:clause1
@@ -263,7 +261,6 @@
 -(gambit)file-info/get
 -(gambit)file-info-last-modification-time
 -(gambit)file-info-type
--(gambit)finish!
 -(gambit)fixnum-overflow-exception?
 -(gambit)fixnum-overflow-exception-arguments
 -(gambit)fixnum-overflow-exception-procedure
@@ -281,10 +278,9 @@
 -(gambit)join-timeout-exception?
 -(gambit)join-timeout-exception-arguments
 -(gambit)join-timeout-exception-procedure
--(gambit)js-apply-now
+-(gambit)js-adapter/lambda 2/3 gambit-js.scm
 -(gambit)js-box-error
 -(gambit)js-box-failed
--(gambit)js-call-function
 -(gambit)js-code
 -(gambit)js-file-details
 -(gambit)js-file-details/lambda 1/4 gambit-js.scm
@@ -292,12 +288,10 @@
 -(gambit)js-file-details/lambda 3/4 gambit-js.scm
 -(gambit)js-file-details/lambda 4/4 gambit-js.scm
 -(gambit)js-message
--(gambit)js-procedure/lambda
 -(gambit)js-processes
 -(gambit)js-request/numbers
--(gambit)js-wait
+-(gambit)js-send/lambda 1/2 gambit-js.scm
 -(gambit)leave!
--(gambit)leave-group!
 -(gambit)limit-of
 -(gambit)lock!
 -(gambit)lock-later!
@@ -320,7 +314,6 @@
 -(gambit)member
 -(gambit)member:clause1
 -(gambit)member:clause2
--(gambit)memp-bytevector?
 -(gambit)mutex?
 -(gambit)mutex-lock!
 -(gambit)mutex-lock!:clause1
@@ -421,7 +414,6 @@
 -(gambit)string-suffix-by/lambda 1/3 gambit-more.scm
 -(gambit)string-suffix-by/lambda 2/3 gambit-more.scm
 -(gambit)string-suffix-by/lambda 3/3 gambit-more.scm
--(gambit)##string->utf8-length
 -(gambit)##structure
 -(gambit)##structure:clause1
 -(gambit)##structure:clause10
@@ -476,7 +468,6 @@
 -(gambit)uninterned-keyword?
 -(gambit)unlock-slow!
 -(gambit)until-of
--(gambit)utf8->string
 -(gambit)values
 -(gambit)values:clause1
 -(gambit)values:clause2
@@ -486,6 +477,7 @@
 -(gambit)wait-in!
 -(gambit)wait-in!/enter
 -(gambit)wide-ref
+-(gambit)with-exception-catcher/lambda 2/2 gambit-kernel.scm
 -(gambit)with-returns
 -(gambit)write
 -(gambit)write-char
@@ -524,7 +516,6 @@
 -%imag-part-of
 -%inexact-root
 -%input
--%integer-
 -%integer-divide
 -%integer-floor-divide
 -%integer-gcd
@@ -608,7 +599,6 @@
 -main:class-instance-init!
 -main:class-slot-offset
 -main:___constructor-init!
--%main/current-thread-group
 -%main/datum-parsing-exception?
 -%main/datum-parsing-exception-kind
 -%main/datum-parsing-exception-parameters
@@ -879,6 +869,11 @@
 -%main/terminated-thread-exception?
 -%main/terminated-thread-exception-arguments
 -%main/terminated-thread-exception-procedure
+-%main/__tmp 2/2 system~0.scm
+-%main/__tmp 3/6 hash~0.scm
+-%main/__tmp 4/6 hash~0.scm
+-%main/__tmp 5/6 hash~0.scm
+-%main/__tmp 6/6 hash~0.scm
 -main:try-create-prototype
 -%main/type-exception?
 -%main/type-exception-arg-id
@@ -1075,7 +1070,6 @@
 -r7:uncaught
 -r7:uncaught/lambda 1/2 control.scm
 -r7:uncaught/lambda 2/2 control.scm
--r7:utf8->string
 -r7:vector-copy
 -r7:vector-copy!
 -r7:vector-fill!
@@ -1191,6 +1185,8 @@
 -%trap-irritants
 -%trap-message
 -%trigonometric
+-try/lambda 2/3 errors.scm
+-try/lambda 3/3 errors.scm
 -%try-send
 -%try-short
 -%unicode-group

@@ -279,6 +279,11 @@ error path as a whole, `raise`, `with-exception-catcher` and the handlers, what 
 caller, so the event's own action still happens, and the console says which procedure was needed; the program goes on. What raises and reports
 errors is never cold.
 
+A list of what ran cannot name a procedure of the library that came, or was renamed, after its recording; one that runs at every start would make
+each start wait for the second file. So the procedures of the library which ran at the start of the tutorial's web app (`lib/cold-starts.txt`) are not cold
+either, where such a list names none of their name. `tests/gerbil/cold-list.sh` writes that file anew at each release, from the start that
+`tests/gerbil/web-start.sh record` records in a browser; `web-start.sh check` fails if the app's start waits.
+
 In a page: tower.js compiles an address with `compileStreaming` (so the server says `application/wasm`), a page preloads the first file with
 `<link rel="preload" href="app.wasm" as="fetch" crossorigin>`.
 
