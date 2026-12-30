@@ -1,7 +1,7 @@
 /*
 ** gambit.h -- what C code written for Gambit says about Scheme values, in terms of ours. For the C in Gerbil's library (std/os, std/net/ssl ...),
 ** that convert.py turns into procedures of (tower host). Only what that code uses is here. The names are Gambit's: see its include/gambit.h;
-** nothing was copied. What looks into Gambit's memory itself (std/debug/heap) cannot work and does not compile.
+** nothing was copied. std/debug/heap looks into Gambit's memory itself: see the end.
 */
 #include <stdlib.h>
 #include <string.h>
@@ -53,3 +53,19 @@ __attribute__((unused)) static char **gambit_strings(const unsigned char *bytes,
     return all;
 }
 __attribute__((unused)) static void gambit_free_strings(char ***all) { free(*all); }
+
+/* std/debug/heap goes through Gambit's list of objects that never move ("still"). Ours has no such list, so here it is empty, and what is said about its elements is
+** never used. Fields of an object: those of a vector or of a record, whose first one is its type. */
+#define ___WORD              word
+struct gambit_state { struct { word still_objs_; } mem; };
+__attribute__((unused)) static struct gambit_state *const ___ps = &(struct gambit_state){{0}};
+#define ___HD_SUBTYPE(h)     0
+#define ___TAG(p, tag)       ((word)(p))
+#define ___REFERENCE_TO_BODY 0
+enum { ___sPAIR = 1, ___sVECTOR, ___sSTRUCTURE, ___sFLONUM };
+enum { ___tPAIR, ___tVECTOR, ___tSTRUCTURE, ___tFLONUM };
+#define ___VECTORLENGTH(v)   FIX(COUNT_OF(v))
+#define ___VECTORSET(v, i, x) ((void)0)
+#define ___HEADER(x)         (x)
+#define ___HD_FIELDS_FIX(x)  FIX(COUNT_OF(x))
+#define ___BODY(x)           (&VECTOR_REF(x, 0))

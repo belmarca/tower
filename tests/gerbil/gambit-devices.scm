@@ -60,3 +60,36 @@
 (define-same (|##foreign-tags| foreign-tags))
 (define (|##raise-os-exception| message code procedure . arguments) (raise (make-gambit-exception 'os-exception 'procedure procedure 'arguments arguments 'message message 'code code)))
 (define (|##thread-abandoned-mutex-action!|) (raise (make-gambit-exception 'abandoned-mutex-exception)))
+
+;; ---- Processes, as std/os/process.ss starts them: its C code calls ours with what the child shall do, and gives us back what that returns. If this is no error, a small
+;; integer, `process-device' (convert.py puts it there) makes a value of C, as nothing can be allocated in C. Its address is the number of the process, with a
+;; descriptor for it (pidfd_open) 32 bits higher. One can wait for that as for others: it is ready when the process has ended. After the address comes the status, or #f as
+;; long as nobody has asked for it after the end: the system tells only once.
+(host-declare (c "#include <errno.h>" "#include <signal.h>" "#include <unistd.h>" "#include <sys/syscall.h>" "#include <sys/wait.h>" "#include \"word.h\""
+  "static word fork_device(void (*child)(void *), void *context) {"
+  "    sigset_t all, before; sigfillset(&all); pthread_sigmask(SIG_SETMASK, &all, &before);     /* none of our handlers in the child */"
+  "    pid_t id = fork(); if (id == 0) { child(context); _exit(127); }"
+  "    int error = errno; pthread_sigmask(SIG_SETMASK, &before, NULL);"
+  "    if (id < 0) return FIX(-error);"
+  "    int fd = syscall(SYS_pidfd_open, id, 0);"
+  "    if (fd < 0) { error = errno; kill(id, SIGKILL); waitpid(id, NULL, 0); return FIX(-error); }"
+  "    return ((word)fd << 32 | id) << 8 | CHAR_BYTE;     /* looks like a character */"
+  "}"))
+(define-host (|##os-device-process-fork-function|) pointer (c "(void *)fork_device"))
+(define-host (address-of-process (w any)) pointer (c "(void *)(uintptr_t)(w >> 8)"))
+(define (process-device w) (if (char? w) (let ((p (address-of-process w))) (|##structure| (|##vector-ref| p 0) (|##vector-ref| p 1) #f)) w))
+(define (|##os-device-process-pid| p) (modulo (foreign-address p) #x100000000))
+(define (process-descriptor p) (quotient (foreign-address p) #x100000000))
+(define-host (status-of (id int)) int (c "int s; pid_t p = waitpid(id, &s, WNOHANG); return p < 0 ? -errno : p ? s : -1000;"))
+(define (|##os-device-process-status| p)
+  (or (|##vector-ref| p 2)
+      (let ((s (status-of (|##os-device-process-pid| p))))
+        (cond ((= s -1000) #f)
+              ((< s 0) (|##raise-os-exception| "waitpid" s |##os-device-process-status| p))
+              (else (|##vector-set!| p 2 s) (close-descriptor (process-descriptor p)) s)))))
+(define-host (send-signal (fd int) (signal int)) int (c "syscall(SYS_pidfd_send_signal, fd, signal, NULL, 0) == 0 ? 0 : -errno"))
+(define (|##os-device-process-signal| p signal) (if (|##vector-ref| p 2) 0 (send-signal (process-descriptor p) signal)))
+(define (|##make-io-condvar-for-event| p) (new-io-condition (process-descriptor p) #f '()))
+;; A port on a descriptor that somebody else closes
+(define (|##open-predefined| direction name fd)
+  ((if (= direction macro-direction-in) r7:open-input-file r7:open-output-file) (string-append "/proc/self/fd/" (r7:number->string fd))))

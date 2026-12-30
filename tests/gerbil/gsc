@@ -15,7 +15,7 @@ while [ $# -gt 0 ]; do
     case $1 in
         -c|-link|-obj) mode=$1 ;;
         -o) output=$2; shift ;;
-        -cc-options) cc="$cc $2"; shift ;;
+        -cc-options) for o in $2; do [ "$o" = -g ] || cc="$cc $o"; done; shift ;;     # -g: gcc would need twice the time, for lines of C that nobody sees
         -ld-options) ld="$ld $2"; shift ;;
         -e|-prelude|-postlude) shift ;;
         *.c) files="$files $1" ;;
