@@ -439,7 +439,7 @@ END
     try 70 "404 Not Now" 1 TOWER_ADDRESS=1 TOWER_FAIL_WHAT="$main" TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=404
 ) && echo "tests/wasm: a failed fetch while the program starts is told: ok" || { echo "tests/wasm: a failed fetch while the program starts is told: FAILED"; : >"$tmp/failed"; }
 # A list of --cold on another build of the program: its names are without numbers, so other numbers of gxc lose nothing; where the program has
-# another number of procedures of one name than the list, all of them stay in the first file, and it says so.
+# another number of procedures of one name than the list, it says so, and what may have run stays in the first file.
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
     d=$tmp/cold-names; mkdir -p "$d" &&
@@ -447,12 +447,13 @@ command -v node >/dev/null && (
         build tests/wasm/cold-names.scm --cold-record "" "$d/record.wasm" &&
         TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" all >/dev/null || exit 1
     grep -q '10[12]%_' "$d/profile" && exit 1
-    sed 's/101%_/505%_/g; s/102%_/606%_/g' tests/wasm/cold-names.scm >"$d/renumbered.scm"
-    sed 's/^;; added$/(define more (list (lambda (x) (- x 1))))(show ((car more) 1))/' "$d/renumbered.scm" >"$d/grown.scm"
-    build "$d/renumbered.scm" --cold "$d/profile" "$d/renumbered.wasm" || exit 1
+    mkdir -p "$d/renumbered" "$d/grown" &&
+        sed 's/101%_/505%_/g; s/102%_/606%_/g' tests/wasm/cold-names.scm >"$d/renumbered/cold-names.scm" &&
+    sed 's/^;; added$/(define more (list (lambda (x) (- x 1))))(show ((car more) 1))/' "$d/renumbered/cold-names.scm" >"$d/grown/cold-names.scm"
+    build "$d/renumbered/cold-names.scm" --cold "$d/profile" "$d/renumbered.wasm" || exit 1
     grep -q "names not found\|another number" "$d/said" && exit 1
     [ "$(node "$loader" "$d/renumbered.wasm" all | tr '\n' ' ')" = "8111 (4 8 12)12 " ] || exit 1
-    build "$d/grown.scm" --cold "$d/profile" "$d/grown.wasm" && grep -q "another number" "$d/said" &&
+    build "$d/grown/cold-names.scm" --cold "$d/profile" "$d/grown.wasm" && grep -q "another number" "$d/said" &&
         [ "$(node "$loader" "$d/grown.wasm" all | tr '\n' ' ')" = "0 8111 (4 8 12)12 " ]
 ) && echo "tests/wasm/cold-names.scm: ok" || { echo "tests/wasm/cold-names.scm: FAILED"; : >"$tmp/failed"; }
 # Names of global variables that --no-eval leaves out, in one file and with --cold: the program sees what it sees with them
@@ -564,6 +565,38 @@ command -v node >/dev/null && (
         done
     done
 ) && echo "tests/wasm/cold-data.scm: ok" || { echo "tests/wasm/cold-data.scm: FAILED"; tail -n 5 "$tmp/cold-data/log"; : >"$tmp/failed"; }
+# A list of --cold keeps its names by the file they come from: the lambdas of the top level have one key in every file, and with one more in one
+# file only that file's are in doubt, and what ran stays in the first file.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-files; mkdir -p "$d" || exit 1
+    for f in a b; do printf '(define %s (vector (lambda () "%s1") (lambda () "%s2") (lambda () "%s3") (lambda () "%s4")))\n' $f $f $f $f $f >"$d/part-$f.scm"; done
+    printf '%s\n' '(include "part-a.scm")' '(include "part-b.scm")' '(define (show v k) (write ((vector-ref v k))) (newline))' \
+        '(show a 1) (show b 2)' '(if (string=? (cadr (command-line)) "all") (begin (show a 0) (show a 3) (show b 0) (show b 3)))' >"$d/p.scm"
+    build() { build/tower-r7rs "$d/p.scm" --library lib/ --wasm --no-eval "$@"; }
+    build --cold-record -o "$d/record.wasm" 2>"$d/log" && TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" few >/dev/null &&
+        build --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" && ! grep -q 'another number' "$d/log" || { cat "$d/log"; exit 1; }
+    # one more lambda, before those of part-b
+    { echo '(define b0 (list (lambda () "b0")))'; cat "$d/part-b.scm"; } >"$d/more" && cp "$d/more" "$d/part-b.scm"
+    build -o "$d/one.wasm" 2>>"$d/log" && build --cold "$d/profile" -o "$d/split.wasm" 2>"$d/said" &&
+        grep 'another number' "$d/said" | grep -q 'part-b.scm' && ! grep -q 'part-a.scm' "$d/said" || { cat "$d/said"; exit 1; }
+    node "$loader" "$d/one.wasm" all >"$d/want" && node "$loader" "$d/split.wasm" all >"$d/got" && cmp -s "$d/want" "$d/got" || { cat "$d/got"; exit 1; }
+    mv "$d/split.cold.wasm" "$d/hidden" && node "$loader" "$d/one.wasm" few >"$d/want" && node "$loader" "$d/split.wasm" few >"$d/got" 2>&1 &&
+        cmp -s "$d/want" "$d/got" || { cat "$d/got"; exit 1; }
+    # and what did not run is still in the second file
+    ! node "$loader" "$d/split.wasm" all >"$d/got" 2>&1 || exit 1
+    # A list of before has the names as they were, with the lambdas' numbers: what gxc numbered (__tmp42) says by how much they have moved.
+    printf '%s\n' '(define anchor (vector (let ((__tmp42 (lambda () "t"))) __tmp42)))' '(write ((vector-ref anchor 0)))' >>"$d/p.scm"
+    build --cold-record -o "$d/record.wasm" 2>>"$d/log" && TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" few >/dev/null &&
+        build --ir >"$d/ir" 2>>"$d/log" || exit 1
+    # a2 and b3, as they are numbered now: the last nine lambdas of the top level are those of part-a, then b0 and those of part-b
+    { grep -v ' part-[ab].scm$\|__tmp' "$d/profile"; grep -o '(proc %main/__tmp42-[0-9]*' "$d/ir" | head -1 | sed 's/(proc //'
+      grep -o '(proc %main/lambda-[0-9]*' "$d/ir" | sed 's/(proc //' | sort -u -t- -k2n | tail -9 | sed -n '2p;8p'; } >"$d/before"
+    { echo '(define a0 (list (lambda () "a0")))'; cat "$d/part-a.scm"; } >"$d/more" && cp "$d/more" "$d/part-a.scm"
+    build -o "$d/one.wasm" 2>>"$d/log" && build --cold "$d/before" -o "$d/split.wasm" 2>"$d/said" || { cat "$d/said"; exit 1; }
+    mv "$d/split.cold.wasm" "$d/hidden" && node "$loader" "$d/one.wasm" few >"$d/want" && node "$loader" "$d/split.wasm" few >"$d/got" 2>&1 &&
+        cmp -s "$d/want" "$d/got" || { cat "$d/before" "$d/got"; exit 1; }
+) >"$tmp/cold-files.said" 2>&1 && echo "tests/wasm: cold lists by file: ok" || { echo "tests/wasm: cold lists by file: FAILED"; cat "$tmp/cold-files.said"; : >"$tmp/failed"; }
 # Big constant tables, which are in the second file unless a start reads them
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

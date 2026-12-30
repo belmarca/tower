@@ -26,8 +26,11 @@ node -e 'const fs = require("node:fs"), m = new WebAssembly.Module(fs.readFileSy
 sed 's/^!//' profile | sort -u > ran
 comm -23 names ran | sed 's/^/-/' > "$out/cold-runtime.txt"
 # For a web app, whose start runs more of the runtime (web-start.txt, recorded from the tutorial's): a page must not wait for the cold file.
-sort -u ran "$here/web-start.txt" > hot
-lost=$(sed 's/^!//' "$here/web-start.txt" | sort -u | comm -23 - names | wc -l)
+# web-start.txt's numbers may be of another Gerbil, so all procedures of one key that it names are hot.
+key() { sed 's/^!//; s| [0-9]*/[0-9]*.*$||'; }
+key < "$here/web-start.txt" | sort -u > starts
+{ cat ran; awk 'NR == FNR { said[$0] = 1; next } { k = $0; sub(" [0-9]+/[0-9]+.*$", "", k); if (k in said) print }' starts names; } | sed 's/^!//' | sort -u > hot
+lost=$(key < names | sort -u | comm -13 - starts | wc -l)
 [ "$lost" -eq 0 ] || echo "warning: $here/web-start.txt: $lost names not found in this Gerbil's runtime (its own app's procedures are among them)"
 comm -23 names hot | sed 's/^/-/' > "$out/cold-runtime-web.txt"
 echo "$out/cold-runtime.txt: $(wc -l < "$out/cold-runtime.txt") of $(wc -l < names) procedures are cold"
