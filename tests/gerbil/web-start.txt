@@ -80,6 +80,7 @@ r7:string->utf8
 %receive!
 %receive!/lambda-2
 spawn
+(srfi 69)eqv-code
 try
 try/lambda-1
 %try-receive

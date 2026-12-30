@@ -81,9 +81,12 @@
 (define wasm-recorded '())                ; --cold-record: names of procedures, the last one first
 (define wasm-recorded-number (make-table))
 
+;; The name of a function without what says which of the procedure's functions it is. A library's name may have a space: "(srfi 69)add!".
 (define (wasm-procedure-name-of function-name)
-  (let ((space (string-index function-name #\space)))
-    (if space (substring function-name 0 space) function-name)))
+  (let* ((close (and (> (string-length function-name) 0) (char=? (string-ref function-name 0) #\() (string-index function-name #\))))
+         (from (if close close 0))
+         (space (string-index (substring function-name from (string-length function-name)) #\space)))
+    (if space (substring function-name 0 (+ from space)) function-name)))
 
 (define (wasm-cold-reset!)
   (if wasm-files-list (wasm-read-files) (set! wasm-file-names '()))
