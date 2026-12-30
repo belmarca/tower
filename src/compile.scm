@@ -187,6 +187,8 @@
 (define library-procedures '())
 (define (expand-core-library)            ; in the REPL again and again, whatever has been typed
   ;; The sources may have been updated, and the compiler not built again: it need not understand them.
+  (define (wasm-debug-file?) (and wasm? (wasm-debug-apart?)))          ; then lib/debugfile.scm is in place of lib/debughere.scm
+  (define (debug-wanted-item? x) (and (pair? x) (eq? (car x) 'define) (eq? (cadr x) '%debug-wanted!)))
   (define (expand-part name)
     (try (lambda () (expand-file (string-append library-directory name) #t))
          (lambda (c)
@@ -195,14 +197,14 @@
            (raise c))))
   (let ((items (as-library (lambda ()
                  (split-clauses
-                  (append (expand-part "all.scm")
+                  (append (if (wasm-debug-file?) (remove debug-wanted-item? (expand-part "all.scm")) (expand-part "all.scm"))
                           (if steps? (expand-part "explore.scm") '())
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
                           (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
                           (if (and wasm? (or wasm-with-modules? wasm-side-module)) (expand-part "modules.scm") '())
                           (if (and wasm? wasm-cold-names) (expand-part "cold.scm") '())
-                          (expand-part (if (and wasm? (wasm-debug-apart?)) "debugfile.scm" "debughere.scm"))
+                          (if (wasm-debug-file?) (expand-part "debugfile.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
