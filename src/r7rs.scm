@@ -379,7 +379,7 @@
             ((%gambit-unit)
              (check-length x 3)
              (let ((e (cons (caddr x) set)))
-               (identity-set! gambit-unit-of e (strip (cadr x)))
+               (identity-set! gambit-unit-of e (unit-name (cadr x)))
                (loop (cons e (cdr entries)) items new?)))
             ((define)
              (check-length x 3)
@@ -551,7 +551,11 @@
 (define-special '%gambit-unit
   (lambda (x set)
     (check-length x 3)
-    (within-gambit-unit (strip (cadr x)) (lambda () (expand-r7rs (caddr x) set)))))
+    (within-gambit-unit (unit-name (cadr x)) (lambda () (expand-r7rs (caddr x) set)))))
+(define (unit-name x)                   ; the ID as the back end has it from --files: bytes
+  (let ((id (strip x)))
+    (check-form (text? id) x)
+    (text->utf8 id)))
 (define (within-gambit-unit unit f)
   (if (not unit) (f)
       (let ((outside current-gambit-unit))
@@ -1114,7 +1118,9 @@
   (cond ((refused-extension? (if (modifier? 'only) (cadr x) x)) (r7rs-error "an extension of Tower, which programs in pure R7RS (--r7rs) do not have:" x))
         ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
          (set! names-of-core (append (cddr x) names-of-core))
-         (map (lambda (name) (cons name (cons 'global name))) (cddr x)))
+         (map (lambda (name)            ; %gambit-unit is no procedure but a special form (modules.py writes it, lib/gambit/gambit.sld)
+                (cons name (if (eq? name '%gambit-unit) (lookup name base-scopes) (cons 'global name))))
+              (cddr x)))
         ((modifier? 'only)
          (let ((l (import-set (cadr x)))) (map (lambda (name) (entry name l)) (cddr x))))
         ((modifier? 'except)
