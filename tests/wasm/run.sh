@@ -340,7 +340,7 @@ command -v node >/dev/null && (
         build/tower-r7rs "$source" --library lib/ --wasm --eval-on-demand eval-demand.eval.wasm "$@" -o "$to/eval-demand.wasm" 2>>"$tmp/eval.log" &&
             build/tower-r7rs "$source" --library lib/ --wasm --base "$to/eval-demand.wasm" -o "$to/$second" 2>>"$tmp/eval.log"
     }
-    same() { rm -f "$1/eval-demand.eval.wasm"; (timeout 60 node "$loader" "$1/eval-demand.wasm" "$1" 2>&1) | cmp -s - tests/wasm/eval-demand.out; }
+    same() { rm -f "$1/eval-demand.eval.wasm"; (timeout 60 node "$loader" "$1/eval-demand.wasm" "$1" 2>&1) | diff - tests/wasm/eval-demand.out; }
     d=$tmp/eval-demand; mkdir -p "$d/record" "$d/split" "$d/callback" "$d/other" || exit 1
     program tests/wasm/eval-demand.scm "$d" eval-demand.hold && same "$d" || exit 1
     program tests/wasm/eval-demand.scm "$d/record" eval-demand.hold --cold-record &&
@@ -349,7 +349,7 @@ command -v node >/dev/null && (
     c=$d/callback
     build/tower-r7rs tests/wasm/eval-demand-callback.scm --library lib/ --wasm --eval-on-demand c.eval.wasm -o "$c/c.wasm" 2>>"$tmp/eval.log" &&
         build/tower-r7rs tests/wasm/eval-demand-callback.scm --library lib/ --wasm --base "$c/c.wasm" -o "$c/c.eval.wasm" 2>>"$tmp/eval.log" || exit 1
-    timeout 60 node "$loader" "$c/c.wasm" 2>&1 | cmp -s - tests/wasm/eval-demand-callback.out || exit 1
+    timeout 60 node "$loader" "$c/c.wasm" 2>&1 | diff - tests/wasm/eval-demand-callback.out || exit 1
     sed 's/(\* n n)/(+ n n)/g' tests/wasm/eval-demand-callback.scm >"$d/other/c.scm"
     build/tower-r7rs "$d/other/c.scm" --library lib/ --wasm --eval-on-demand c.eval.wasm -o "$d/other/c.wasm" 2>>"$tmp/eval.log" &&
         build/tower-r7rs "$d/other/c.scm" --library lib/ --wasm --base "$d/other/c.wasm" -o "$c/c.eval.wasm" 2>>"$tmp/eval.log" || exit 1
@@ -431,6 +431,24 @@ command -v node >/dev/null && (
     ! cat "$d/one.wasm" "$d/split.wasm" "$d/split.cold.wasm" | grep -aq the-unnamed-global || { echo "the name is there"; exit 1; }
     grep -aq the-unnamed-global "$d/all.wasm"
 ) >"$tmp/names.said" 2>&1 && echo "tests/wasm/names.scm: ok" || { echo "tests/wasm/names.scm: FAILED"; cat "$tmp/names.said"; tail -n 5 "$tmp/names/log"; : >"$tmp/failed"; }
+# eval in a file of the build (--lazy-eval): the same answers as with all in one file; a file that is missing, two threads at once, and a call
+# from JavaScript where the file cannot be had at once
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/lazy-eval; mkdir -p "$d" || exit 1
+    : >"$d/files"
+    lazy() { build/tower-r7rs "$1" --library lib/ --wasm --lazy-eval --files "$d/files" -o "$d/$2.wasm" 2>>"$d/log"; }
+    for t in lazy-eval-names lazy-eval-all-names; do
+        build/tower-r7rs tests/wasm/$t.scm --library lib/ --wasm -o "$d/one.wasm" 2>>"$d/log" && lazy tests/wasm/$t.scm $t || exit 1
+        timeout 60 node "$loader" "$d/one.wasm" >"$d/want" 2>/dev/null || exit 1
+        timeout 60 node "$loader" "$d/$t.wasm" 2>/dev/null | diff "$d/want" - || exit 1
+    done
+    lazy tests/wasm/lazy-eval.scm lazy-eval && mv "$d/lazy-eval.eval.wasm" "$d/lazy-eval.hold" || exit 1
+    timeout 60 node "$loader" "$d/lazy-eval.wasm" "$d" | diff tests/wasm/lazy-eval.out - || exit 1
+    lazy tests/wasm/eval-demand-callback.scm callback || exit 1
+    timeout 60 node "$loader" "$d/callback.wasm" | diff tests/wasm/lazy-eval-callback.out - || exit 1
+    TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/callback.wasm" 2>/dev/null | diff tests/wasm/lazy-eval-callback.later.out - || exit 1
+) >"$tmp/lazy-eval.said" 2>&1 && echo "tests/wasm/lazy-eval.scm: ok" || { echo "tests/wasm/lazy-eval.scm: FAILED"; head -30 "$tmp/lazy-eval.said"; tail -n 5 "$tmp/lazy-eval/log"; : >"$tmp/failed"; }
 
 # --hashed-names: the files of a build are named by one digest, find each other, and NAME.json says what they are
 command -v node >/dev/null && (

@@ -72,6 +72,7 @@
 (include "../lib/r7rs/environments.scm")
 (include "r7rs-project.scm")
 (include "r7rs-compile.scm")
+(include "lazy-eval.scm")
 (include "r7rs-repl.scm")
 (include "r7rs-apropos.scm")
 (include "r7rs-specialize.scm")

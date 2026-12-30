@@ -82,15 +82,20 @@
 (define wasm-recorded-number (make-table))
 (define wasm-record-candidates (make-table))  ; all that could have been noted
 
-;; The name of a function without what says which of the procedure's functions it is. A library's name may have a space: "(srfi 69)add!".
+;; The name of a function without what says which of the procedure's functions it is. A library's name may have a space, "(srfi 69)add!", also
+;; within the name of a lambda, "f/(srfi 69)add!": what is in parentheses does not count.
 (define (wasm-procedure-name-of function-name)
-  (let* ((close (and (> (string-length function-name) 0) (char=? (string-ref function-name 0) #\() (string-index function-name #\))))
-         (from (if close close 0))
-         (space (string-index (substring function-name from (string-length function-name)) #\space)))
-    (if space (substring function-name 0 (+ from space)) function-name)))
+  (let loop ((i 0) (depth 0))
+    (cond ((= i (string-length function-name)) function-name)
+          ((char=? (string-ref function-name i) #\() (loop (+ i 1) (+ depth 1)))
+          ((char=? (string-ref function-name i) #\)) (loop (+ i 1) (- depth 1)))
+          ((and (char=? (string-ref function-name i) #\space) (<= depth 0)) (substring function-name 0 i))
+          (else (loop (+ i 1) depth)))))
 
 (define (wasm-cold-reset!)
-  (if wasm-files-list (wasm-read-files) (set! wasm-file-names '()))
+  (if wasm-files-list (wasm-read-files) (begin (set! wasm-file-names '()) (set! wasm-unit-files (make-table)) (set! wasm-file-after (make-table))))
+  (if wasm-lazy-unit                     ; %eval-unit: src/lazy-eval.scm
+      (begin (table-set! wasm-file-after "eval" '()) (table-set! wasm-unit-files wasm-lazy-unit "eval")))
   (set! wasm-calls-of (make-table)) (set! wasm-refs-of (make-table)) (set! wasm-rooted '()) (set! wasm-recorded '()) (set! wasm-recorded-number (make-table)))
 
 ;; Called by wasm-define-function!: what was added to wasm-late-calls while f was assembled.
@@ -473,8 +478,9 @@
 ;; Which functions and data move, and the stubs for them. Before the data and the table of descriptions are made: a stub may take a slot.
 ;; Returns what wasm-write-split needs: the functions that move, with their code, calls and file, which of them have a stub, and the data that moves.
 (define (wasm-make-stubs! where forced)
-  (define (file f) (table-ref where (wasm-procedure-name-of (wasm-function-name f)) 0))
-  (define all (reverse wasm-functions))
+  (define along (make-table))            ; index -> file, of the functions that are no procedures and go with those that call them
+  (define (file f) (or (table-ref along (wasm-function-index f) #f) (table-ref where (wasm-procedure-name-of (wasm-function-name f)) 0)))
+  (define all (let ((all (reverse wasm-functions))) (wasm-take-along! all file along) all))
   (define moved (filter (lambda (f) (> (file f) 0)) all))
   (define file-of (make-table))          ; index of a function -> its file
   (for-each (lambda (f) (table-set! file-of (wasm-function-index f) (file f))) moved)
@@ -509,6 +515,35 @@
                 (for-each (lambda (r) (if (and (>= r wasm-base) (< r (+ wasm-base (* 8 size)))) (check! from (quotient (- r wasm-base) 8) (wasm-function-name f))))
                           (table-ref wasm-refs-of i '()))))
             functions))
+;; What is called only directly, without a slot, and only from one other file, goes into that file too: the procedures written in wasm that only
+;; it needs, and what takes up after a collection in its procedures. `along' is filled. We take all that have callers, then drop those that
+;; the first file or two files call, until nothing changes. Not for a program that loads modules: they ask the first file for functions by name.
+(define (wasm-take-along! all file along)
+  (define needed (list (wasm-runtime-function '$wasm-cold-now)))     ; the stubs, made later, call it
+  (define callers (make-table))          ; index -> the functions that call it
+  (for-each (lambda (f)
+              (for-each (lambda (call)
+                          (let ((i (wasm-function-index (cddr call))))
+                            (table-set! callers i (cons f (table-ref callers i '())))))
+                        (wasm-calls f)))
+            all)
+  (let* ((candidates (filter (lambda (f) (and (not wasm-with-modules?) (not (memq f needed)) (= (file f) 0) (not (wasm-function-slot f))
+                                          (pair? (table-ref callers (wasm-function-index f) '()))))
+                             all))
+         (guess (make-table))            ; index -> a file, or 0
+         (file-or-guess (lambda (f) (let ((g (table-ref guess (wasm-function-index f) #f))) (if g g (file f))))))
+    (for-each (lambda (f) (table-set! guess (wasm-function-index f) #t)) candidates)
+    (let again ()
+      (let ((changed #f))
+        (for-each (lambda (f)
+                    (let* ((i (wasm-function-index f))
+                           (files (delete-duplicates (remove (lambda (x) (eq? x #t)) (map file-or-guess (table-ref callers i '())))))
+                           (now (cond ((null? files) #t) ((null? (cdr files)) (car files)) (else 0))))
+                      (if (not (eqv? now (table-ref guess i #f))) (begin (table-set! guess i now) (set! changed #t)))))
+                  candidates)
+        (if changed (again))))
+    (for-each (lambda (f) (let ((g (table-ref guess (wasm-function-index f) #f))) (if (and (number? g) (> g 0)) (table-set! along (wasm-function-index f) g))))
+              candidates)))
 
 ;; (name kind index) ...: the first of each name.
 (define (wasm-distinct-exports l)

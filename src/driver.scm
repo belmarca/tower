@@ -135,6 +135,7 @@
           ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--eval-on-demand") (pair? (cdr l))) (set! wasm-eval-file (cadr l)) (set! wasm-with-modules? #t)   ; the second file
            (loop (cddr l) input output ir?))
+          ((string=? (car l) "--lazy-eval") (set! wasm-lazy-eval? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--eval-record") (set! wasm-eval-record? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--eval-profile") (pair? (cdr l))) (set! wasm-eval-profile (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--eval-rest") (set! wasm-eval-rest? #t) (loop (cdr l) input output ir?))
