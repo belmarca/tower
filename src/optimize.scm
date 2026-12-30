@@ -525,13 +525,26 @@
 ;; inside of the caller is known, too: then the version calls that directly.
 (define (worth-specializing? e name args)
   (and (< specialize-depth 4)
-       (or (not specialize-only-in-loops?) (> loop-nesting 0) (memq name specialize-always))
+       (or (not specialize-only-in-loops?) (> loop-nesting 0) (memq name specialize-always)
+           (any (lambda (b) (and (small-argument? (cdr b)) (applied-in-loop? e (car b)))) (map cons (caddr e) args)))
        (or (not (list-ref e 3)) (equal? (last args) ''()))      ; (map f l), not (map f l m)
        (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
        (within? e specialize-limit (lambda (x) (self? x name)))))
 (define (known-procedure? x)
   (or (lambda-form? x) (and (record? x) (eq? (var-info x) 'procedure)) (and (pair? x) (eq? (car x) 'global) (known-global? (global-info (cadr x))))))
 
+;; --small has one kind of version outside of loops: of a procedure that calls in a loop of its own what it is given, if that is so
+;; small that it becomes part of the loop. Without these some loops with flonums ran three times as long.
+(define small-argument-limit 30)        ; measured: with 15 spectral-norm was as slow as without them
+(define (small-argument? x)
+  (define (small-value? e) (within-budget? e small-argument-limit (lambda (y) #f)))
+  (cond ((lambda-form? x) (small-value? x))
+        ((and (pair? x) (eq? (car x) 'global)) (and (known-global? (global-info (cadr x))) (small-value? (global-value (global-info (cadr x))))))
+        (else #f)))
+(define (applied-in-loop? e p)
+  (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'letrec)
+                              (core-any? (lambda (y) (and (pair? y) (eq? (car y) 'call) (or (eq? (cadr y) p) (memq p (cddr y))))) x)))
+             e))
 ;; Does e call its variable p, or give it to a global procedure that will?
 (define (applies? e p)
   (define seen '())                      ; ((variable . depth) ...): it was looked for from there on, in vain so far
