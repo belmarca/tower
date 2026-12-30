@@ -287,9 +287,10 @@
 ;; with --cold-digest-name too, under which the second may be kept for ever. No time goes into it, so a build can be repeated.
 (define (wasm-cold-digest first second)
   (number->string (bitwise-and (content-hash (string-append first second)) #xffffffffffff) 16))
-(define (wasm-cold-section text)
+(define (wasm-cold-section text) (wasm-custom-section "cold" text))
+(define (wasm-custom-section name text)
   (let ((body (wasm-new-bytes)) (out (wasm-new-bytes)))
-    (wasm-put-name! body "cold")
+    (wasm-put-name! body name)
     (wasm-put-string! body text)
     (wasm-put-byte! out 0)
     (wasm-put-unsigned! out (wasm-bytes-fill body))

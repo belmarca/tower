@@ -10,5 +10,5 @@ vm.runInContext(fs.readFileSync(loader, "utf8"), page);
 globalThis.towerObjects = () => page.towerObjects();       // bodies imported here see our globals, not those of the page
 const bodies = program.replace(/\.wasm$/, "") + ".js";
 (fs.existsSync(bodies) ? import(pathToFileURL(bodies).href) : Promise.resolve())
-    .then(js => page.tower(new WebAssembly.Module(fs.readFileSync(program)), { args, js, cold: program.replace(/\.wasm$/, "") + ".cold.wasm", coldAtIdle: !!process.env.TOWER_IDLE, write: (fd, bytes) => fs.writeSync(fd, bytes) }))
+    .then(js => page.tower(new WebAssembly.Module(fs.readFileSync(program)), { args, js, cold: program.replace(/\.wasm$/, "") + ".cold.wasm", debug: program.replace(/\.wasm$/, "") + ".debug", coldAtIdle: !!process.env.TOWER_IDLE, write: (fd, bytes) => fs.writeSync(fd, bytes) }))
     .then(done => { process.exitCode = done.status; }, e => { console.error(String(e)); process.exitCode = 70; });

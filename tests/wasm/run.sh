@@ -208,6 +208,37 @@ for engine; do
     want=$(printf '("a" "b c")\nstatus 3\n49\n3\n("d")\nstatus 3\n3')
     if [ "$got" = "$want" ]; then echo "bin/tower --wasm: ok"; else echo "bin/tower --wasm: FAILED"; echo "$got"; : >"$tmp/failed"; fi
 done
+# --backtraces: separate prints what full does, and what none does without its file. The numbers of a build are written N.
+for engine; do
+    [ "$engine" = node ] || continue
+    for kind in full separate none; do
+        build/tower-r7rs tests/wasm/debug-file.scm --library lib/ --wasm --backtraces $kind -o "$tmp/debug-$kind.wasm" 2>"$tmp/debug.log" &&
+            TOWER_LANGUAGE=core build/tower-compiler tests/wasm/debug-file-js.scm --library lib/ --wasm --backtraces $kind -o "$tmp/debugjs-$kind.wasm" 2>>"$tmp/debug.log" ||
+            { echo "tests/wasm/debug-file.scm: does not compile"; : >"$tmp/failed"; }
+    done
+    said() { { timeout 60 node "$@" 2>&1; echo "status $?"; } | sed 's/#-\{0,1\}[0-9]\{1,\}/#N/g'; }
+    debug() {                           # name expected program loader ...
+        name=$1 want=$2 program=$3; shift 3
+        if said "$@" "$program" | same tests/wasm/$want.out; then echo "tests/wasm/$name: ok"; else echo "tests/wasm/$name: FAILED"; : >"$tmp/failed"; fi
+    }
+    debug "debug-file.scm, full" debug-file.full "$tmp/debug-full.wasm" "$loader"
+    debug "debug-file.scm, separate" debug-file.full "$tmp/debug-separate.wasm" "$loader"
+    debug "debug-file.scm, none" debug-file.none "$tmp/debug-none.wasm" "$loader"
+    debug "debug-file-js.scm, full" debug-file-js.full "$tmp/debugjs-full.wasm" "$loader"
+    debug "debug-file-js.scm, separate" debug-file-js.full "$tmp/debugjs-separate.wasm" "$loader"
+    debug "debug-file-js.scm, none" debug-file-js.none "$tmp/debugjs-none.wasm" "$loader"
+    # as in a page, the file cannot be waited for during a call that answers at once
+    debug "debug-file-js.scm, separate, as in a page" debug-file-js.none "$tmp/debugjs-separate.wasm" tests/wasm/page.js "$loader"
+    printf 'tower-debug 0\n' >"$tmp/debug-separate.debug"
+    # the cold file and the file of the descriptions at once
+    build/tower-r7rs tests/wasm/debug-file.scm --library lib/ --wasm --backtraces separate --cold-record -o "$tmp/debug-record.wasm" 2>>"$tmp/debug.log" &&
+        TOWER_PROFILE="$tmp/debug-profile" node "$loader" "$tmp/debug-record.wasm" >/dev/null 2>&1
+    build/tower-r7rs tests/wasm/debug-file.scm --library lib/ --wasm --backtraces separate --cold "$tmp/debug-profile" -o "$tmp/debug-cold.wasm" 2>>"$tmp/debug.log"
+    debug "debug-file.scm, separate and --cold" debug-file.full "$tmp/debug-cold.wasm" "$loader"
+    debug "debug-file.scm, the file of another build" debug-file.none "$tmp/debug-separate.wasm" "$loader"
+    rm "$tmp/debug-separate.debug"
+    debug "debug-file.scm, no file" debug-file.none "$tmp/debug-separate.wasm" "$loader"
+done
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
 (
     unset TOWER_LANGUAGE

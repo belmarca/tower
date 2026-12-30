@@ -15,4 +15,5 @@
 (include "files.scm")
 (include "reader.scm")
 (include "debug.scm")
+(include "debughere.scm")
 (include "advice.scm")

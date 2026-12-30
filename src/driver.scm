@@ -78,6 +78,9 @@
     (cond ((null? l)
            (if (not input) (usage))
            (if less-code? (if wasm? (use-small-code!) (compact!)))
+           ;; --backtraces: modules find theirs in their own data.
+           (if (or (not wasm?) wasm-with-modules? wasm-side-module) (set! wasm-debug #f)
+               (if (wasm-debug-apart?) (add-runtime-procedure! '%wasm-debug-load 0)))
            (let* ((program (compile input compile-file report))
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
@@ -98,6 +101,8 @@
            (add-runtime-procedure! '%wasm-cold-load 2) (loop (cddr l) input output ir?))
           ((string=? (car l) "--cold-digest-name") (set! wasm-cold-digest-name? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (set! keep-procedures? #t) (loop (cdr l) input output ir?))
+          ((and (string=? (car l) "--backtraces") (pair? (cdr l)))
+           (set! wasm-debug (cond ((assoc (cadr l) '(("full" . inline) ("separate" . file) ("none" . none))) => cdr) (else (usage)))) (loop (cddr l) input output ir?))
           ((string=? (car l) "--with-modules") (set! wasm-with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))
