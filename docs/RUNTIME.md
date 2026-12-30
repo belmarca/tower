@@ -178,11 +178,11 @@ and at least for 4: a program that needs hardly any memory shall not take 16 MB 
 a program with some tables has alive, costs as much as allocating 4 MB. (It was 16 times until 29 December. Four benchmarks of Gerbil that carry its runtime along spent 37 to 55% of
 their time in the collector; with 64 they take 15 to 27% less, with 128 no less than that. Twelve of ecraven's programs take the same time and memory with both. At least 16 MB for all: slower, 12 MB more.)
 
-Between 1 and 64 MB alive, neither rule is good for a program that runs for long: a server with 3 MB of tables copied them after every 16 MB, which took 14% of its
-time. More space means fewer collections and more memory, and the best compromise between the two is proportional to the *square root* of what is alive (Kirisame, Shenoy and Panchekha,
+Between 1 and 64 MB alive, neither rule is good for a program that runs for long. More space means fewer collections and more memory, and the best compromise between the two is proportional to the *square root* of what is alive (Kirisame, Shenoy and Panchekha,
 [Optimal Heap Limits for Reducing Browser Memory Use](https://arxiv.org/abs/2204.10455), 2022). So for each processor it is 16 MB with 1 MB alive, 32 with 4, and 128 with 64, from where on it is twice what is alive.
 But only for those who stay: memory that is new from the system costs as much as what one collection less saves, and with this rule alone `json` of bench/real, which runs for 0.2 s, took 15% longer
-and 34 MB more. Therefore the space grows by 1 MB for each processor with each collection until it is what it should be. Then the short programs take what they took, and the server answers 13% more requests of its JSON page.
+and 34 MB more. Therefore the space grows by 1 MB for each processor with each collection until it is what it should be. Then the short programs take what they took, and Gerbil's HTTP server (docs/GERBIL.md) answers
+6.5% more requests of its JSON page and 7.5% more of its file, for 29 MB more. (Measured with the rule and without it. At first it seemed to be 13%, as each collection also read 12 MB of constants for nothing; see *Code loaded while running*.)
 
 A program that needs too much memory gets an error of kind `memory` in the thread whose allocation led to
 the collection, at that place, like an interruption. There `try` can catch it, and the REPL
@@ -208,11 +208,13 @@ gcc make a shared object, and loads it (`runtime/c/module.c`). Library procedure
 be inlined in it, and are called directly otherwise. Everything else it shares with the running system goes through
 global variables, that is, through symbols: loading replaces the module's symbols by
 those already there; one that is new is used as it is. So compiled and evaluated procedures mix freely. The module's
-constants become part of what the collector scans.
+pairs and vectors, and the values of its symbols, become part of what the collector scans.
 
-The static data of a program is in several arrays, so that a collection looks only at what can have changed: `data` has
+The static data of a program or a module is in several arrays, so that a collection looks only at what can have changed: `data` has
 pairs and vectors, all of which it scans, `symbols` the symbols, of which it scans the values, `names` strings and numbers, and
 `info`, a constant, the descriptions of procedures, which it never looks at. For that reason `procedure-source` returns a copy.
+(Modules had all of it in one array until 30 December, and each collection read all of it: 4 MB in a small program with a large library, 12 MB in Gerbil's HTTP server, while a few hundred KB were
+alive. Benchmarks of Gerbil spent up to a quarter of their time on that; three of them take 11 to 20% less now, docs/PERFORMANCE.md. In such a small program 1 MB is left to be read.)
 
 Modules ([MODULES.md](MODULES.md)) are the same thing. A shared object can contain several, and an executable, too:
 the program made from the library then ends by linking the modules it finds in its table `linked_modules`, and running
