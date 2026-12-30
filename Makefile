@@ -164,7 +164,7 @@ build:
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
 CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm check-extensions
-MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
+MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-stand-in
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler debug modules numbers generational smp
@@ -222,6 +222,9 @@ check-seed: build/seed
 # check-compiler: old bugs; then random programs, compiled and run by the seed
 
 # check-debug: backtraces, descriptions of values, the REPL
+
+check-stand-in: all             # what takes the place of Gambit for Gerbil, by itself: no Gerbil is needed
+	tests/gerbil/stand-in.sh
 
 check-cfg: all                  # control-flow graphs, as DOT and as a page
 	@tests/part cfg all
