@@ -48,4 +48,4 @@
             (,end (if (and (pair? ,range) (pair? (cdr ,range))) (cadr ,range) ,size)))
        (if (and (fixnum? ,start) (fixnum? ,end) (<= 0 ,start ,end ,size))
            (begin ,@(cddr f))
-           (%trap-in ,who ,start ,end)))))
+           (begin (set! %range-size ,size) (%trap-in ,who ,start ,end))))))       ; the size: for who wants to know which of the two it was

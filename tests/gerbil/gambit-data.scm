@@ -231,6 +231,7 @@
 (define (|##structure?| x) (and (tower:record? x) (gambit-structure? x)))
 (define (|##structure-type| x) (|##vector-ref| x 0))
 (define (|##structure-length| x) (count-words x))
+(define (|##vector-length| x) (%vector-length x))
 (define (|##make-structure| type n)     ; n words with the type; as in Gambit, the fields are the type until they are set
   (let ((s (%make-record type (- n 1))))
     (let loop ((i 1)) (if (|##fx<| i n) (begin (|##vector-set!| s i type) (loop (|##fx+| i 1)))))
@@ -264,7 +265,6 @@
     ((x y z) (set-kind (vector x y z) 8))
     (l (set-kind (list->vector l) 8))))
 (define (|##values?| x) (eq? (kind-of x) 8))
-(define (|##vector-length| x) (count-words x))
 (define (|##vector->list| x)
   (let loop ((i (- (count-words x) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (|##vector-ref| x i) l)))))
 (define (call-with-values producer consumer)
