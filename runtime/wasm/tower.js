@@ -976,7 +976,7 @@
             if (directory === -4) { put32(result, coldNow()); return; }
             if (directory === -5) { put32(result, coldWait(p !== 0, n !== 0, buffer >>> 0)); return; }
             if (directory === -6) { put32(result, coldName(p, buffer, size)); return; }
-            if (directory === -7) { put32(result, debugLoad(p !== 0)); return; }
+            if (directory === -8) { put32(result, debugLoad(p !== 0)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);

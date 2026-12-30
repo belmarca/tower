@@ -222,11 +222,11 @@
               (br again)))))
        (return))
      ;; (%wasm-debug-load), for lib/debugfile.scm: 0, the descriptions are there; -1, they cannot be had; else the number of a promise for them.
-     ;; tower.js (path_readlink with -7) puts them where they belong; during a call from JavaScript it cannot wait for them.
+     ;; tower.js (path_readlink with -8) puts them where they belong; during a call from JavaScript it cannot wait for them.
      ,@(if (not (wasm-debug-apart?)) '()
            `((procedure (%wasm-debug-load) ((n i))
                (if (global.get wasm-debug-there) (,(wasm-return-word '(l 0))))
-               (drop (call path_readlink (i -7) ,(if (null? js-functions) '(i 1) '(i32.eqz (global.get depth))) (i 0) (i 0) (i 0) (i 24)))
+               (drop (call path_readlink (i -8) ,(if (null? js-functions) '(i 1) '(i32.eqz (global.get depth))) (i 0) (i 0) (i 0) (i 24)))
                (set n (i32.load 0 (i 24)))
                (if (i32.eqz n) ((global.set wasm-debug-there (i 1)) (call $adopt-described)))
                ,(wasm-return-word (wasm-fix '(i64.extend_i32_s n))))))
