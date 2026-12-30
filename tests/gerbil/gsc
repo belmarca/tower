@@ -9,7 +9,7 @@
 #
 # The program that loads it is the one that calls us, or the program GERBIL_TOWER_FOR.
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
-mode=load output= cc= ld=
+mode=load output= cc= ld= files=
 for last; do :; done
 while [ $# -gt 0 ]; do
     case $1 in
@@ -18,13 +18,20 @@ while [ $# -gt 0 ]; do
         -cc-options) cc="$cc $2"; shift ;;
         -ld-options) ld="$ld $2"; shift ;;
         -e|-prelude|-postlude) shift ;;
+        *.c) files="$files $1" ;;
     esac
     shift
 done
 case $mode in
     -c) cp "$last" "${output:-${last%.scm}.c}" ;;
-    -link) echo "/* made by Tower's stand-in for gsc */" > "$output" ;;
-    -obj) cp "$last" "${output:-${last%.c}.o}" ;;
+    -link)
+        echo "/* made by Tower's stand-in for gsc */" > "$output"
+        case $last in *.scm) cp "$last" "${last%.scm}.c" ;; esac ;;     # a whole program in one file: gsc compiles that, too
+    -obj)
+        for file in $files; do
+            to=${output:-${file%.c}.o}
+            cp "$file" "$to"; [ -z "$cc" ] || echo ";cc-options:$cc" >> "$to"       # for gcc
+        done ;;
     load)
         [ -z "$GERBIL_TOWER_NO_CODE" ] || exit 0
         for=${GERBIL_TOWER_FOR:-$(readlink "/proc/$PPID/exe")}

@@ -361,7 +361,15 @@ def foreign_definition(x):              # is x one, for the top level?
 def top(x, out):
     if not isinstance(x, list) or not x:
         return
-    if foreign_definition(x) or x == ["include", '"~~lib/_gambit#.scm"']:       # those macros of Gambit are procedures of (gambit)
+    if x[0] == "include" and x[1].endswith('.scm"') and os.path.exists(c_text(x[1])):       # gxc -full-program-optimization
+        for y in parse(source(c_text(x[1]))):
+            top(y, out)
+        return
+    if x == ["gerbil-main"]:             # how such a program starts
+        out.append("(|##run-main| gerbil-main)")
+        used.add("gerbil-main")
+        return
+    if x[0] == "##namespace" or foreign_definition(x) or x == ["include", '"~~lib/_gambit#.scm"']:       # those macros of Gambit are procedures of (gambit)
         return
     if x[0] == "define" and isinstance(x[1], list):
         x = ["define", x[1][0], ["lambda", x[1][1:]] + x[2:]]
@@ -397,6 +405,10 @@ def top(x, out):
         out.append(expression(x))
 
 
+def source(f):                          # vectors of numbers become expressions here
+    return re.sub(r"'#([fsu])(8|16|32|64)\(", lambda m: m[0] if m[1] + m[2] == "u8" else "(%s%svector " % (m[1], m[2]), open(f).read())
+
+
 def main():
     args = sys.argv[1:]
     verbose = args[0] == "-v" and bool(args.pop(0))
@@ -412,12 +424,11 @@ def main():
     exports.update(name(t[2] if isinstance(t, list) else t) for t in parse(open(args[0]).read())[0][2][1:])       # name or (rename inside name)
     out = c_code
     for f in args[1:]:
-        text = re.sub(r"'#([fsu])(8|16|32|64)\(", lambda m: m[0] if m[1] + m[2] == "u8" else "(%s%svector " % (m[1], m[2]), open(f).read())
         out.append(";;; " + f.split("/bootstrap/")[-1].split("/lib/")[-1])
         if keep:                        # a declaration holds to the end of its file
             out.append("(declare (safe))")
             note(out[-1])
-        for x in parse(text):
+        for x in parse(source(f)):
             top(x, out)
     if c_count or any(l.startswith("(host-declare") for l in out):
         out.insert(0, '(host-declare (c "#include \\"%s/gambit.h\\"\\n"))' % os.path.dirname(os.path.abspath(__file__)))

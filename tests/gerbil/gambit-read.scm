@@ -53,12 +53,13 @@
 (define (|##call-with-input-file| x f) (call-with-input-file x f))
 (define (close-port p)
   (cond ((process-of p) => (lambda (x) (if (process-input x) (r7:close-port (process-input x))) (if (process-output x) (r7:close-port (process-output x))) (forget-process! p)))
+        ((macro-raw-device-port? p) (close-raw-device! p))
         ((not (source? p)) (r7:close-port p))))
 (define (close-output-port p) (if (and (r7:input-port? p) (process-of p)) (let ((input (process-input (process-of p)))) (if input (r7:close-port input))) (r7:close-output-port p)))
 (define (close-input-port p) (close-port p))
 (define (|##close-port| p) (close-port p))
 (define (input-port? x) (or (source? x) (r7:input-port? x)))
-(define (port? x) (or (source? x) (r7:port? x)))
+(define (port? x) (or (source? x) (macro-raw-device-port? x) (r7:port? x)))
 
 ;; ---- What the reader knows while it reads
 (define-own-structure macro-type-readenv (new-readenv port readtable wrapper unwrapper script-line case labels container filepos cont) readenv?

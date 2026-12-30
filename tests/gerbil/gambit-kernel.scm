@@ -118,7 +118,6 @@
 (define-own-structure macro-type-condvar (new-condition-variable name of) condition-variable? (1 condition-variable-name set-condition-variable-name!) (2 condition-variable-of set-condition-variable-of!))
 (define (make-condition-variable . name) (new-condition-variable (if (pair? name) (car name) #f) (s18:make-condition-variable)))
 (define (condition-variable-broadcast! c) (s18:condition-variable-broadcast! (condition-variable-of c)))
-(define (thread-group? x) #f)
 (define (actor-thread? x) (and (thread? x) (thread-actor x) #t))
 (define (actor-thread-state t) (vector-ref (thread-actor t) 0))
 (define (actor-thread-state-set! t x) (vector-set! (thread-actor t) 0 x))

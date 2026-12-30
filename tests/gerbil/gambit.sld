@@ -48,6 +48,10 @@
     macro-type-mutex macro-type-object-port macro-type-port macro-type-processor macro-type-raw-device-port macro-type-readenv macro-type-readtable
     macro-type-socket-info macro-type-string-port macro-type-table macro-type-tcp-server-port macro-type-tgroup macro-type-thread macro-type-time
     macro-type-u8vector-port macro-type-udp-port macro-type-vector-port macro-type-vm macro-type-writeenv macro-unused-obj make-condition-variable mutex? port?
+    thread-group-name thread-group-parent thread-group-specific thread-group-specific-set! thread-group->thread-list thread-group->thread-group-list
+    macro-raw-device-port? macro-raw-device-port-id macro-raw-device-port-type macro-raw-device-port-specific macro-raw-device-port-rdevice-condvar macro-raw-device-port-wdevice-condvar
+    macro-port-name macro-direction-in macro-direction-out macro-direction-inout |##make-psettings| |##psettings->device-flags| |##fail-check-settings|
+    |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!|
     strings->bytes random-integer reverse! subvector-move! thread-group? thread? |##c-code| |##call-with-current-continuation| |##char->integer| |##char<=?| |##char>=?| |##closure?|
     |##current-time-point| |##default-user-interrupt-handler| |##dynamic-wind| |##f64vector-ref| |##fleqv?-hash| |##force-out-of-line| |##fx*?| |##fx+?| |##fx-?|
     |##fxnot| |##fxpositive?| |##fxquotient| |##gc-hash-table-allocate| |##gc-hash-table-for-each| |##gc-hash-table-ref| |##gc-hash-table-rehash!|
@@ -118,12 +122,12 @@
           (prefix (only (scheme base) call/cc make-parameter) r7:)
           (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (rename (except (scheme file) file-exists? call-with-input-file call-with-output-file delete-file) (open-output-file r7:open-output-file) (open-input-file r7:open-input-file)) (scheme inexact) (scheme time)
           (scheme case-lambda) (prefix (only (scheme write) write display) r7:) (scheme process-context)
-          (only (srfi 1) any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second) (only (srfi 133) vector-any vector-every vector-fold vector-fold-right)
+          (only (srfi 1) any append-map concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second) (only (srfi 133) vector-any vector-every vector-fold vector-fold-right)
           (srfi 69) (only (srfi 160 f64) f64vector f64vector? f64vector-length f64vector-ref list->f64vector f64vector-set! make-f64vector f64vector-swap!) (only (scheme time) current-jiffy jiffies-per-second) (scheme inexact) (only (srfi 18) current-time time? time->seconds seconds->time)
           (prefix (only (srfi 18) current-thread make-thread thread-start! thread-join! thread-yield! thread-sleep! thread-terminate! thread-specific thread-specific-set! make-mutex mutex-lock!
                         mutex-unlock! mutex-state make-condition-variable condition-variable-signal! condition-variable-broadcast!) s18:)
           (rename (only (srfi 151) bitwise-not bit-set? first-set-bit integer-length) (bitwise-not integer:not) (bit-set? integer:bit-set?) (first-set-bit integer:first-set-bit) (integer-length integer:length)) (only (srfi 1) last-pair)
-          (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock!) t:)
+          (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock! current-thread thread-interrupt! wait-for-input wait-for-output) t:)
           (only (tower host) define-host host-declare) (prefix (only (scheme eval) eval) r7:) (prefix (only (scheme load) load) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
           (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %dynamic-binding %with-binding
@@ -141,4 +145,5 @@
   (include "gambit-read.scm")
   (include "gambit-eval.scm")
   (include "gambit-more.scm")
-  (include "gambit-library.scm"))
+  (include "gambit-library.scm")
+  (include "gambit-devices.scm"))

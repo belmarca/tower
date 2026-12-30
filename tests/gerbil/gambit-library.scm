@@ -257,6 +257,6 @@
 (define (|##current-vm-processor-count|) (processors))
 (define-host (processors) int (c "sysconf(_SC_NPROCESSORS_ONLN)"))
 (define (|##cpu-count|) (processors))
-(define (|##stderr-port|) (current-error-port))
+(define |##stderr-port| (current-error-port))
 (define setenv (case-lambda ((name) (remove-variable name)) ((name value) (set-variable name value #t))))
 (define-host (remove-variable (name string)) int (c "unsetenv(name)"))
