@@ -535,7 +535,8 @@ if [ -n "$loadable" ]; then             # a shared object for programs built --w
     case $input in *.c) fail "--loadable-module compiles Scheme, not C" ;; esac
     [ -z "$only_c$debug$steps$whole$host" ] && [ -n "$output" ] || fail "usage: tower --loadable-module module.scm -o file"
     check_built
-    export OPT="${OPT:--O2}" CFLAGS="$CFLAGS$define" LDFLAGS="$LDFLAGS$link"
+    # -O3 as for a program's own code in one file: with -O2 its direct recursions are not unrolled (ack took 1.7 times as long)
+    export OPT="${OPT:--O3}" CFLAGS="$CFLAGS$define" LDFLAGS="$LDFLAGS$link"
     exec "$compiler" "$input" $options --native-abi "$(native_abi)" --library "$root/lib/" -o "$output"
 fi
 if [ -n "$only_c" ]; then
