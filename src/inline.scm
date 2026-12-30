@@ -16,6 +16,7 @@
 (define once-limit 200)                  ; of one that has a single call
 (define inline-limit-here 400)           ; all that comes into one procedure
 (define inline-budget 0)
+(define keep-procedures? #f)             ; --cold: what is in place of its call cannot go to the second file
 (define already-inlined '())             ; ((call label . what took its place) ...), of this procedure: loops are gone through several times
 
 ;; ---- How often is each procedure called, and used as a value? -----------------------------------------
@@ -94,6 +95,7 @@
 (define (procedure-to-inline f tail?)
   (let ((k (and places? (not searching?) (pair? f) (eq? (car f) 'known) (table-ref procedure-notes (cadr f) #f))))
     (and k
+         (not keep-procedures?)
          (not (eq? (cadr f) this-label))
          (not (table-ref clause-entries (cadr f) #f)) (not (table-ref clause-of (cadr f) #f))
          (not (rare-operation? (cadr f)))
