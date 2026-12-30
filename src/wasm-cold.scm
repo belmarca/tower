@@ -89,7 +89,9 @@
     (if space (substring function-name 0 (+ from space)) function-name)))
 
 (define (wasm-cold-reset!)
-  (if wasm-files-list (wasm-read-files) (set! wasm-file-names '()))
+  (if wasm-files-list (wasm-read-files) (begin (set! wasm-file-names '()) (set! wasm-unit-files (make-table)) (set! wasm-file-after (make-table))))
+  (if wasm-lazy-unit                     ; %eval-unit: src/lazy-eval.scm
+      (begin (table-set! wasm-file-after "eval" '()) (table-set! wasm-unit-files wasm-lazy-unit "eval")))
   (set! wasm-calls-of (make-table)) (set! wasm-refs-of (make-table)) (set! wasm-rooted '()) (set! wasm-recorded '()) (set! wasm-recorded-number (make-table)))
 
 ;; Called by wasm-define-function!: what was added to wasm-late-calls while f was assembled.
