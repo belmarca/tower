@@ -1,7 +1,7 @@
 // gerbil web, a prototype, in JavaScript alone: no Gerbil, gxc, gsc or C compiler on the machine.
 //
 //     node web.mjs build [project] [-o dist] --runtime DIR --std DIR
-//     node web.mjs serve [project] [--port 8080] --runtime DIR --std DIR
+//     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] --runtime DIR --std DIR
 //
 // The project is a folder with index.html; its <script type="module" src="X"> is the app. What X imports of .ss files are the modules that the app
 // starts with; its other imports stay JavaScript. gerbil-scheme compiles the modules (gerbil-loader's compile, with its cache), link() of
@@ -11,6 +11,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
+import net from "node:net";
+import os from "node:os";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
@@ -18,7 +20,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
 const usage = () => {
-    console.error("usage: gerbil web build [project] [-o dist] --runtime DIR --std DIR\n       gerbil web serve [project] [--port N] --runtime DIR --std DIR");
+    console.error("usage: gerbil web build [project] [-o dist] --runtime DIR --std DIR\n       gerbil web serve [project] [--port N] [--host H] --runtime DIR --std DIR");
     process.exit(2);
 };
 
@@ -32,6 +34,31 @@ function packageOf(project, name) {
 async function load(project, name, file) {
     const dir = packageOf(project, name);
     return { dir, module: await import(pathToFileURL(path.join(dir, file)).href) };
+}
+
+// Is file, every link in its path followed, the folder dir or in it?
+function inside(dir, file) {
+    const to = path.relative(fs.realpathSync(dir), fs.realpathSync(file));
+    return to !== ".." && !to.startsWith(".." + path.sep) && !path.isAbsolute(to);
+}
+// The files of public/, which go to dist as they are: [name there, file]. A link that leads out of public/, or public/ out of the project, is left
+// out, and leftOut hears of it: what is published or served is what is in that folder.
+function publicFiles(project, leftOut = () => {}) {
+    const root = path.join(project, "public"), found = [], seen = new Set();
+    const walk = (dir, prefix) => {
+        for (const name of fs.readdirSync(dir).sort()) {
+            const file = path.join(dir, name), stat = fs.statSync(file, { throwIfNoEntry: false });
+            if (!stat) continue;
+            if (!inside(root, file)) { leftOut(file); continue; }
+            if (stat.isFile()) found.push([prefix + name, file]);
+            else if (stat.isDirectory() && !seen.has(fs.realpathSync(file))) { seen.add(fs.realpathSync(file)); walk(file, prefix + name + "/"); }
+        }
+    };
+    if (fs.existsSync(root)) {
+        if (inside(project, root)) walk(root, "");
+        else leftOut(root);
+    }
+    return found;
 }
 
 // A build reads files and writes dist. What it read and wrote is noted with one digest, so that a build with nothing changed does nothing: the
@@ -48,10 +75,7 @@ function digestOf(project, options, files) {
         const stat = fs.statSync(path.join(packageOf(project, "@mighty-gerbils/tower"), file));
         add(file, `${stat.size} ${stat.mtimeMs}`);
     }
-    const open = path.join(project, "public");
-    if (fs.existsSync(open))
-        for (const name of fs.readdirSync(open, { recursive: true }).sort())
-            if (fs.statSync(path.join(open, name)).isFile()) add("public/" + name, read(path.join(open, name)));
+    for (const [name, file] of publicFiles(project)) add("public/" + name, read(file));
     for (const file of files) add(file, read(file));
     return hash.digest("hex");
 }
@@ -147,7 +171,8 @@ async function build(project, dist, options, read = new Set(), serving = false) 
     fs.rmSync(dist, { recursive: true, force: true });
     fs.mkdirSync(dist, { recursive: true });
     const write = (name, bytes) => { fs.mkdirSync(path.dirname(path.join(dist, name)), { recursive: true }); fs.writeFileSync(path.join(dist, name), bytes); };
-    if (fs.existsSync(path.join(project, "public"))) fs.cpSync(path.join(project, "public"), dist, { recursive: true });
+    for (const [name, file] of publicFiles(project, file => console.error(`gerbil web: warning: ${file} leads out of public/: left out`)))
+        write(name, fs.readFileSync(file));
     for (const f of result.files) write(f.fileName, f.source);
     write("tower.js", fs.readFileSync(path.join(tower.dir, "dist/tower.js")));
 
@@ -155,7 +180,7 @@ async function build(project, dist, options, read = new Set(), serving = false) 
     const copied = new Set();
     const copy = file => {
         const name = path.relative(project, file).split(path.sep).join("/");
-        if (name.startsWith("..")) throw new Error(`gerbil web: ${file} is not in the project`);
+        if (name.startsWith("..") || !inside(project, file)) throw new Error(`gerbil web: ${file} is not in the project`);
         if (!copied.has(file)) {
             copied.add(file);
             const bytes = fs.readFileSync(file);
@@ -231,15 +256,14 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
                 ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".txt": "text/plain" };
 
 // The page is served from memory, so that a request never meets a build half written: after a failed one, what the last good one made
-async function serve(project, options, port) {
+async function serve(project, options, port, host) {
     const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), pages = new Set(), read = new Set();
     let files = new Map(), error = null, seen;
     const tell = () => { for (const page of pages) page.write(`data: ${JSON.stringify(error)}\n\n`); };
     // Each file that the last builds read, and those of public/, with its time and size: looked at 5 times a second, which works everywhere,
     // also where an editor saves by renaming
     const state = () => {
-        const list = [...read], open = path.join(project, "public");
-        if (fs.existsSync(open)) list.push(...fs.readdirSync(open, { recursive: true }).map(name => path.join(open, name)));
+        const list = [...read, ...publicFiles(project).map(([, file]) => file)];
         return new Map(list.map(file => {
             const stat = fs.statSync(file, { throwIfNoEntry: false });
             return [file, stat ? `${stat.mtimeMs} ${stat.size}` : ""];
@@ -263,8 +287,22 @@ async function serve(project, options, port) {
         for (const [file, at] of seen) if (parseFloat(at) > clock) seen.set(file, "?");
         tell();
     };
+    // Only requests that name this server: a page of another site whose name points here (DNS rebinding) sends its own name, and gets nothing.
+    // Where all addresses are served, any address as a number, and the machine's name.
+    const everywhere = host === "0.0.0.0" || host === "::";
+    const names = new Set(["localhost", "127.0.0.1", "[::1]", (net.isIPv6(host) ? `[${host}]` : host).toLowerCase(),
+        ...(everywhere ? [os.hostname().toLowerCase()] : [])]);
+    const ours = asked => {
+        const m = /^(\[[^\]]*\]|[^:\[\]]*)(?::(\d+))?$/.exec(asked ?? "");
+        if (!m || Number(m[2] ?? 80) !== server.address().port) return false;
+        const name = m[1].toLowerCase();
+        return names.has(name) || everywhere && net.isIP(name.replace(/^\[|\]$/g, "")) > 0;
+    };
     const server = http.createServer((request, response) => {
-        const url = new URL(request.url, "http://localhost");
+        if (!ours(request.headers.host)) { response.writeHead(403).end("not this server's name"); return; }
+        let url, asked;
+        try { url = new URL(request.url, "http://localhost"); asked = decodeURIComponent(url.pathname); }
+        catch { response.writeHead(400).end("bad address"); return; }
         if (url.pathname === "/@gerbil-web") {
             response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
             response.write("retry: 500\n\n");
@@ -273,7 +311,8 @@ async function serve(project, options, port) {
             request.on("close", () => pages.delete(response));
             return;
         }
-        const name = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+        // only what the build wrote, by its name there: no path of the request is looked up in the file system
+        const name = asked === "/" ? "/index.html" : asked;
         let body = files.get(name);
         if (name === "/index.html") body = Buffer.from((body ?? "<!doctype html><body></body>").toString().replace(/<\/body>|$/, at => RELOAD + at));
         if (body === undefined) { response.writeHead(404).end("not found"); return; }
@@ -281,14 +320,15 @@ async function serve(project, options, port) {
         response.end(body);
     });
     await again();
-    // this machine only; the next port if that one is taken
+    // this machine only, unless --host says otherwise; the next port if that one is taken
     await new Promise((resolve, reject) => {
         let tries = 0;
-        server.on("error", e => e.code === "EADDRINUSE" && ++tries < 20 ? server.listen(++port, "127.0.0.1") : reject(e));
+        server.on("error", e => e.code === "EADDRINUSE" && ++tries < 20 ? server.listen(++port, host) : reject(e));
         server.on("listening", resolve);
-        server.listen(port, "127.0.0.1");
+        server.listen(port, host);
     });
-    console.log(`http://127.0.0.1:${server.address().port}/`);
+    const at = everywhere ? "127.0.0.1" : net.isIPv6(host) ? `[${host}]` : host;
+    console.log(`http://${at}:${server.address().port}/`);
     for (;;) {
         await new Promise(resolve => setTimeout(resolve, 200));
         const now = state();
@@ -301,10 +341,11 @@ async function serve(project, options, port) {
 }
 
 const args = process.argv.slice(2), options = {};
-let command, project = ".", dist, port = 8080;
+let command, project = ".", dist, port = 8080, host = "127.0.0.1";
 for (let i = 0; i < args.length; i++) {
     if (args[i] === "-o") dist = args[++i];
     else if (args[i] === "--port") port = Number(args[++i]);
+    else if (args[i] === "--host") host = args[++i];
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
     else project = args[i];
@@ -313,7 +354,7 @@ if (command !== "build" && command !== "serve" || !options.runtime || !options.s
 project = path.resolve(project);
 process.chdir(project);                 // the compiler keeps its cache in the node_modules of the folder that we are in
 try {
-    if (command === "serve") await serve(project, options, port);
+    if (command === "serve") await serve(project, options, port, host);
     else await build(project, path.resolve(dist ?? "dist"), options);
 } catch (e) { console.error(e.message); process.exit(1); }
 process.exit(0);
