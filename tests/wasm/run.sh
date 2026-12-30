@@ -311,8 +311,11 @@ command -v node >/dev/null && (
     TOWER_FAIL_WHAT='/js[^/]*\.wasm$' TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=503 TOWER_FETCHES=1 timeout 60 node --no-warnings tests/wasm/page.js "$loader" "$d/base.wasm" "$d" >"$d/got" 2>"$d/asked" &&
         diff tests/wasm/modules-js.out "$d/got" && [ "$(grep -c '^fetched ' "$d/asked")" -ge 2 ] || { cat "$d/asked"; exit 1; }
     # in a real page, where import() loads the script file: tried again after a 503, never run twice (BROWSER; without one, not tested)
-    ! command -v "${BROWSER:-chromium}" >/dev/null || python3 -I tests/wasm/bodies-retry.py "${BROWSER:-chromium}" "$d" "$PWD/tests/wasm/modules-js.out" || exit 1
+    if command -v "${BROWSER:-chromium}" >/dev/null; then python3 -I tests/wasm/bodies-retry.py "${BROWSER:-chromium}" "$d" "$PWD/tests/wasm/modules-js.out" || exit 1
+    else : >"$d/no-browser"; fi
 ) >"$tmp/modules-js.said" 2>&1 && echo "tests/wasm/modules-js.scm: ok" || { echo "tests/wasm/modules-js.scm: FAILED"; head -20 "$tmp/modules-js.said"; tail -n 5 "$tmp/modules-js/log"; : >"$tmp/failed"; }
+if [ -e "$tmp/modules-js/no-browser" ]; then echo "skipped: no browser (tests/wasm/bodies-retry.py)"
+elif command -v "${BROWSER:-chromium}" >/dev/null; then echo "tests/wasm/bodies-retry.py in ${BROWSER:-chromium}: run"; fi
 
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
 (
