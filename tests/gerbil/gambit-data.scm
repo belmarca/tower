@@ -192,7 +192,7 @@
 (define (keyword->string k) (if (keyword? k) (%keyword->string k) (raise-type-error 'KEYWORD 'keyword->string (list k) 1)))
 (define (keyword-hash k) (hash-of-text (keyword->string k)))
 (define (string->uninterned-keyword s) (make-%keyword (string-copy s)))
-(define (|##find-interned-keyword| s) (tower:table-ref %keywords (string->utf8 s) #f))
+(define (|##find-interned-keyword| s) (%find-keyword (string->utf8 s)))
 (define (uninterned-keyword? x) (and (keyword? x) (not (eq? x (|##find-interned-keyword| (keyword->string x))))))
 (define (string->uninterned-symbol s . hash) (tower:make-symbol (string->utf8 s)))
 (define (uninterned-symbol? x) (and (symbol? x) (not (eq? x (string->symbol (symbol->string x))))))

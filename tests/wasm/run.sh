@@ -333,6 +333,19 @@ command -v node >/dev/null && (
         done
     done
 ) && echo "tests/wasm/cold-data.scm: ok" || { echo "tests/wasm/cold-data.scm: FAILED"; tail -n 5 "$tmp/cold-data/log"; : >"$tmp/failed"; }
+# Strings and keywords as static data: changed, collected, looked up by name; with one file and with the cold procedures in a second one
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/static-literals; mkdir -p "$d" &&
+        build/tower-r7rs --gambit tests/gerbil/static-literals.scm --library lib/ --wasm -o "$d/one.wasm" 2>"$d/log" &&
+        build/tower-r7rs --gambit tests/gerbil/static-literals.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null &&
+        build/tower-r7rs --gambit tests/gerbil/static-literals.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    node "$loader" "$d/one.wasm" x | same tests/gerbil/static-literals.out || exit 1
+    for how in "node $loader" "env TOWER_COLD_ASYNC=1 node $loader"; do
+        timeout 60 $how "$d/split.wasm" x | same tests/gerbil/static-literals.out || exit 1
+    done
+) && echo "tests/gerbil/static-literals.scm: ok" || { echo "tests/gerbil/static-literals.scm: FAILED"; tail -n 5 "$tmp/static-literals/log"; : >"$tmp/failed"; }
 # A fetch of the second file that fails once: an error, and the next call fetches again. A page fetches it at once: a failure that nobody waits for is no error. With TOWER_LAZY it fetches when needed.
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

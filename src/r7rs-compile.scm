@@ -91,7 +91,8 @@
            library)))
 ;; %static-keywords of lib/r7rs/data.scm: all that are in static data.
 (define (%static-keyword-items)
-  (if (null? static-keywords) '() (list (list 'set-global! '%static-keywords (list 'quote (list->vector (reverse static-keywords)))))))
+  (if (null? static-keywords) '()      ; first in the program: what is not a definition is dropped among the literals
+      (list (list 'call (list 'global '%set-static-keywords!) (list 'quote (list->vector (reverse static-keywords)))))))
 
 (set! literal
   (lambda (x)
@@ -539,8 +540,8 @@
         (when wasm-side-module
           (set! module-items (split-clauses (at-run-time items))))
         (f (%with-static-types library)
-           (append (%static-keyword-items) (%literal-table-items literal-texts) (%literal-table-items literal-keywords) (reverse literal-items))
-           (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
+           (append (%literal-table-items literal-texts) (%literal-table-items literal-keywords) (reverse literal-items))
+           (append (%static-keyword-items) (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
                    (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '())
                    (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
            (delete-duplicates (append (kept-for-others (append library theirs items))

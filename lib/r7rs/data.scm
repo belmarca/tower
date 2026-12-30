@@ -126,9 +126,15 @@
 (define %keywords-lock (new-mutex))
 ;; For WebAssembly the program's keywords are static data: a vector of them, until somebody asks for a keyword by name (src/r7rs-compile.scm).
 (define %static-keywords #f)
+(define (%set-static-keywords! v) (set! %static-keywords v))
 (define (%enter-static-keywords!)
   (vector-for-each (lambda (k) (table-set! %keywords (text->utf8 (%keyword-text k)) k)) %static-keywords)
   (set! %static-keywords #f))
+;; The keyword of that name (its bytes) if there is one; makes none.
+(define (%find-keyword name)
+  (with-mutex %keywords-lock
+    (if %static-keywords (%enter-static-keywords!))
+    (table-ref %keywords name #f)))
 (define (%string->keyword t)
   (let ((name (text->utf8 t)))
     (with-mutex %keywords-lock
