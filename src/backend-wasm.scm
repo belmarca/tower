@@ -220,7 +220,18 @@
     (or (table-ref wasm-frame-name-words key #f)
         (let ((word (info-constant! names))) (table-set! wasm-frame-name-words key word) word))))
 (define (wasm-note-frame! f vars line origin)
-  (wasm-among-descriptions (lambda () (wasm-note-function! f (origin-data origin line) (wasm-names-constant! (names-of-frame vars))))))
+  (if wasm-quiet? (wasm-note-function! f this-info wasm-no-names)
+      (wasm-among-descriptions (lambda () (wasm-note-function! f (origin-data origin line) (wasm-names-constant! (names-of-frame vars)))))))
+;; --lazy-eval: the descriptions are all in the first file, and those of the eval file's procedures, which show only how eval works inside,
+;; would be most of them. So they share one that says nothing.
+(define wasm-quiet? #f)                  ; is this procedure one of those?
+(define wasm-quiet-description #f)
+(define (wasm-describe! label info)
+  (set! wasm-quiet? (and wasm-lazy-unit (equal? (table-ref procedure-units (symbol->string label) #f) wasm-lazy-unit)))
+  (cond ((not wasm-quiet?) (wasm-among-descriptions (lambda () (describe-procedure! info))))
+        (wasm-quiet-description (set! this-info wasm-quiet-description) (set! info-by-line '()))
+        (else (wasm-among-descriptions (lambda () (describe-procedure! (list 'eval (cadr info) (caddr info) (cons #f #f)))))
+              (set! wasm-quiet-description this-info))))
 
 ;; Who is to blame if something fails here: #f, this procedure; (origin spot ...), see `placed' in lower.scm; or (tree . tree), a word
 (define wasm-blamed #f)
@@ -230,7 +241,7 @@
         ((eq? (car wasm-blamed) 'tree) (cdr wasm-blamed))
         (else (description (wasm-among-descriptions (lambda () (origin-data (cdr wasm-blamed) #f)))))))
 (define (wasm-with-blame who f) (let ((before wasm-blamed)) (set! wasm-blamed who) (let ((result (f))) (set! wasm-blamed before) result)))
-(define (wasm-with-origin origin f) (if (pair? origin) (wasm-with-blame (cons 'origin origin) f) (f)))
+(define (wasm-with-origin origin f) (if (and (pair? origin) (not wasm-quiet?)) (wasm-with-blame (cons 'origin origin) f) (f)))
 
 (define (wasm-code-table-rows)                ; one for each slot: (description . names), words of the image; (1 . 0); or #f
   (define rows (make-vector wasm-slot-count #f))
@@ -875,7 +886,7 @@
      (set! with-clauses '()) (set! clause? (table-has? clause-of label)) (set! captured-by-all (if clause? nfree 0))
      (table-clear! join-costs) (table-clear! join-heaps)
      (set! credit #f)
-     (wasm-among-descriptions (lambda () (describe-procedure! info)))
+     (wasm-describe! label info)
      (table-set! wasm-descriptions label this-info)
      (if (not (table-ref clause-entries label #f))         ; nobody calls that directly
          (let ((body (annotate-live body)) (f (wasm-entry-function label)))
@@ -927,7 +938,7 @@
   (set! array-of-closures (image-data c-image))
   (set! image-noted-array (and (wasm-moving?) (image-data c-image))) (set! image-starts '())
   (forget-inlined!)
-  (set! image-names-later? (and no-eval? (not wasm-with-modules?) (not wasm-side-module)))
+  (set! image-names-later? (and no-eval? (not wasm-with-modules?) (not wasm-side-module) (not wasm-lazy-unit)))
   (set! image-mentioned (make-table)) (set! image-unnamed '()) (set! wasm-assigned (make-table))
   (set! image-described (make-table)) (set! image-described-symbols '()) (set! wasm-names-from 0) (set! wasm-names-to 0)
   (set! image-described-array #f)
@@ -936,6 +947,7 @@
   (if (not (or wasm-with-modules? wasm-side-module)) (set! image-described-array wasm-info))
   (set! image-described-strings (and (wasm-debug-apart?) (make-table)))
   (set! wasm-no-names (wasm-among-descriptions (lambda () (info-constant! '()))))
+  (set! wasm-quiet? #f) (set! wasm-quiet-description #f)
   (set! wasm-entries (make-table)) (set! wasm-general (make-table)) (set! wasm-named (make-table))
   (set! wasm-rest-labels (make-table)) (set! wasm-parameter-counts (make-table)) (set! wasm-retries (make-table))
   (set! wasm-todo '()) (set! missing-in-wasm '()) (set! low-level? #f)

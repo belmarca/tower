@@ -535,9 +535,12 @@
                           (if evaluates? (say-eval-stays (list (cons "the program" "eval"))) (set! no-eval? #t))))
              (stubs? (and with-eval? no-eval? evaluates?))
              (later? (and wasm-eval-file evaluates?))                          ; --eval-on-demand: the program gets stubs
+             (lazy? (and wasm? wasm-lazy-eval? with-eval? evaluates? (not later?) (not wasm-side-module)))   ; --lazy-eval: see lazy-eval-item
              ;; For that we need to know what eval.scm assigns, and in the second file we need only it.
              (real-eval (if (or later? (and wasm-side-module evaluates?)) (r7rs-library-file "eval.scm" 'in-program) '()))
+             (unit-items (if lazy? (append (r7rs-library-file "eval.scm" 'in-program) (r7rs-library-file "eval-constants.scm" 'in-program)) '()))
              (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
+                               (lazy? (r7rs-library-file "eval-lazy.scm" 'in-program))
                                (later? (cons (list 'define '%eval-file (list 'quote wasm-eval-file))
                                              (r7rs-library-file "eval-on-demand.scm" 'in-program)))
                                ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
@@ -547,13 +550,23 @@
         (note-program! main (append library-items items))
         ;; From here on, "evaluates" means that code made at run time may ask for anything.
         (if (and with-eval? no-eval?) (set! evaluates? #f))
+        ;; With --lazy-eval the program itself is compiled as with --no-eval, and all that eval needs is one more procedure, in a file of its own.
+        (when lazy?
+          (set! evaluates? #f)
+          (set! eval-items (append eval-items
+                                   (list (lazy-eval-item library theirs (append eval-items items) unit-items
+                                                         (lazy-contents forms theirs items main)
+                                                         ;; %exit-to and the like: what the forms of evaluated code expand into
+                                                         (delete-duplicates (append (defined-names theirs) (standard-globals) r7rs-internal-names))
+                                                         (remove (lambda (name) (string-prefix? "%" (symbol-name name)))
+                                                                 (delete-duplicates (defined-names items))))))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (when (or later? (and wasm-side-module evaluates?))
           (set! eval-part (append real-eval
                                   (if wasm? '((set-global! interpreter-targets (quote (js wasm)))) '())
                                   (list (what-we-contain forms items theirs main)))))
         (when later? (set! evaluates? #f) (set! kept-names '()))
-        (set! optional-names (if evaluates? '() (defined-names (if (or later? (and with-eval? no-eval?)) (append theirs items) theirs))))
+        (set! optional-names (if evaluates? '() (defined-names (if (or later? lazy? (and with-eval? no-eval?)) (append theirs items) theirs))))
         (set! module-theirs theirs)
         (if (and wasm-side-module evaluates? with-eval?) (set! theirs-and-items (append theirs (split-clauses (at-run-time items)))))
         (when wasm-side-module
@@ -564,7 +577,7 @@
                    (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '())
                    (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
            (delete-duplicates (append (kept-for-others (append library theirs items))
-                                      (cond ((or later? stubs? (null? eval-items)) '()) (else (append kept-names (standard-globals)))))))))))
+                                      (cond ((or later? lazy? stubs? (null? eval-items)) '()) (else (append kept-names (standard-globals)))))))))))
 
 ;; The names of --keep, all of which there must be: what is asked for and missing stops the build, not the program that runs.
 (define (kept-for-others items)
@@ -617,6 +630,14 @@
            (quote ,(if open-calls? '() (filter (lambda (name) (not (table-ref assigned name #f))) kept-names)))
            (quote ,(contents (if (null? imports) (usual-libraries) imports) own-syntax
                              (remove (lambda (x) (and (pair? x) (memq (car x) '(import define-library)))) forms))))))
+
+;; --lazy-eval: what eval is told. It sees of the program what it sees when all is in one file: its variables, of which it may not assign those
+;; that the program never does.
+(define (lazy-contents forms theirs items main)
+  (set! kept-names (delete-duplicates (defined-names (append theirs items))))
+  (let ((contents (what-we-contain forms items theirs main)))
+    (set! kept-names '())
+    contents))
 
 ;; There are no syntax objects at run time: the procedures for them are for transformers, and fail if the program calls them.
 (define (at-run-time items)
