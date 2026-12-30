@@ -39,6 +39,9 @@
 ;; what it is waiting for. And raising errors, what the compiler itself calls, and what the runtime calls, with what these call directly.
 (define wasm-raising '(%trap raise raise-continuable error))
 (define wasm-never-cold '(%detached %joined %on-error))
+;; This, and what only it leads to, may be cold though the rules above would keep it: the report of a deadlock shows every thread, with
+;; all that writing takes, and runs when nothing does.
+(define wasm-may-wait '("%report-deadlock"))
 
 ;; A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once it is loaded then; else there is an error,
 ;; which the call raises as any other. That is also so for a call of a sync function when the program is not in a call (src/host-js.scm).
@@ -61,7 +64,7 @@
   (define bodies (make-table))
   (define seen (make-table))
   (define (refer! name)
-    (if (and (table-ref candidates name #f) (not (table-ref seen name #f)))
+    (if (and (table-ref candidates name #f) (not (table-ref seen name #f)) (not (member name wasm-may-wait)))
         (begin (table-set! seen name #t)
                (let walk ((x (list-ref (table-ref bodies name #f) 5)))
                  (cond ((symbol? x) (if (not (memq x wasm-raising)) (refer! (symbol->string x))))
@@ -177,8 +180,10 @@
     (for-each (lambda (name) (table-set! never name #t)) (wasm-waiting-procedures candidates procs))
     (let visit ((l roots))
       (for-each (lambda (name)
-                  (if (not (table-ref never name #f))
-                      (begin (table-set! never name #t) (visit (table-ref callees name '())))))
+                  (if (not (or (table-ref never name #f) (member name wasm-may-wait)))
+                      (begin (table-set! never name #t)
+                             ;; The top level is no call that cannot wait: what it calls need not be there for that.
+                             (if (not (string=? name "%main")) (visit (table-ref callees name '()))))))
                 l))
     ;; the error path, with the lambdas in its procedures
     (let ((path (make-table)))

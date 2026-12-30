@@ -262,6 +262,9 @@ it is loaded then; else the call raises an error that names the procedure. So th
 error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
 call that JavaScript is given, only the profile can tell.
 
+The report of a deadlock, which shows every thread and runs when nothing does, may be cold all the same, with what only it leads to
+(`wasm-may-wait` in src/wasm-cold.scm). The top level of the program is not a call that cannot wait either: what it calls may be cold.
+
 So `--cold-record` notes which procedures run during a call from JavaScript (`!name` in the profile): those are never cold, even against a `-name`.
 A handler runs only when something fails, so no recording sees it: with a `!` procedure the lambdas lexically in it stay too (not those of `%main`), and so does the
 error path as a whole, `raise`, `with-exception-catcher` and the handlers, what they call and the lambdas in all of these. Record the clicks and other events whose handlers are `sync`. One that was not recorded and finds the second file not there raises an error in its
