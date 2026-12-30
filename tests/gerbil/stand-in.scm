@@ -48,8 +48,8 @@
 (define port (open-input-string "aλ\n€😀b"))
 (define (where) (list (input-port-line port) (input-port-column port) (input-port-char-position port)))
 (check 'read-char (let loop ((l '())) (let* ((p (peek-char port)) (c (read-char port))) (if (eof-object? c) (list (eof-object? p) (reverse l)) (loop (cons (list (eqv? p c) c (where)) l)))))
-       '(#t ((#t #\a (1 2 1)) (#t #\λ (1 3 3)) (#t #\newline (2 1 4)) (#t #\€ (2 2 7)) (#t #\😀 (2 3 11)) (#t #\b (2 4 12)))))
-(check 'at-the-end (list (eof-object? (read-char port)) (where)) '(#t (2 4 12)))
+       '(#t ((#t #\a (1 2 1)) (#t #\λ (1 3 2)) (#t #\newline (2 1 3)) (#t #\€ (2 2 4)) (#t #\😀 (2 3 5)) (#t #\b (2 4 6)))))
+(check 'at-the-end (list (eof-object? (read-char port)) (where)) '(#t (2 4 6)))
 (check 'read-char-of-current (parameterize ((current-input-port (open-input-string "xy"))) (let* ((a (read-char)) (b (peek-char))) (list a b (read-char)))) '(#\x #\y #\y))
 
 ;; ---- What is shrunk stays where it is

@@ -2,9 +2,10 @@
 ;;; which wraps it: that is how Gerbil gets syntax objects with places. The interface and the syntax are Gambit's (lib/_io.scm); the code is ours.
 
 ;; ---- Ports to read text from: bytes in UTF-8, all there from the beginning. A position is line + 65536 * column, both from 0.
-(define-record-type source (new-source bytes at line column name) source? (bytes source-bytes) (at source-at set-source-at!)
-  (line source-line set-source-line!) (column source-column set-source-column!) (name source-name))
-(define (bytes->source bytes name) (new-source bytes 0 0 0 name))
+(define-record-type source (new-source bytes at line column extra name) source? (bytes source-bytes) (at source-at set-source-at!)
+  (line source-line set-source-line!) (column source-column set-source-column!)
+  (extra source-extra set-source-extra!) (name source-name))       ; extra: how many bytes more than characters there were so far
+(define (bytes->source bytes name) (new-source bytes 0 0 0 0 name))
 (define (all-bytes port)
   (let loop ((l '())) (let ((b (read-bytevector 65536 port))) (if (eof-object? b) (apply bytevector-append (reverse l)) (loop (cons b l))))))
 (define (file->source path)
@@ -28,10 +29,16 @@
     (cond ((not b) (|##eof|)) ((< b 128) (k (integer->char b) (+ i 1))) ((< b 224) (more 2 (- b 192))) ((< b 240) (more 3 (- b 224))) (else (more 4 (- b 240))))))
 (define (next-of! s)                      ; ASCII without a closure: most characters are read here
   (let* ((i (source-at s)) (b (byte-at s i)))
-    (cond ((not (and b (< b 128))) (decode s (lambda (c next) (set-source-at! s next) (set-source-column! s (+ (source-column s) 1)) c)))
+    (cond ((not (and b (< b 128))) (decode s (lambda (c next) (set-source-extra! s (+ (source-extra s) (- next i 1))) (set-source-at! s next) (set-source-column! s (+ (source-column s) 1)) c)))
           ((= b 10) (set-source-at! s (+ i 1)) (set-source-line! s (+ (source-line s) 1)) (set-source-column! s 0) #\newline)
           (else (set-source-at! s (+ i 1)) (set-source-column! s (+ (source-column s) 1)) (integer->char b)))))
 (define (position s) (+ (source-line s) (* 65536 (source-column s))))
+;; The same as Gambit's ports count it, for std/text/parser/ebnf: lines, characters, and characters before this line. All of a source is in its buffer.
+(define (macro-character-input-port? p) (or (source? p) (and (r7:input-port? p) (not (r7:binary-port? p)))))
+(define (macro-character-port-rlines p) (source-line (source-of p)))
+(define (macro-character-port-rchars p) (let ((s (source-of p))) (- (source-at s) (source-extra s))))
+(define (macro-character-port-rlo p) 0)
+(define (macro-character-port-rcurline p) (- (macro-character-port-rchars p) (source-column (source-of p))))
 
 (define (port-of l) (if (pair? l) (let ((p (car l))) (if (source? p) p (hash-table-ref/default adopted p p))) (current-input-port)))
 (define (read-char-of p) (let ((p (hash-table-ref/default adopted p p))) (if (source? p) (next-of! p) (r7:read-char p))))

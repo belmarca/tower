@@ -116,7 +116,7 @@
 (define (call-with-input-u8vector v f) (f (open-input-bytevector v)))
 (define (input-port-line p) (+ (source-line p) 1))
 (define (input-port-column p) (+ (source-column p) 1))
-(define (input-port-char-position p) (source-at p))        ; in bytes
+(define (input-port-char-position p) (macro-character-port-rchars p))
 (define (tty? p) #f)
 (define (console-port) (current-output-port))
 (define (|##serial-number->object| n . default)
@@ -234,11 +234,6 @@
     (mutex-unlock! (macro-mailbox-mutex mb))))
 
 ;; ---- Looking inside
-(define (macro-character-input-port? p) (or (source? p) (and (r7:input-port? p) (not (r7:binary-port? p)))))
-(define (macro-character-port-rlines p) (source-line p))
-(define (macro-character-port-rchars p) (source-at p))             ; in bytes, as input-port-char-position
-(define (macro-character-port-rlo p) 0)
-(define (macro-character-port-rcurline p) (- (source-at p) (source-column p)))
 (define (|##global-var?| name) (r7:call/cc (lambda (k) (with-exception-handler (lambda (e) (k #f)) (lambda () (evaluate name) #t)))))
 (define (|##make-global-var| name) name)
 (define (|##global-var-ref| name) (evaluate name))

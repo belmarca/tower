@@ -177,7 +177,6 @@
   "    return process;"
   "}"))
 (define-host (start-process (text bytes) (arguments int) (variables int) (redirect int) (fd buffer)) int (c "start_process((const char *)text, arguments, variables, redirect, (int *)fd)"))
-(define-host (close-descriptor (fd int)) int (c "close(fd)"))
 (define arguments: (string->keyword "arguments"))
 (define directory: (string->keyword "directory"))
 (define environment: (string->keyword "environment"))
