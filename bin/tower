@@ -117,8 +117,10 @@ only_copying() { ! is_generational || fail "$1 works only with the copying colle
 choose_running_compiler() {
     is_generational && [ -z "$TOWER_COMPILER" ] || return 0
     compiler=$compiler-generational
-    CFLAGS= OPT= LDFLAGS= JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$compiler")" >&2
+    CFLAGS= OPT= LDFLAGS= JOBS=${JOBS:-2} remake "build/$(basename "$compiler")"
 }
+# What is made when it is first needed. An installed Tower (make install) has no Makefile: it has only what was installed.
+remake() { [ -f "$root/Makefile" ] || fail "this is an installed Tower, which does not have $1: use one in its source tree"; make -s -C "$root" "$1" >&2; }
 check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
 
 # Programs that are recorded run in a compiler of their own, made the first time; for R7RS it is another one.
@@ -286,7 +288,7 @@ with_replay() {                         # core or r7rs, then its arguments
     only_copying "recording and replaying"
     case $1 in r7rs) replayer=$root/build/tower-r7rs-replay; pure ;; *) replayer=${TOWER_REPLAY:-$root/build/tower-replay} ;; esac
     shift
-    [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$replayer")" >&2
+    [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} remake "build/$(basename "$replayer")"
     CFLAGS="$CFLAGS -DREPLAY" exec "$replayer" --library "$root/lib/" $strictly $safely "$@"
 }
 language_of_log() {                     # it starts with what src/replay.scm has written
@@ -298,13 +300,17 @@ language_of_log() {                     # it starts with what src/replay.scm has
 case $TOWER_GC in ''|copying|generational) ;; *) fail "TOWER_GC is $TOWER_GC, not copying or generational" ;; esac
 if [ "$1" = --archive ]; then
     place=$root/build version=
+    # Installed, another version may be installed over this one: then what was compiled before must not be taken for its own.
+    [ -f "$root/Makefile" ] || version=$(cat "$root/build/version")
     [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || {       # where other installations may have put theirs
         mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); version=$(cat "$root/build/version"); }
     is_generational && collector=-generational || collector=
     options=$(echo "$CC $optimize $CFLAGS$version$TOWER_CHECK_TYPES$collector" | cksum | cut -d' ' -f1)
     case $2 in exact) with=-exact ;; *) with= ;; esac
     library=$place/$(basename "$compiler")$with-library-$options.a
-    outdated() { [ ! -f "$library.leaves" ] || [ ! "$library" -nt "$compiler" ] || [ ! "$library" -nt "$root/build/runtime.a" ]; }
+    # Installed, the name says which version it is for, and whoever copied it may not have kept the times of the files.
+    outdated() { [ ! -f "$library.leaves" ] || [ ! -f "$library" ] ||
+        { [ -f "$root/Makefile" ] && { [ ! "$library" -nt "$compiler" ] || [ ! "$library" -nt "$root/build/runtime.a" ]; }; }; }
     if outdated; then
         [ -w "$place" ] || fail "cannot write the compiled library in $place; TOWER_CACHE=directory chooses another place, --whole does without"
         # If several programs are compiled at once, one compiles the library, and the others wait for it. Without flock, each does it.
@@ -561,8 +567,8 @@ set_key "$frames $flags $link" vm.h word.h hostcall.h host.h
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
 runtime=$root/build/runtime$generational.a
-[ -z "$generational" ] || [ "$CFLAGS" != " -DGENERATIONAL=1" ] || { CFLAGS=; [ ! -w "$root/build" ] || make -s -C "$root" "build/runtime$generational.a" >&2; }
-[ -z "$steps" ] || { runtime=$root/build/explore.a; [ ! -w "$root/build" ] || make -s -C "$root" build/explore.a >&2; }
+[ -z "$generational" ] || [ "$CFLAGS" != " -DGENERATIONAL=1" ] || { CFLAGS=; [ ! -w "$root/build" ] || [ ! -f "$root/Makefile" ] || make -s -C "$root" "build/runtime$generational.a" >&2; }
+[ -z "$steps" ] || { runtime=$root/build/explore.a; [ ! -w "$root/build" ] || [ ! -f "$root/Makefile" ] || make -s -C "$root" build/explore.a >&2; }
 case $output in *.a) runtime= ;; esac
 if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then
     runtime=

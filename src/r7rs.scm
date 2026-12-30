@@ -724,7 +724,7 @@
                 (cond ((and (eq? (car x) 'declare) (pair? (cdr x)) (member '(not safe) (cdr x))) (set! unsafe? #t))
                       ((memq (car x) '(c-declare c-lambda c-define-type c-initialize)) (set! c? #t)))))
   (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each"))))))
-  ;; A file with C: what its static functions and macros are called holds only in it, see tests/gerbil/gambit-c.scm.
+  ;; A file with C: what its static functions and macros are called holds only in it, see lib/gambit/gambit-c.scm.
   (if c? (cons (list (string->symbol "##c-module")) forms) forms))
 (define (read-source-file path fold? . gambit)
   (let* ((gambit? (and (pair? gambit) (car gambit) #t))

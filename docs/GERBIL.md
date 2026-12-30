@@ -51,7 +51,7 @@ Gerbil's tools are not part of this, nor is loading machine code into a running 
 
 ## C in Gerbil programs
 
-`c-lambda`, `c-declare`, `c-define-type`, `c-initialize` and `##c-code` are Gambit's interface to C. With `tower --gambit` they are macros, of `tests/gerbil/gambit-c.scm`, that
+`c-lambda`, `c-declare`, `c-define-type`, `c-initialize` and `##c-code` are Gambit's interface to C. With `tower --gambit` they are macros, of `lib/gambit/gambit-c.scm`, that
 expand to the interface of Tower ([HOST.md](HOST.md)):
 
 ```scheme
@@ -60,7 +60,7 @@ expand to the interface of Tower ([HOST.md](HOST.md)):
 (define-host (|std/net/ssl/libssl#SSL_new| (___arg1 (maybe |SSL_CTX*|))) (maybe |SSL*|) (c "return SSL_new(___arg1);"))
 ```
 
-`tests/gerbil/gambit-c.scm` has the macros of Gambit that C code uses (`___BODY_AS`, `___FIX`...), for the values of Tower. Some differences remain visible in the translation:
+`lib/gambit/gambit-c.scm` has the macros of Gambit that C code uses (`___BODY_AS`, `___FIX`...), for the values of Tower. Some differences remain visible in the translation:
 
 - An integer of 64 bits crosses as two halves, since a fixnum has 61; a list of strings as their bytes, in one string.
 - All modules come into one file of C. So static functions and macros with the same name in two modules get different ones: every file that has C is a module.
@@ -101,7 +101,7 @@ expects to fail: most want write-ahead logs in SQLite, some processes or signals
 In WebAssembly the library is the one for Gerbil's target `js`, and its sources have JavaScript in them as text: `(##inline-host-expression "... @1@ ..." x)`. A program that
 is compiled has three kinds of these:
 
-- **Texts that we know** and do ourselves (`tests/gerbil/gambit-known.scm`): floats and doubles in bytes, a step of a hash and a few more. A call of a procedure, some 10 ns.
+- **Texts that we know** and do ourselves (`lib/gambit/gambit-known.scm`): floats and doubles in bytes, a step of a hash and a few more. A call of a procedure, some 10 ns.
   Arguments that Gerbil does not give them go to JavaScript as before, so errors are its errors. A text that Gerbil changes is simply not known any more.
   One thing is not as JavaScript has it there: a symbol or keyword that nothing has made is `#f` to `##find-interned-symbol`, as in Gambit, and is not made.
 - **Any other text** is a function in `prog.js`, one for each text, compiled with the program: no `new Function` when it runs, which many pages forbid. Some 130 ns a call.
@@ -118,15 +118,20 @@ a typed array (not those of 64 bits, which pass as they are), and an error of Ja
 function returns is waited for. The limits:
 
 - A `(js-sync p)` procedure can only be called during a call that the program makes, not from an event while it waits.
-- Nor during a call that has a bytevector among its arguments, which JavaScript gets without a copy: the error says that a define-host needs the flag
+- Nor during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
   `calls-back`. Pass a copy made in JavaScript, or call the procedure afterwards.
 - A program that JavaScript holds a procedure of does not end by itself.
 - Under `eval`, and for functions with `await` or `...`, each call is some microseconds.
 - A table is not made into an object of JavaScript, as Gambit does; it passes as it is.
-- A typed array from JavaScript is a copy, and so is one that JavaScript gets, except that of a `u8vector`.
+- A bytevector (`u8vector`) and a vector of numbers (`s8vector` to `u32vector`, `f32vector`, `f64vector`), also inside lists and vectors, go to
+  JavaScript as arrays of their own, never views of the program's memory, so JavaScript may keep them. What it writes during the call is in the vector
+  when the call returns or raises; what it writes until a promise that the call gave has settled is there when the program goes on, element by element,
+  so that what Scheme wrote elsewhere in it meanwhile stays. The copy of a bytevector costs some 7 us at 64 KB and 200 us at 1 MB. Gambit shares the
+  memory instead, so we differ: what is written later, without such a promise, is lost, and each call gives a new array (one vector at two places of a
+  call may be two arrays).
 - The modules are compiled by `gxc` for its target `js`, with `std/js` and `six-expand` built for it (`tests/gerbil/webapp/build.sh`).
 - `tower --gambit` reads `#&x`, which is in what `gxc` leaves.
-**`(js-import "./x.ss")`** imports a module of the program. `tests/gerbil/modules.py` puts an app's modules into the program, with `gambit-modules.scm`
+**`(js-import "./x.ss")`** imports a module of the program. `tests/gerbil/modules.py` puts an app's modules into the program, with `gambit-modules.scm` of lib/gambit/
 where they use `js-import` or `import-js`: it follows what they load and what
 they `js-import`, so the build names only the first modules. A module that is reached only by `js-import` does nothing until its first import; then those it
 needs run, then it, each once. The promise resolves when that is done. If a top level raises, every import of that module rejects with the error. A module
@@ -138,8 +143,15 @@ What needs a bundler in Gerbil's `js` target needs one here: a `?inline` style s
 builds `program.js` and `program.imports.js` like any other files; `tower.js`, a plain script, and the `.wasm` file are copied beside them. Neither form
 needs `eval` or `new Function`: a page with `script-src 'self' 'wasm-unsafe-eval'` runs them. A program without these forms has no such file.
 
+**A file of JavaScript that imports modules** gets what they export, as with `gerbil-loader`: each name, also in camel case, a `default` export for an
+export named `default`, and a procedure gives a promise; `import()` of a module works too. `modules.py` writes such a file, and those that import it,
+again into `tower-js/`, which goes beside the program; it runs after the modules that it imports. A name of an npm package in it is looked for from
+there, and `import.meta.url` is that of the copy. Macros and re-exported imports are left out.
+
+**Packages elsewhere:** `modules.py` takes several source folders, `dir:dir:...`, each with its `gerbil.pkg`.
+
 What differs from the `js` target: all modules are in the one `.wasm` file, also those not yet run; `js-import` gives no namespace object; its paths are
-resolved by module id (the package of `gerbil.pkg` and the path), not by file; an `import(` of JavaScript in a text is still found from `tower.js`.
+resolved by file and then by module id (the package of `gerbil.pkg` and the path); an `import(` of JavaScript in a text is still found from `tower.js`.
 
 Gambit's forms for strings of JavaScript are there too: `##host-eval`, `##host-exec`, `##host-decl` (also without `##`) and the procedures behind them. A
 string written in the program is part of `prog.js`, except that of a declaration, which is run when the program comes to it, as is a string made at run time:
@@ -151,7 +163,7 @@ a page whose policy forbids code from strings refuses those two.
 
 ## How it works
 
-`tower --gambit` compiles the Scheme files as they are, one `include` per file (*Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some
+`tower --gambit` compiles the Scheme files as they are, one `include` per file (*Programs written for Gambit* in docs/R7RS.md), and `lib/gambit/gambit.sld`, installed with the other libraries and found by `--gambit` itself, is a library with what they want from Gambit: some
 1200 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
 
 Do they do what Gambit's do? `make check-gambit-same` asks 4453 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept

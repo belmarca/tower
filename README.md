@@ -22,6 +22,12 @@ How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
 A program compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%, also with exact
 numbers and as R7RS programs. Calls between modules cost more ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
 
+`make install PREFIX=directory` copies the compiler there: `bin/tower`, `bin/tower-r7rs`, the compiler for Scheme by itself, and all else in
+`lib/tower`, with the loader for WebAssembly in `lib/tower/runtime/wasm/tower.js`. The directory can be moved or copied as a whole. It takes a C
+compiler and make, also from a copy of these sources inside of another project. The C libraries that executables are linked with are compiled
+there when first needed: in a directory that cannot be written, `TOWER_CACHE` says where. What needs this Makefile is not installed:
+recording and replaying, and the generational collector for programs that load code.
+
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 
 The build takes some 400 seconds of processor time, nearly all of them in gcc. It starts as many C

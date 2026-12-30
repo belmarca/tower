@@ -68,7 +68,7 @@ Break one of these and something fails far away from what you have changed.
 | `runtime/wasm/tower.js` | the loader: WASI, the bridge to JavaScript, a host for each engine, and what `prog.js` needs |
 | `src/host-js.scm`, `lib/js.scm` | `js` bodies of `define-host` (section 17) |
 | `tests/wasm/` | programs, `run.sh`, `page.js`, which runs a program in node as a page would, and `browser.py`, which makes a browser look like any other engine |
-| `tests/gerbil/gambit-js.scm` | what a real user of `%javascript` looks like |
+| `lib/gambit/gambit-js.scm` | what a real user of `%javascript` looks like |
 
 Shared with the C target, and worth reading before you change anything: `src/live.scm` (what a call must save), `src/lower.scm`, `src/image.scm` (static data as an array of
 words), `src/blocks.scm` (the frames), `src/checks.scm` (what operations test), and `src/segments.scm`: `place-tests`, `segment-cost`, what closures say about their arguments.
@@ -429,7 +429,7 @@ writes `prog.js`, which exports `module` (that name) and as default a function: 
 
 **Copy, do not share.** Values are written as bytes and read again. An object of JavaScript stays there, in a `Map`, and Scheme has its number. This is slow for many small calls and simple, and the collector may move things as it likes. `buffers` is the exception: bytes in our memory, changed in place, valid only during the call. A short one, up to 1024 bytes, is a copy, written back after the call: programs keep addresses (std/os/socket.js does), and a view of our memory is soon something else.
 
-In node, a name with both kinds of address has the IPv4 one first, as with Gambit. Child processes (`tests/gerbil/gambit-js.scm`) are node's `child_process` behind promises; `node:child_process` is only asked for when the first is wanted.
+In node, a name with both kinds of address has the IPv4 one first, as with Gambit. Child processes (`lib/gambit/gambit-js.scm`) are node's `child_process` behind promises; `node:child_process` is only asked for when the first is wanted.
 
 **Two steps for an answer**: its size is not known before. The first call returns its number and size; then the program makes a string and fetches it. *Between the two another thread can run* and ask something itself. We had one place for "the last answer", and thread B got what was meant for A: about one run in four of one of Gerbil's network tests
 failed. Now answers have numbers. General rule: **no state in the host between two calls of the program**.

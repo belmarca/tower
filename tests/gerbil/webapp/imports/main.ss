@@ -6,6 +6,7 @@
 (import-js whole "./plain.js")
 (import-js "./side.js")
 (import-js (default: word) "./word.js")     ; pages/one.ss has another ./word.js
+(import-js (report) "./uses.js")            ; a file that imports modules
 
 (say "main" word d a (js-get whole 'a) (js "@1@()" count) (js "globalThis.side"))
 (def (failure thunk)
@@ -29,4 +30,7 @@
 (say "linked from the start")
 (say "none" (failure (lambda () (js-import "./pages/none.ss") 'loaded)))
 (say (js "@1@" (js "Promise.resolve('a promise is waited for')")))
+(say "uses" (js "@1@()" report))
+(say (js "import('./pages/four.ss').then(() => 'single quotes')"))
+(js-import "../imports-other/words.ss")     ; in another folder, and it has run
 (say "done")
