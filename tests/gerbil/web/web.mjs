@@ -133,7 +133,7 @@ async function compilerOf(project, options) {
     }
     if (!gxcs.has(project)) {
         const { createGxc } = await import("./gxc.mjs");
-        gxcs.set(project, createGxc({ dir: options.gxc, std: options.std, cache: path.join(project, "node_modules/.cache/gerbil-web/gxc") }));
+        gxcs.set(project, createGxc({ dir: options.gxc, std: options.std, cache: process.env.GERBIL_WEB_GXC_CACHE || path.join(project, "node_modules/.cache/gerbil-web/gxc") }));
     }
     const gxc = gxcs.get(project);
     return file => gxc.compile(file);
