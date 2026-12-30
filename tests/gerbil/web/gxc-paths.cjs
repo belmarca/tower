@@ -61,18 +61,6 @@ function mapFs(fs, lib) {
 
 module.exports = { inside, outside, message, mapFs, ownName, keepNames };
 
-// trial only: what is done to device~* files
-if (process.platform === "win32" && process.env.TOWER_GXC_TRACE) {
-    const fs = require("node:fs"), append = fs.appendFileSync;
-    for (const name of ["openSync", "unlinkSync", "renameSync"]) {
-        const f = fs[name];
-        fs[name] = (...a) => {
-            if (a.some(x => typeof x === "string" && /device~/.test(x))) append(process.env.TOWER_GXC_TRACE, `${name} ${a.join(" ")}\n`);
-            return f(...a);
-        };
-    }
-}
-
 // as --require of the compiler's process
 if (process.platform === "win32" && process.env.TOWER_GXC_PATHS) {
     mapFs(keepNames(require("node:fs"), nodePath), nodePath);
