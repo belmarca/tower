@@ -33,16 +33,31 @@ program gets there.
 
 Not yet: page files whose `import-js` come from a function, the address of the `.wasm` apart from that of the `.js`, the command `gerbil web`.
 
-## `gerbil web` (a prototype)
+## A new web app (a prototype: `gerbil-web` is not published)
 
-`web.mjs` is `build` and `serve` in JavaScript alone, for node or bun: gerbil-scheme compiles (through gerbil-loader, with its cache), `link()`
-makes the WebAssembly, and nothing native runs. The project has `index.html` with one `<script type="module" src="...">`, which only imports:
-`.ss` files are the modules that the app starts with. `gerbil-loader` and `@mighty-gerbils/tower` are dependencies of the project.
+You need node 22 or later, or bun. No Gerbil, no C compiler.
 
 ```sh
-node web.mjs build [project] [-o dist] --runtime DIR --std DIR
-node web.mjs serve [project] [--port N] --runtime DIR --std DIR
+npx gerbil-web new my-app
+cd my-app
+npm install
+npm run dev
 ```
 
-`--runtime` and `--std` are Gerbil's sources, until gerbil-scheme ships their Scheme. `test-web.mjs dist` starts what `build` wrote of the
-tutorial's app in Chromium; `test-serve.mjs project runtime std` saves a file while `serve` runs and waits for the page to show it.
+Open the address that it prints, `http://127.0.0.1:8080/`. The first start compiles for some tens of seconds. Then change `src/app.ss` and save:
+the page reloads with the change in a few seconds, and an error of the build is shown on the page and in the terminal.
+
+- `index.html` is the page. It has one `<script type="module" src="./src/main.js">`.
+- `src/main.js` only imports: each `.ss` file is a module that the app starts with, the rest is JavaScript.
+- `src/app.ss` is Gerbil. `(import :std/js)` gives JavaScript: `\x` in infix syntax is the Gerbil `x`, `(js! "..." a)` runs JavaScript.
+- `public/`, if there is one, is copied as it is.
+
+`npm run build` writes `dist/`: put it on any server that sends `.wasm` as `application/wasm`. `serve --port N` changes the port, `--host H` lets
+other machines in (by default only this one). If you use Vite already, stay with it and `gerbil-loader`.
+
+## How it is made
+
+`web.mjs` is `new`, `build` and `serve`: gerbil-scheme compiles (through gerbil-loader, with its cache), `link()` makes the WebAssembly, and
+nothing native runs. `GERBIL=directory sh cli/pack.sh OUT` packs `gerbil-web` for a try; it carries the Scheme sources of Gerbil's runtime and std
+until gerbil-scheme ships them (`--runtime`, `--std` name others). `test-web.mjs`, `test-serve.mjs`, `test-serve-safety.mjs` and
+`test-serve-edits.mjs` start what it made in Chromium.

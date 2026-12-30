@@ -1,7 +1,9 @@
+#!/usr/bin/env node
 // gerbil web, a prototype, in JavaScript alone: no Gerbil, gxc, gsc or C compiler on the machine.
 //
-//     node web.mjs build [project] [-o dist] --runtime DIR --std DIR
-//     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] --runtime DIR --std DIR
+//     node web.mjs new FOLDER
+//     node web.mjs build [project] [-o dist] [--runtime DIR --std DIR]
+//     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] [--runtime DIR --std DIR]
 //
 // The project is a folder with index.html; its <script type="module" src="X"> is the app. What X imports of .ss files are the modules that the app
 // starts with; its other imports stay JavaScript. gerbil-scheme compiles the modules (gerbil-loader's compile, with its cache), link() of
@@ -20,15 +22,32 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
 const usage = () => {
-    console.error("usage: gerbil web build [project] [-o dist] --runtime DIR --std DIR\n       gerbil web serve [project] [--port N] [--host H] --runtime DIR --std DIR");
+    console.error(`usage: gerbil-web new FOLDER
+       gerbil-web serve [project] [--port N] [--host H]
+       gerbil-web build [project] [-o dist]
+and, where Gerbil's sources are not in the package: --runtime DIR --std DIR`);
     process.exit(2);
 };
 
+// A new project in folder, which is not there or empty: the files of template/, and a package.json
+function create(folder) {
+    if (fs.existsSync(folder) && fs.readdirSync(folder).length) throw new Error(`gerbil web: ${folder} is not empty`);
+    const own = path.join(import.meta.dirname, "package.json"), version = fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, "utf8")).version : "0.0.0";
+    fs.cpSync(path.join(import.meta.dirname, "template"), folder, { recursive: true });
+    const name = path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[._]+/, "") || "app";
+    fs.writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name, private: true, type: "module",
+        scripts: { dev: "gerbil-web serve", build: "gerbil-web build" }, devDependencies: { "gerbil-web": `^${version}` } }, null, 2) + "\n");
+    // not a file of template/: npm leaves .gitignore out of a package
+    fs.writeFileSync(path.join(folder, ".gitignore"), "node_modules/\ndist/\n");
+    console.log(`${folder} is made. Next:\n\n  cd ${path.relative(process.cwd(), folder) || "."}\n  npm install\n  npm run dev`);
+}
+
 // Where a package of the project is, as node finds it from there
 function packageOf(project, name) {
-    const require = createRequire(path.join(project, "package.json"));
-    for (const root of require.resolve.paths(name) || [])
-        if (fs.existsSync(path.join(root, name, "package.json"))) return path.join(root, name);
+    // as the project finds it; else as we do, where the package manager keeps what gerbil-web depends on to itself
+    for (const from of [path.join(project, "package.json"), import.meta.filename])
+        for (const root of createRequire(from).resolve.paths(name) || [])
+            if (fs.existsSync(path.join(root, name, "package.json"))) return path.join(root, name);
     throw new Error(`gerbil web: ${name} is not installed: npm install -D ${name}`);
 }
 async function load(project, name, file) {
@@ -118,6 +137,9 @@ async function build(project, dist, options, read = new Set(), serving = false) 
         return;
     }
     read.add(path.join(project, "index.html"));
+    // the compiler and std take long the first time: say that something happens
+    if (!fs.existsSync(path.join(project, "node_modules/.cache/gerbil-loader")))
+        console.log("gerbil web: compiling; the first build of a project takes some tens of seconds");
     const took = name => { const now = performance.now(); times[name] = (times[name] || 0) + now - last; last = now; };
     const loader = await load(project, "gerbil-loader", "dist/compile.js"), tower = await load(project, "@mighty-gerbils/tower", "index.js");
     const compile = file => loader.module.compile(file, { target: "wasm" });
@@ -365,8 +387,18 @@ for (let i = 0; i < args.length; i++) {
     else if (!command) command = args[i];
     else project = args[i];
 }
+if (command === "new") {
+    if (project === ".") usage();
+    try { create(path.resolve(project)); } catch (e) { console.error(e.message); process.exit(1); }
+    process.exit(0);
+}
+// the sources that the package carries
+for (const name of ["runtime", "std"])
+    if (!options[name] && fs.existsSync(path.join(import.meta.dirname, name, name === "std" ? "js.ss" : "mop~0.scm")))
+        options[name] = path.join(import.meta.dirname, name);
 if (command !== "build" && command !== "serve" || !options.runtime || !options.std) usage();
 project = path.resolve(project);
+if (!fs.existsSync(path.join(project, "index.html"))) { console.error(`gerbil web: there is no index.html in ${project}`); process.exit(1); }
 process.chdir(project);                 // the compiler keeps its cache in the node_modules of the folder that we are in
 try {
     if (command === "serve") await serve(project, options, port, host);
