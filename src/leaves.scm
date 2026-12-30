@@ -93,7 +93,7 @@
   (case (car t)
     ((let) (fails? (cadddr t)))
     ((do) (fails? (caddr t)))
-    ((tail) (and (memq (called-name (cadr t)) '(%trap error raise r7:error r7:raise)) #t))
+    ((tail) (and (let ((name (called-name (cadr t)))) (and name (one-of? name '(%trap error raise r7:error r7:raise)))) #t))
     (else #f)))
 ;; Does every way through t, a part of a leaf, end by stopping? Then it need not be started.
 (define (hopeless? t)

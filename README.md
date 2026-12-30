@@ -135,7 +135,7 @@ For all languages:
 
 - [REPL](docs/REPL.md): its commands, from a macro to the machine code; [DEBUGGING](docs/DEBUGGING.md): looking at running programs
 - [HOST](docs/HOST.md): calling C, and being called by it
-- [GERBIL](docs/GERBIL.md): Gerbil, a language on top of Gambit, builds itself on Tower
+- [GERBIL](docs/GERBIL.md): Gerbil, a language on top of Gambit, builds itself on Tower; its HTTP server on several cores, against Gambit's
 - [THREADS](docs/THREADS.md): who runs when, what is promised; time limits, priorities, SRFI 18 and 21, and Gambit
 - [REPLAY](docs/REPLAY.md): repeating a run; checking concurrent programs under all schedules
 

@@ -162,6 +162,8 @@ END
 # The compiler itself, 7 s. What it has and the others have not: more of the same kinds
 again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }
 again tower-compiler "$root/src/main.scm"
+#@ raw-fields
+"$here/raw-fields.sh" "$root/bin/tower"
 #@ records
 python "$here/records.py"
 #@ checks

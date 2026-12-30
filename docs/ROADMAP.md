@@ -399,6 +399,9 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] Large generated programs (found with Gerbil, 285,000 lines): all code at top level is one procedure, `%main` (145,000 lines of C, 81 s of gcc); part 0 holds all names (2 GB of gcc)
 - [ ] `(define g h)` where h comes from another module: calls of g are still unknown there (with `--whole` they are not)
 - [x] Gerbil's expander and compiler on Tower: Gerbil builds itself, to a fixed point (docs/GERBIL.md), 28 December
+- [x] Gerbil's HTTP server on Tower, on one core and several, against Gambit (docs/GERBIL.md, bench/gerbil-httpd), 30 December
+- [ ] The rest of Gerbil's distribution: machine code for all modules, loaded by `gxi`; the library's own tests; `macro-character-port-...` for `std/parser/ebnf`
+- [ ] The slowest 1% of the answers of that server: find out whether it is the collector
 - [ ] The C is some 24 times as long as the Scheme (found with Gerbil: 6 MB, 145 MB): share paths that are now copied, shorter names, strings from a table
 - [ ] Before any port to ARM: gcc fuses a multiplication and an addition there by default. The library's low-level procedures are safe (`ROUNDED`), but the flonum results of programs may differ between machines
 

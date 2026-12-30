@@ -476,7 +476,8 @@ src/expand.scm, with `clauses-for` in src/clauses.scm, which did this for local 
 | `(biggest x 1 2)`, which loops over its list: as before | 2.7 | 2.7 |
 
 The procedure as it was written stays, for all other calls; messages and `procedure-parameters` show only that. The copies have at most 100 operations together; the C of the compiler
-grows by 0.4% (with 200: 3%). If the list is wanted for one argument already, there are no clauses. `tower --to core` shows the clauses.
+grows by 0.4% (with 200: 3%). (One thing was overlooked until 30 December: in the core `(exit 1)` then calls `exit:clause2`, and the analysis of types knew only by the name `exit` that it does not return. So
+`(if (flonum? x) x (exit 1))` could be anything, and fields of records that hold only such values were no longer raw doubles. `never-returns?` in src/places.scm.) If the list is wanted for one argument already, there are no clauses. `tower --to core` shows the clauses.
 
 ## Dead ends
 

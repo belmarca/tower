@@ -57,10 +57,34 @@ inside tests/modules/run.sh
 #@ r7rs long
 inside tests/r7rs/run.sh
 
-#@ others long
-for suite in host numbers low lib debug specialize regexp examples projects; do inside "tests/$suite/run.sh"; done
+#@ host long
+inside tests/host/run.sh
+
+#@ numbers long
+inside tests/numbers/run.sh
+
+#@ low long
+inside tests/low/run.sh
+inside tests/lib/run.sh
+
+#@ debug long
+inside tests/debug/run.sh
+
+#@ specialize long
+inside tests/specialize/run.sh
+inside tests/regexp/run.sh
+
+#@ examples long
+inside tests/examples/run.sh
+
+#@ projects long
+inside tests/projects/run.sh
+
+#@ cli long
 # Not `arguments' and `languages': they also record, replay and explore, which only the copying collector can.
 for part in $(tests/part cli; tests/part cli --long); do case $part in arguments|languages) ;; *) inside tests/part cli "$part" ;; esac; done
+
+#@ tutorial long
 inside tests/tutorial/run.py
 
 #@end

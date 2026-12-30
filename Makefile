@@ -265,6 +265,8 @@ check-threads: all
 
 # check-generational: the other garbage collector: the other suites once more, most of them in `make check-long'
 $(call parts,generational) $(call long-parts,generational): generational
+# All its parts are long ones, and they are what this name means: without this line it did nothing, and said that this was right.
+check-generational: $(call long-parts,generational)
 
 check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
 	@tests/part schedules all
