@@ -274,7 +274,7 @@ def main():
     exports.update(name(t[2] if isinstance(t, list) else t) for t in parse(open(args[0]).read())[0][2][1:])       # name or (rename inside name)
     out = []
     for f in args[1:]:
-        text = re.sub(r"'#f64\(", "(f64vector ", open(f).read())
+        text = re.sub(r"'#([fsu])(8|16|32|64)\(", lambda m: m[0] if m[1] + m[2] == "u8" else "(%s%svector " % (m[1], m[2]), open(f).read())
         out.append(";;; " + f.split("/bootstrap/")[-1].split("/lib/")[-1])
         if keep:                        # a declaration holds to the end of its file
             out.append("(declare (safe))")
@@ -290,6 +290,8 @@ def main():
         inside = [m[1] for m in (re.search(r"/(gerbil/(?:runtime|expander|compiler)/[^/]*?)(~0)?\.scm\Z", f) for f in args[1:]) if m]
         inside += ["gerbil/runtime"] + [d for d in ("gerbil/expander", "gerbil/compiler") if any(m.startswith(d + "/") for m in inside)]
         out.append("(|##run-main| (lambda () (gerbil-runtime-init! '(" + " ".join('"%s"' % m for m in dict.fromkeys(inside)) + ")) (apply %s (cdr (command-line)))))" % name(start))
+    elif name("##main-set!") in used:
+        out.append("(|##start-main|)")
     replaced = sorted(n for n in defined & (exports | STANDARD))
     if verbose:
         print("replaced:", " ".join(replaced), file=sys.stderr)
@@ -302,6 +304,10 @@ def main():
         m = re.match(r"macro-(.*?-exception)(\?|-(.*))\Z", n)
         if m:                           # generated, as there are a hundred of them
             print("(define (%s x) (exception-%s? x '%s))" % (n, "kind", m[1]) if m[2] == "?" else "(define (%s x) (exception-field x '%s))" % (n, m[3]))
+            continue
+        plain = name(n.strip("|")[2:]) if n.startswith("|##") else None
+        if plain in exports | STANDARD | OTHERS:   # ##name is Gambit's `name' that checks nothing
+            print("(define %s %s%s)" % (n, "gambit:" if plain in replaced else "", plain))
             continue
         print("(define %s (not-there '%s))" % (n, n))
     print("\n".join(constants))

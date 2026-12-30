@@ -24,12 +24,18 @@
 (define (evaluate x)
   (if (not top-level)
       (begin (set! top-level (interaction-environment)) (r7:eval '(import (gambit-syntax)) top-level)))
-  (r7:eval (|##desourcify| x) top-level))
+  (let run ((x (|##desourcify| x)))
+    (cond ((and (pair? x) (eq? (car x) 'include)) (if (not (|##string-suffix?| "_gambit#.scm" (cadr x))) (load-forms (cadr x)) #f))        ; that file: Gambit's macros
+          ((and (pair? x) (eq? (car x) 'begin) (pair? (cdr x))) (let loop ((l (cdr x))) (if (null? (cdr l)) (run (car l)) (begin (run (car l)) (loop (cdr l))))))
+          (else (r7:eval x top-level)))))
 (define (|##eval| x . environment)
   (evaluate (if expand-source (expand-source (|##sourcify| x #f)) x)))
 (define (|##eval-top| x environment) (|##eval| x))
 (define (eval x . environment) (|##eval| x))
+(define this-source-file (make-parameter #f))     ; a macro in Gambit; here, the file being loaded
 (define (load path . settings)
+  (parameterize ((this-source-file (path-expand path))) (load-forms path)))
+(define (load-forms path)
   (let ((port (open-input-file path)))
     (let loop ()
       (let ((x (read port)))
@@ -37,12 +43,25 @@
             (begin (close-port port) (path-expand path))
             (begin (let each ((x x)) (if (and (pair? x) (eq? (car x) 'begin) (list? x)) (for-each each (cdr x)) (|##eval| x)))
                    (loop)))))))
-(define (|##load| path . settings) (error "machine code made by Gambit cannot be loaded:" path))
+(define (|##load| path . settings)
+  (if (|##string-suffix?| ".scm" path) (load path) (error "machine code cannot be loaded yet:" path)))
+(define (|##load-module-or-file| path . settings) (load path))
+;; The interactive loop: no levels, no debugger. An error is shown, and the loop goes on.
+(define (|##repl-debug| . settings)
+  (let loop ()
+    (display "> ") (flush-output-port)
+    (let ((x (read (current-input-port))))
+      (cond ((eof-object? x) (newline) (exit))
+            (else (call/cc (lambda (next)
+                    (with-exception-handler (lambda (e) (display-exception-hook e (current-error-port)) (next #f))
+                      (lambda () (call-with-values (lambda () (|##eval| x)) (lambda l (for-each (lambda (v) (if (not (eq? v (|##void|))) (begin (write v) (newline)))) l)))))))
+                  (loop))))))
 
 ;; ---- Files. A path may be a list of settings, as (path: "x" permissions: 420).
 (define path: (string->keyword "path"))
+(define permissions: (string->keyword "permissions"))
 (define append: (string->keyword "append"))
-(define (path-of x) (if (pair? x) (option path: x #f) x))
+(define (path-of x) (path-expand (if (pair? x) (option path: x "") x)))      ; relative to `current-directory', a parameter
 (host-declare (c "#include <sys/stat.h>" "#include <unistd.h>" "#include <stdio.h>" "#include <stdlib.h>" "#include <errno.h>"
   "static long file_stat(const char *path, int follow, int what) {"
   "    struct stat s;"
@@ -51,11 +70,13 @@
   "                    case 3: return s.st_mtim.tv_sec; default: return s.st_mtim.tv_nsec; }"
   "}"))
 (define-host (file-stat (path string) (follow int) (what int)) long (c "file_stat"))
-(define-host (make-directory (path string)) int (c "mkdir(path, 0777)"))
-(define-host (rename-path (from string) (to string)) int (c "rename(from, to)"))
-(define-host (link-path (from string) (to string)) int (c "symlink(from, to)"))
-(define-host (remove-path (path string)) int (c "remove(path)"))
+(define-host (make-directory (path string) (mode int)) int (c "mkdir(path, mode) == 0 ? 0 : errno"))
+(define-host (rename-path (from string) (to string)) int (c "rename(from, to) == 0 ? 0 : errno"))
+(define-host (link-path (from string) (to string)) int (c "symlink(from, to) == 0 ? 0 : errno"))
+(define-host (remove-path (path string)) int (c "remove(path) == 0 ? 0 : errno"))
 (define-host (real-path (path string)) (maybe (owned string)) (c "realpath(path, NULL)"))
+(define-host (set-variable (name string) (value string) (replace bool)) int (c "setenv(name, value, replace)"))
+(set-variable "TOWER_CORES" "1" #f)      ; the threads of a program for Gambit share one processor: Gerbil relies on that (std/make.ss, create-directory*)
 (define-host (|##os-getpid|) int (c "getpid()"))
 (define (no-such-file procedure path)
   (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments (list path))))
@@ -73,9 +94,16 @@
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
 (define current-directory (let ((start (path-append (getenv "PWD" "/") ""))) (make-parameter start (lambda (path) (if (eq? path start) path (path-normalize path))))))
 (define (check-file ok? procedure path) (if (not ok?) (no-such-file procedure path)))
+(define-host (error-text (code int)) string (c "strerror(code)"))
+(define (check-system code procedure . arguments)          ; code: that of the system, 0 if all is well
+  (case code
+    ((0) (|##void|))
+    ((2) (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments arguments)))
+    ((17) (raise (make-gambit-exception 'file-exists-exception 'procedure procedure 'arguments arguments)))
+    (else (raise (make-gambit-exception 'os-exception 'procedure procedure 'arguments arguments 'message (error-text code) 'code code)))))
 (define-record-type file-info (new-file-info type mode size time) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time))
 (define (file-info path . chase?)
-  (let* ((follow (if (or (null? chase?) (car chase?)) 1 0)) (get (lambda (what) (file-stat path follow what))) (kind (get 0)))
+  (let* ((follow (if (or (null? chase?) (car chase?)) 1 0)) (full (path-of path)) (get (lambda (what) (file-stat full follow what))) (kind (get 0)))
     (check-file (not (= kind -1)) 'file-info path)
     (new-file-info (case kind ((#x8000) 'regular) ((#x4000) 'directory) ((#xa000) 'symbolic-link) ((#x2000) 'character-special) ((#x6000) 'block-special) ((#x1000) 'fifo) (else 'socket))
                    (get 1) (get 2) (+ (get 3) (/ (get 4) 1e9)))))
@@ -83,18 +111,18 @@
   (|##file-info-last-modification-time| file-info-last-modification-time))
 (define (file-type path) (file-info-type (file-info path)))
 (define (file-size path) (file-info-size (file-info path)))
-(define (create-directory path) (check-file (= 0 (make-directory (path-of path))) 'create-directory path))
-(define (rename-file from to . replace?) (check-file (= 0 (rename-path from to)) 'rename-file from))
+(define (create-directory path) (check-system (make-directory (path-of path) (if (pair? path) (option permissions: path 511) 511)) 'create-directory path))
+(define (rename-file from to . replace?) (check-system (rename-path (path-of from) (path-of to)) 'rename-file from to))
 (define (|##rename-file| from to . replace?) (rename-file from to))
-(define (|##create-symbolic-link| from to) (check-file (= 0 (link-path from to)) 'create-symbolic-link to))
-(define (delete-file path) (check-file (= 0 (remove-path path)) 'delete-file path))
+(define (|##create-symbolic-link| from to) (check-system (link-path from (path-of to)) 'create-symbolic-link from to))
+(define (delete-file path) (check-system (remove-path (path-of path)) 'delete-file path))
 (define (|##delete-file| path) (delete-file path))
 (define (delete-file-or-directory path . recursively?)
   (if (and (pair? recursively?) (car recursively?))
-      (run-program (string->utf8 "rm") (string->utf8 "-r") (string->utf8 "--") (string->utf8 path))
+      (run-program (string->utf8 "rm") (string->utf8 "-r") (string->utf8 "--") (string->utf8 (path-of path)))
       (delete-file path)))
 (define (copy-file from to)
-  (let ((in (open-binary-input-file from)) (out (open-binary-output-file to)))
+  (let ((in (open-binary-input-file (path-of from))) (out (open-binary-output-file (path-of to))))
     (let loop () (let ((b (read-bytevector 65536 in))) (if (not (eof-object? b)) (begin (write-bytevector b out) (loop)))))
     (close-input-port in)
     (close-output-port out)))
@@ -107,11 +135,70 @@
 (define (call-with-output-file x f)
   (let* ((port (open-output-file x)) (result (f port))) (close-output-port port) result))
 (define (|##call-with-output-file| x f) (call-with-output-file x f))
-;; A process: it has ended when `open-process' returns, and what it wrote went where our own output goes.
+;; A process runs beside us. What is not redirected is ours. As in Gambit the process itself is the port to read its output and to write its input; here it is
+;; the first of these if there is one, and `processes' knows the rest. Not there: terminals. Nobody waits for a process twice: a thread keeps its status.
+(host-declare (c "#include <spawn.h>" "#include <fcntl.h>" "#include <string.h>" "#include <signal.h>" "#include <sys/syscall.h>" "extern char **environ;"
+  "/* text: the directory, the arguments and the environment, each with a 0 at its end. redirect: 1 input, 2 output, 4 errors. fd: the process as a file, its input, its output */"
+  "static int start_process(const char *text, int arguments, int variables, int redirect, int *fd) {"
+  "    char **v = malloc((arguments + variables + 2) * sizeof *v); const char *directory = text;"
+  "    int in[2] = { -1, -1 }, out[2] = { -1, -1 };"
+  "    if (!v) return -ENOMEM;"
+  "    for (int i = 0, k = 0; i < arguments + variables; i++) {"
+  "        if (i == arguments) v[k++] = NULL;"
+  "        text += strlen(text) + 1; v[k++] = (char *)text;"
+  "    }"
+  "    v[arguments] = v[arguments + variables + (variables > 0)] = NULL;"
+  "    if (((redirect & 1) && pipe2(in, O_CLOEXEC)) || ((redirect & 6) && pipe2(out, O_CLOEXEC))) { free(v); return -errno; }"
+  "    posix_spawnattr_t a; posix_spawn_file_actions_t f; sigset_t none, usual; pid_t process;"
+  "    sigemptyset(&none); sigemptyset(&usual); sigaddset(&usual, SIGINT); sigaddset(&usual, SIGPROF);"
+  "    posix_spawnattr_init(&a); posix_spawnattr_setsigmask(&a, &none); posix_spawnattr_setsigdefault(&a, &usual);"
+  "    posix_spawnattr_setflags(&a, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);"
+  "    posix_spawn_file_actions_init(&f); posix_spawn_file_actions_addchdir_np(&f, directory);"
+  "    if (redirect & 1) posix_spawn_file_actions_adddup2(&f, in[0], 0);"
+  "    if (redirect & 2) posix_spawn_file_actions_adddup2(&f, out[1], 1);"
+  "    if (redirect & 4) posix_spawn_file_actions_adddup2(&f, out[1], 2);"
+  "    int error = posix_spawnp(&process, v[0], &f, &a, v, variables ? v + arguments + 1 : environ);"
+  "    posix_spawn_file_actions_destroy(&f); posix_spawnattr_destroy(&a); free(v);"
+  "    if (in[0] >= 0) close(in[0]);"
+  "    if (out[1] >= 0) close(out[1]);"
+  "    if (error) { if (in[1] >= 0) close(in[1]); if (out[0] >= 0) close(out[0]); return -error; }"
+  "    fd[0] = syscall(SYS_pidfd_open, process, 0); fd[1] = in[1]; fd[2] = out[0];"
+  "    return process;"
+  "}"))
+(define-host (start-process (text bytes) (arguments int) (variables int) (redirect int) (fd buffer)) int (c "start_process((const char *)text, arguments, variables, redirect, (int *)fd)"))
+(define-host (close-descriptor (fd int)) int (c "close(fd)"))
 (define arguments: (string->keyword "arguments"))
-(define-record-type process (new-process status) process? (status process-status))
+(define directory: (string->keyword "directory"))
+(define environment: (string->keyword "environment"))
+(define stdin-redirection: (string->keyword "stdin-redirection"))
+(define stdout-redirection: (string->keyword "stdout-redirection"))
+(define stderr-redirection: (string->keyword "stderr-redirection"))
+(define-record-type process (new-process id waiter input output) process? (id process-id) (waiter process-waiter) (input process-input) (output process-output))
+(define processes '())                   ; ((port . process) ...)
+(define processes-lock (t:new-mutex))
+(define (process-of p) (if (process? p) p (let ((x (assq p processes))) (if x (cdr x) #f))))
+(define (forget-process! p) (t:mutex-lock! processes-lock) (set! processes (filter (lambda (x) (not (eq? (car x) p))) processes)) (t:mutex-unlock! processes-lock))
 (define (open-process settings)
-  (new-process (* 256 (apply run-program (map string->utf8 (cons (option path: settings "") (option arguments: settings '())))))))
+  (define (setting key default) (if (pair? settings) (option key settings default) default))
+  (let* ((words (cons (if (pair? settings) (setting path: "") settings) (setting arguments: '()))) (variables (or (setting environment: #f) '())) (fd (make-bytevector 12 0))
+         (redirect (+ (if (setting stdin-redirection: #t) 1 0) (if (setting stdout-redirection: #t) 2 0) (if (setting stderr-redirection: #f) 4 0)))
+         (text (string->utf8 (apply string-append (map (lambda (s) (string-append s "\x0;")) (cons (path-expand (or (setting directory: #f) (current-directory))) (append words variables)))))))
+    (force-output)
+    (let ((id (start-process text (length words) (length variables) redirect fd))
+          (descriptor (lambda (i) (+ (bytevector-u8-ref fd i) (* 256 (bytevector-u8-ref fd (+ i 1))) (* 65536 (bytevector-u8-ref fd (+ i 2)))))))
+      (define (port-on i open)           ; opened anew, by its name
+        (let* ((d (descriptor i)) (p (open (string-append "/proc/self/fd/" (r7:number->string d))))) (close-descriptor d) p))
+      (if (< id 0) (check-system (- id) 'open-process settings))
+      (let* ((input (if (odd? redirect) (port-on 4 r7:open-output-file) #f)) (output (if (> redirect 1) (port-on 8 r7:open-input-file) #f)) (d (descriptor 0))
+             (p (new-process id (t:spawn (lambda () (* 256 (%finish-program (list id d))))) input output)) (port (or output input)))
+        (if port (begin (t:mutex-lock! processes-lock) (set! processes (cons (cons port p) processes)) (t:mutex-unlock! processes-lock)))
+        (or port p)))))
+(define (process-pid p) (process-id (process-of p)))
+(define process-status
+  (case-lambda ((p) (t:thread-join (process-waiter (process-of p))))
+               ((p timeout default) (t:thread-join (process-waiter (process-of p)) (if (time? timeout) (max 0 (- (time->seconds timeout) (time->seconds (current-time)))) timeout) default))))
+(define open-input-process open-process)
+(define open-output-process open-process)
 (define (|##shell-command| command) (run-program (string->utf8 "sh") (string->utf8 "-c") (string->utf8 command)))
 
 ;; ---- Lists, strings, numbers
@@ -139,20 +226,12 @@
 (define (bitwise-and . l) (apply integer:and l))
 (define (bitwise-ior . l) (apply integer:ior l))
 (define (arithmetic-shift n k) (integer:shift n k))
-(define (condition-variable-signal! v) (condition-variable-broadcast! v))
-
-;; Of the vectors of numbers there are only u8vectors, which are bytevectors, and f64vectors.
-(define-syntax define-absent-vectors
-  (syntax-rules () ((_ (is? length) ...) (begin (define (is? x) #f) ... (define (length x) (error "there are no such vectors:" 'length)) ...))))
-(define-absent-vectors (s8vector? s8vector-length) (s16vector? s16vector-length) (u16vector? u16vector-length) (s32vector? s32vector-length) (u32vector? u32vector-length)
-  (s64vector? s64vector-length) (u64vector? u64vector-length) (f32vector? f32vector-length))
+(define (condition-variable-signal! c) (s18:condition-variable-signal! (condition-variable-of c)))
 
 ;; Only loaded files ask for these.
 (define (|##box?| x) (box? x))
 (define (|##unbox| x) (unbox x))
 (define (|##bignum?| x) (and (number? x) (exact? x) (integer? x) (not (fixnum? x))))
-(define (time? x) #f)
-(define (condition-variable? x) (tower:record? x))
 (define (with-input-from-port port thunk) (|##parameterize1| current-input-port port thunk))
 (define (with-output-to-port port thunk) (|##parameterize1| current-output-port port thunk))
 (define (with-input-from-string s thunk) (with-input-from-port (open-input-string s) thunk))

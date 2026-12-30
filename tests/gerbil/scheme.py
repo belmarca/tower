@@ -6,7 +6,7 @@ length list list->string list->vector list-copy list-ref list-tail list? make-st
 open-input-string open-output-file open-output-string output-port? pair? peek-char positive? procedure? quotient raise rational? read-char read-u8 real? remainder reverse round set-car!
 set-cdr! string string->list string->number string->symbol string->utf8 string-append string-copy string-fill! string-for-each string-length string-map string-ref string-set! string<? string=? string>? string?
 substring symbol->string symbol? truncate utf8->string vector vector->list vector-append vector-copy vector-copy! vector-fill! vector-for-each vector-length vector-map vector-ref vector-set! vector?
-with-exception-handler write-char write-string write-u8 zero? apply""".split())
+command-line exact? with-exception-handler write-char write-string write-u8 zero? apply""".split())
 
 # Those that they do not use, but that are there: code that a program loads may.
 OTHERS = set("""char-ci<=? char-ci<? char-ci=? char-ci>=? char-ci>? char-foldcase char-lower-case? char-upper-case? digit-value string-ci<=? string-ci<? string-ci=? string-ci>=? string-ci>?

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Takes the place of Gambit's compiler `gsc' in the scripts of Gerbil's build, which are not changed. Tower compiles whole programs from Scheme, so what the
+# scripts take for C, and then for objects, is the Scheme itself; `gcc' beside this file makes the executable of it. What is asked of us:
+#
+#   gsc -c ... m.scm              -> m.c
+#   gsc -link -o l.c a.c b.c ...  -> l.c, which nobody needs
+#   gsc -obj ... m.c              -> m.o
+#   gsc -o m.o1 ... m.scm         a module to be loaded: nothing yet, Gerbil then loads m.scm
+mode=load output=
+for last; do :; done
+while [ $# -gt 0 ]; do
+    case $1 in
+        -c|-link|-obj) mode=$1 ;;
+        -o) output=$2; shift ;;
+        -e|-cc-options|-ld-options|-prelude|-postlude) shift ;;
+    esac
+    shift
+done
+case $mode in
+    -c) cp "$last" "${output:-${last%.scm}.c}" ;;
+    -link) echo "/* made by Tower's stand-in for gsc */" > "$output" ;;
+    -obj) cp "$last" "${output:-${last%.c}.o}" ;;
+esac
