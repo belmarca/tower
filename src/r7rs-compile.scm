@@ -533,7 +533,10 @@
 ;; Does the program refer to a procedure of lib/r7rs/eval.scm, itself or by a procedure of a library that it uses?
 ;; The files of a program for Gambit that name eval or load, or ask for eval by its name: (module . name) of each. Every file that is included
 ;; counts, those of libraries and packages, too, except the modules of Gerbil's runtime: they name these without needing them.
-(define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "eval-syntax" "load-module" "__load-module" "__eval")))
+;; load-module of Gerbil is not one of them: what the program holds it has loaded, and another is "module not found", or, as a
+;; file of Scheme, the error of load that was compiled out. So std/serde, which asks for the module of a type by its name, needs
+;; no eval.
+(define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "eval-syntax" "__eval")))
 (define (files-that-evaluate path forms)
   (define found '())                     ; the last one first
   (define (module-of file)               ; static/std__sugar.scm, gerbil/x~0.scm -> std/sugar, x
