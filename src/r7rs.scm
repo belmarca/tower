@@ -379,7 +379,7 @@
             ((%gambit-unit)
              (check-length x 3)
              (let ((e (cons (caddr x) set)))
-               (identity-set! gambit-unit-of e (unit-name (cadr x)))
+               (identity-set! gambit-unit-of e (gambit-unit-name (cadr x)))
                (loop (cons e (cdr entries)) items new?)))
             ((define)
              (check-length x 3)
@@ -551,8 +551,8 @@
 (define-special '%gambit-unit
   (lambda (x set)
     (check-length x 3)
-    (within-gambit-unit (unit-name (cadr x)) (lambda () (expand-r7rs (caddr x) set)))))
-(define (unit-name x)                   ; the ID as the back end has it from --files: bytes
+    (within-gambit-unit (gambit-unit-name (cadr x)) (lambda () (expand-r7rs (caddr x) set)))))
+(define (gambit-unit-name x)                   ; the ID as the back end has it from --files: bytes
   (let ((id (strip x)))
     (check-form (text? id) x)
     (text->utf8 id)))
