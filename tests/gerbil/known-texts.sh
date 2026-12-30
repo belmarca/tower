@@ -8,7 +8,7 @@ pages=false
 if [ "$BROWSER" = webkit ] || [ "$BROWSER" = safari ] || command -v "$BROWSER" > /dev/null; then pages=true; fi
 $pages || echo "skipped: no browser (clicks, and files of an import ahead, in a page)"
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm index.scm cycles.scm class-variables.scm "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-wish.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm index.scm cycles.scm class-variables.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -103,6 +103,10 @@ else echo "what JavaScript holds is released: FAILED"; tail -n 5 "$tmp/memory.ou
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-race.scm --library "$root/lib/" --wasm -o js-race.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 race=$(timeout 300 node --expose-gc "$root/runtime/wasm/tower.js" "$tmp/js-race.wasm" 2>&1)
 case $race in "wrong: 0") echo "a value sent again while JavaScript drops it: ok" ;; *) echo "a value sent again while JavaScript drops it: FAILED"; echo "$race" | tail -n 5; exit 1 ;; esac
+# Asked to leave for JavaScript, then a breath before the scheduler has been there: nobody would wake a thread that sleeps afterwards
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-wish.scm --library "$root/lib/" --wasm -o js-wish.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+wished=$(timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-wish.wasm" 2>&1)
+if [ "$wished" = "(slept slept slept slept slept)" ]; then echo "a sleeper after a breath is woken: ok"; else echo "a sleeper after a breath is woken: FAILED: $wished"; exit 1; fi
 # What gambit.sld has for ##process-statistics, natively and in WebAssembly
 cp statistics.scm "$tmp"
 (cd "$tmp" && "$root/bin/tower" --gambit statistics.scm -o statistics 2>warnings && "$root/build/tower-r7rs" --gambit statistics.scm --library "$root/lib/" --wasm -o statistics.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }

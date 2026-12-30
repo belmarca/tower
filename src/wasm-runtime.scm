@@ -308,6 +308,10 @@
                (global.set checkpoint-sp sp) (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 1))
                (return))))
      (_resume () "" ,(if wasm-snapshot? '((sp i) (hp i)) '()) (i32.store 0 (i ,wasm-left) (i 0))
+       ;; `wish': a poll has asked that we leave for JavaScript (see $schedule), and we have left: by there, by a breath, to be saved. Kept, the
+       ;; next $schedule would leave again without a look at who waits for what, and nobody might ever wake us. So it ends here, where every turn
+       ;; begins; a poll after this asks anew.
+       (global.set wish (i 0))
        ,@(if (not wasm-snapshot?) '()
              `((if (global.get checkpoint-sp)
                    ((set sp (global.get checkpoint-sp)) (set hp (global.get kept)) (global.set checkpoint-sp (i 0))
