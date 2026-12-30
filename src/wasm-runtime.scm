@@ -54,7 +54,7 @@
 (define wasm-snapshot-saved
   '(argc who high dynamic thread gambit-beat open-end limit quiet alarms leaving turns polls ranked here root kept checkpoint-sp
     space spare size wanted collections live table slots known-symbols free-place free-place-end data-end symbols symbol-count
-    crowded back-sp back-hp inside depth base idle aside descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
+    crowded back-sp back-hp inside depth base idle aside lingers descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
 (define wasm-snapshot-reset '(wish since gambit-beat-at breathed))
 (define (wasm-packed-globals at) `((wasm-packed-at i ,at #f)))     ; the run of the static data that is not unpacked yet: see wasm-pack.scm
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
@@ -103,7 +103,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (not (js-bridged?)) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (lingers i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
     (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 

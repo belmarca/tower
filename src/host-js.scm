@@ -394,6 +394,7 @@
          (runtime '%js-take! 'n `(call ,(js-op "take") (i32.wrap_i64 ,(wasm-unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))) '(seq))
          (runtime '%js-adopt 'w `(call $js-adopt (i32.wrap_i64 ,(wasm-unfix '$1)) $2) '(l 5))
          (runtime '%js-release 'n '(call $js-release $1) '(seq))
+         (runtime '%js-lingers! 'n '(global.set lingers (i 1)) '(seq))            ; see %js-linger
          (runtime '%js-done 'n '(global.set inside (i32.sub (global.get inside) (i 1))) '(seq))
          (runtime '%js-procedure 'w `(call $js-procedure $1 $2 (i32.wrap_i64 ,(wasm-unfix '$3))) '(l 5))
          (runtime '%js-held 'w `(call $js-entry (i32.wrap_i64 ,(wasm-unfix '$1)) (i 0)) '(l 5))
@@ -421,6 +422,7 @@
 (add-primitive! '%js-release 1 'none)
 (add-primitive! '%js-carries? 1 'bool)
 (add-primitive! '%js-done 0 'none)
+(add-primitive! '%js-lingers! 0 'none)
 (add-primitive! '%js-procedure 3 'fix)
 (add-primitive! '%js-held 1 'any)
 (add-primitive! '%js-invoker 1 'any)
