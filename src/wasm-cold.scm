@@ -435,6 +435,12 @@
     (let ((seen (make-table)))
       (filter (lambda (f) (and (not (table-ref seen (wasm-function-index f) #f)) (begin (table-set! seen (wasm-function-index f) #t) #t)))
               (apply append (map (lambda (file) (vector-ref file 1)) files)))))
+  ;; The names under which the first file exports them are numbers: nothing reads them but the other files, and a function has its name in the name section.
+  (define export-names                    ; name of a function -> the number
+    (let ((names (make-table)))
+      (for-each (lambda (f i) (table-set! names (wasm-function-name f) (number->string i))) exported (iota (length exported)))
+      names))
+  (define (export-name f) (table-ref export-names (wasm-function-name f) #f))
   (wasm-define-function! absent '() '() '())
   (let ((number (make-table)) (first (length wasi)) (first-bytes #f))
     (for-each (lambda (f i) (table-set! number (wasm-function-index f) (+ first i))) main (iota (length main)))
@@ -450,7 +456,7 @@
          (append (exports)
                  (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
                  (list (list "funcref" 1 0))
-                 (map (lambda (f) (list (string-append "f:" (wasm-function-name f)) 0 (wasm-function-index f))) exported)))
+                 (map (lambda (f) (list (export-name f) 0 (wasm-function-index f))) exported)))
         '(i 1) (cdr (vector->list slots)) 'segments first-data
         (if wasm-files-list (append custom (list (cons "files" (wasm-files-section)))) custom))))))
     (let* ((others
@@ -459,7 +465,7 @@
                           (imports (append wasi
                                            (list (list "main" "memory" 2 #f) (list "main" "funcref" 1 #f))
                                            (map (lambda (g) (list "main" (symbol->string (car g)) 3 (list (cadr g) #t))) wasm-globals)
-                                           (map (lambda (f) (list "main" (string-append "f:" (wasm-function-name f)) 0 (wasm-function-signature f))) wanted)))
+                                           (map (lambda (f) (list "main" (export-name f) 0 (wasm-function-signature f))) wanted)))
                           (defined (map (lambda (body) (make-wasm-function (wasm-function-name (car body)) (wasm-function-signature (car body)) #f
                                                                            (wasm-function-slot (car body)) (cadr body)))
                                         mine))
