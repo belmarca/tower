@@ -149,32 +149,46 @@
         (apply r7:read-bytevector! v (as p #f) (if (pair? l) (cdr l) '())))))
 (define (read-bytevector k . l)
   (let* ((v (make-bytevector k 0)) (n (read-bytevector! v (port-of l)))) (cond ((eof-object? n) n) ((= n k) v) (else (bytevector-copy v 0 n)))))
-;; (read-line port separator include-separator?): #f as the separator means all that is left.
-(define (ascii-line! s)                   ; a whole line of ASCII that is all there, taken as one piece; #f if it is not that
+;; (read-line port separator include-separator? length): #f as the separator means all that is left, and `length' is the most that is taken, the
+;; separator counted if it is included; what comes after stays in the port.
+(define (ascii-line! s most)              ; a whole line of ASCII that is all there, taken as one piece; #f if it is not that, or longer than `most'
   (and (= (source-char-at s) (source-char-end s))
        (let ((bytes (source-bytes s)) (from (source-at s)) (end (source-end s)))
          (let loop ((i from))
            (and (< i end)
                 (let ((b (bytevector-u8-ref bytes i)))
-                  (cond ((eqv? b 10)
+                  (cond ((and (eqv? b 10) (not (and most (>= (- i from) most))))
                          (set-source-at! s (+ i 1)) (set-source-line! s (+ (source-line s) 1))
                          (set-source-start! s (+ (source-start s) (source-column s) (- i from) 1)) (set-source-column! s 0)
                          (if (= i from) (make-string 0) (r7:utf8->string bytes from i)))
-                        ((< b 128) (loop (+ i 1)))
+                        ((and (< b 128) (not (and most (>= (- i from) most)))) (loop (+ i 1)))
                         (else #f))))))))
-(define (read-line-from p end with-end?)  ; only #\newline ends a line by default, as with Gambit: a return stays
-  (or (and (source? p) (eqv? end #\newline) (not with-end?) (ascii-line! p))
-      (let loop ((l '()))
-        (let ((c (if (source? p) (next-of! p) (r7:read-char (as p #t)))))
-          (cond ((eof-object? c) (if (null? l) c (list->string (reverse l))))
-                ((eqv? c end) (list->string (reverse (if with-end? (cons c l) l))))
-                (else (loop (cons c l))))))))
-(define read-line
-  (case-lambda ((port) (read-line-from (port-from port) #\newline #f))
-               (() (read-line-from (port-from (current-input-port)) #\newline #f))
-               ((port end) (read-line-from (port-from port) end #f))
-               ((port end with-end?) (read-line-from (port-from port) end with-end?))))
-(define |##read-line| read-line)
+(define (read-line-from p end with-end? most)   ; only #\newline ends a line by default, as with Gambit: a return stays. most: #f, or the greatest length
+  (cond ((and most (not (< 0 most))) (make-string 0))
+        ((and (source? p) (eqv? end #\newline) (not with-end?) (ascii-line! p most)))
+        (else
+         (let loop ((l '()) (n 0))
+           (if (and most (>= n most))
+               (list->string (reverse l))
+               (let ((c (if (source? p) (next-of! p) (r7:read-char (as p #t)))))
+                 (cond ((eof-object? c) (cond ((pair? l) (list->string (reverse l))) (end c) (else (make-string 0))))
+                       ((eqv? c end) (list->string (reverse (if with-end? (cons c l) l))))
+                       (else (loop (cons c l) (+ n 1))))))))))
+(define |##read-line|
+  (case-lambda ((port) (read-line-from (port-from port) #\newline #f #f))
+               (() (read-line-from (port-from (current-input-port)) #\newline #f #f))
+               ((port end) (read-line-from (port-from port) end #f #f))
+               ((port end with-end?) (read-line-from (port-from port) end with-end? #f))
+               ((port end with-end? most) (read-line-from (port-from port) end with-end? (and (fixnum? most) most)))))
+(define read-line                         ; as Gambit: it looks at the length, `##read-line' does not
+  (case-lambda ((port) (read-line-from (port-from port) #\newline #f #f))
+               (() (read-line-from (port-from (current-input-port)) #\newline #f #f))
+               ((port end) (read-line-from (port-from port) end #f #f))
+               ((port end with-end?) (read-line-from (port-from port) end with-end? #f))
+               ((port end with-end? most)
+                (cond ((not (fixnum? most)) (raise-type-error 'index 'read-line (list port end with-end? most) 3))
+                      ((< most 0) (|##raise-range-exception| 4 'read-line port end with-end? most))
+                      (else (read-line-from (port-from port) end with-end? most))))))
 (define (open-input-string s) (bytes->source (string->utf8 s) '(string)))
 (define (open-input-file x) (file->source (path-of x)))
 (define (call-with-input-file x f) (f (open-input-file x)))

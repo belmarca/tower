@@ -49,4 +49,6 @@
     (let lp ((i 0) (s 0))
       (if (< i (* n 40))
         (let (words (string-split text #\,)) (lp (1+ i) (+ s (length words) (string-length (string-join words ";")))))
-        (begin (display s) (newline))))))
+        (begin (display s) (newline)))))
+  ;; a script, through Gerbil's reader: its first line, which begins with #!, is Gerbil's to read
+  (displayln (call-with-input-string "#!/usr/bin/env gxi\n(a b)\n" (lambda (p) (let lp () (let (x (read p)) (if (pair? x) x (lp))))))))
