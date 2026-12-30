@@ -1533,6 +1533,10 @@
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
   (emit "\n")
+  (if (and native-note (pair? linkage))
+      (emit "__attribute__((used, visibility(\"default\"))) const char " (if native-module? "tower_module_note" "tower_host_note") "[] = {"
+            (string-append* (map (lambda (c) (string-append (number->string (char->integer c)) ",")) (string->list native-note)))
+            "0};\n"))
   (for-each emit-array (reverse (image-arrays c-image)))
   (if (not (divided?)) (emit-rows)
       (begin (emit "\nEVERYTHING(")

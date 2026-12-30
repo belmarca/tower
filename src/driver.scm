@@ -104,6 +104,7 @@
           ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (set! keep-procedures? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--backtraces") (pair? (cdr l)))
            (set! wasm-debug (cond ((assoc (cadr l) '(("full" . inline) ("separate" . file) ("none" . none))) => cdr) (else (usage)))) (loop (cddr l) input output ir?))
+          ((and (string=? (car l) "--native-abi") (pair? (cdr l))) (set! native-abi (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--loadable-module") (set! native-module? #t) (loop (cdr l) input output ir?))   ; -o file.so; R7RS only
           ((string=? (car l) "--with-modules") (set! wasm-with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only

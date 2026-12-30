@@ -90,6 +90,13 @@ collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
 optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage= gambit= wasm= host= loadable=
 
+# What a module and the program that it is loaded into must agree on: Tower (compiler, library, runtime), the C compiler's kind, major version and
+# machine (they differ in how arguments are passed), the collector and the sanitizers.
+native_abi() {
+    { cat "$root/build/version"; ${CC:-gcc} -dumpversion | cut -d. -f1; ${CC:-gcc} -dumpmachine; ${CC:-gcc} --version | grep -o clang | head -n 1
+      echo "$TOWER_GC"; case "$optimize $CFLAGS" in *-fsanitize*) echo sanitize ;; esac; } | sha256sum | cut -c 1-16
+}
+[ "$1" != --native-abi ] || { native_abi; exit; }
 [ "$1" != --link-options ] || { echo "$relocations $collect $LDFLAGS"; exit; }       # for src/run.scm
 
 fail() { echo "tower: $*" >&2; exit 64; }
@@ -457,6 +464,9 @@ while [ $# -gt 0 ]; do
         --wasm) wasm=1 ;;
         --with-modules) host=1; options="$options $1" ;;     # docs/MODULES.md
         --loadable-module) loadable=1; options="$options $1" ;;
+        --cc-option) [ $# -gt 1 ] || fail "--cc-option needs an option of the C compiler"; define="$define $2"; shift ;;
+        --ld-option) [ $# -gt 1 ] || fail "--ld-option needs an option of the linker"; link="$link $2"; shift ;;
+        --base) [ -n "$loadable" ] && [ $# -gt 1 ] || fail "--base goes with --wasm, or after --loadable-module"; shift ;;   # a module fits any program
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
@@ -466,6 +476,7 @@ while [ $# -gt 0 ]; do
         --keep) [ $# -gt 1 ] || fail "--keep needs the name of a file"; options="$options --keep $2"; shift ;;
         --steps) steps=--steps; only_copying "tower explore" ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
+        *.c) if [ -n "$input" ]; then link="$link $1"; else input=$1; fi ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
             input=$1 ;;
     esac
@@ -501,7 +512,7 @@ if [ -n "$loadable" ]; then             # a shared object for programs built --w
     [ -z "$only_c$debug$steps$whole$host" ] && [ -n "$output" ] || fail "usage: tower --loadable-module module.scm -o file"
     check_built
     export OPT="${OPT:--O2}" CFLAGS="$CFLAGS$define" LDFLAGS="$LDFLAGS$link"
-    exec "$compiler" "$input" $options --library "$root/lib/" -o "$output"
+    exec "$compiler" "$input" $options --native-abi "$(native_abi)" --library "$root/lib/" -o "$output"
 fi
 if [ -n "$only_c" ]; then
     check_built
@@ -514,7 +525,7 @@ case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; es
 
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
     # A program that modules are loaded into keeps all of the runtime and the library, and they can find it.
-    [ -z "$host" ] || { collect=-Wl,--export-dynamic; }
+    [ -z "$host" ] || { collect=-Wl,--export-dynamic; options="$options --native-abi $(native_abi)"; }
     export LIBRARY_OPT="$optimize" OPT="${OPT:--O3}" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
     exec "$compiler" --library "$root/lib/" $options --separate "$input" "$output"
 fi

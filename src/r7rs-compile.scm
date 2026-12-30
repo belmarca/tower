@@ -252,9 +252,35 @@
   (set! literal-prefix (string-append "literal:" module-mark))
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
-      (set! optional-names '()) (set! keep-all? #t)
+      (set! optional-names '()) (set! keep-all? #t) (set! shared-globals? #t)
       (set! kept-names (defined-names module-items))
+      ;; As written, before anything is inlined
+      (note-facts (library-mentions (append library module-theirs) module-items #f) (defined-names module-items))
       (compile-module (append library (without-definitions (defined-again module-theirs) module-theirs)) (append literals module-items)))))
+;; What the loader compares (runtime/c/module.c), one fact to a line. v name: a variable of the library; the program says which it assigns, the module
+;; which it uses, so maybe directly or inlined: the two must not meet. l name hash: a library; the module's must be the program's. d name: what the
+;; program or module defines, but names with a #; they must not meet.
+(define (note-facts variables defines)
+  (define (lines kind names) (map (lambda (n) (string-append kind " " (symbol->string n) "\n")) names))
+  (set! native-note
+        (string-append* (cons (string-append "tower-abi:" (or native-abi "") "\n")
+                              (append (lines "v" variables)
+                                      (map (lambda (name) (string-append "l " (with-output-to-string (lambda () (write name))) " " (number->string (library-hash name)) "\n"))
+                                           (table-keys library-forms))
+                                      (lines "d" (filter global-name? defines)))))))
+;; The variables of the library that code mentions, or assigns.
+(define (library-mentions library items assigned-only?)
+  (define of-the-library (make-table))
+  (define seen (make-table))
+  (define (note! name) (if (table-ref of-the-library name #f) (table-set! seen name #t)))
+  (define (visit x)
+    (cond ((not (pair? x)) (if (and (symbol? x) (not assigned-only?)) (note! x)))
+          ((eq? (car x) 'quote))
+          (else (if (and assigned-only? (eq? (car x) 'set-global!)) (note! (cadr x)))
+                (visit (car x)) (visit (cdr x)))))
+  (for-each (lambda (name) (table-set! of-the-library name #t)) (defined-names library))
+  (for-each (lambda (i) (visit (if (eq? (car i) 'define) (caddr i) i))) items)
+  (table-keys seen))
 ;; A record type and its constructor may have one name, and what is defined twice is nothing to inline: it is left to the variable.
 (define (defined-again items)
   (let ((once (make-table)))
@@ -295,8 +321,12 @@
       (note-library-symbols! library)
       ;; A program that modules are loaded into has all of its libraries, and every variable can be found by name.
       (if wasm-with-modules?
-          (begin (set! keep-all? #t) (set! optional-names '()) (set! kept-names (delete-duplicates (defined-names (append module-theirs program))))))
-      (stage 'core (append literals program) (lambda (program) (compile-module library (then-exit (set-uncaught program))))))))
+          (begin (set! keep-all? #t) (set! shared-globals? (not wasm?)) (set! optional-names '()) (set! kept-names (delete-duplicates (defined-names (append module-theirs program))))))
+      (stage 'core (append literals program)
+        (lambda (program)
+          (if wasm-with-modules?
+              (note-facts (library-mentions (append library module-theirs) (append library program) #t) (defined-names program)))
+          (compile-module library (then-exit (set-uncaught program))))))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
   (compile-library-items (r7rs-library (expand-library #t))))

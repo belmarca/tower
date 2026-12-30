@@ -32,6 +32,8 @@
 (define wasm-side-module #f)                  ; --base file: this is a module for that program
 ;; The same for C (docs/MODULES.md, "Modules loaded into a program"): --loadable-module file.scm -o file.so; the program is one built --with-modules.
 (define native-module? #f)
+(define native-abi #f)                        ; --native-abi: what a module and its program must agree on (bin/tower)
+(define native-note #f)                       ; what the C says for the loader (runtime/c/module.c): lines, the first "tower-abi:..."
 (define (loadable-module?) (or native-module? (and wasm-side-module #t)))
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold

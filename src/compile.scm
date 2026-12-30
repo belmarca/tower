@@ -215,7 +215,9 @@
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
                           (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
-                          (if (and wasm? (or wasm-with-modules? wasm-side-module)) (expand-part "modules.scm") '())
+                          (if wasm?
+                              (if (or wasm-with-modules? wasm-side-module) (append (expand-part "modules.scm") (expand-part "modules-wasm.scm")) '())
+                              (append (expand-part "modules.scm") (expand-part "modules-native.scm")))
                           (if (and wasm? wasm-cold-names) (expand-part "cold.scm") '())
                           (if (wasm-debug-file?) (expand-part "debugfile.scm") '())
                           (expand-part "wrappers.scm")
