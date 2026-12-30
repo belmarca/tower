@@ -33,14 +33,6 @@
 (define wasm-side-module #f)                  ; --base file: this is a module for that program
 (define wasm-lazy-eval? #f)                  ; --lazy-eval: the evaluator is in a file of the split, loaded when it is first used
 (define wasm-lazy-unit #f)                   ; then the unit that goes into the file "eval"
-(define wasm-eval-file #f)                   ; --eval-on-demand file: the evaluator is in that file, fetched when it is first used
-(define wasm-eval-digest #f)                 ; of the program as expanded, with --eval-on-demand
-(define wasm-eval-procedures '())            ; and those without a variable; after code generation those of them that the program has as code or as an object
-(define wasm-eval-code (make-table))         ; names of the procedures that have code
-(define wasm-eval-record? #f)                ; --eval-record: the second file notes which of its procedures are called
-(define wasm-eval-profile #f)                ; --eval-profile file: those names; the second file has the others in a third
-(define wasm-eval-rest? #f)                  ; --eval-rest: make that third
-(define wasm-eval-has '())                   ; then: the variables of the library that the program has, which that file does not define
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.
 (define wasm-files-list #f)              ; --files: the file that says which units go into which files; "": none, an empty list
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold

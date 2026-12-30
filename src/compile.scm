@@ -364,34 +364,17 @@
 (define called-by-compiler '(%trap %detached %joined))      ; there may be calls of these that the optimizer has not seen
 (define (also-called) (if (and wasm? (or wasm-cold-names wasm-files-list)) (cons '%cold-wait called-by-compiler) called-by-compiler))  ; by the stubs
 
-;; --eval-on-demand: of the library and the program the second file does not define again what the first one has as a variable: what some of
-;; its code reads or writes. The symbols of those are there anyway, so it takes no names to find them. A procedure that is only called
-;; directly has none, and the second file has its own.
-(define (narrow-to-variables! procs)
-  (define used (make-table))
-  (define (walk x)
-    (when (pair? x)
-      (if (and (memq (car x) '(global %global set-global!)) (pair? (cdr x)) (symbol? (cadr x))) (table-set! used (cadr x) #t))
-      (if (not (eq? (car x) 'quote))
-          (let loop ((x x)) (when (pair? x) (walk (car x)) (loop (cdr x)))))))
-  (walk procs)
-  (for-each (lambda (p) (table-set! wasm-eval-code (cadr p) #t)) procs)
-  (set! wasm-eval-procedures (remove (lambda (name) (table-ref used name #f)) wasm-eval-has))
-  (set! wasm-eval-has (filter (lambda (name) (table-ref used name #f)) wasm-eval-has)))
-
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
-  (for-each (lambda (n) (set-global-sets! (global-info n) 1)) assigned-elsewhere)      ; --eval-on-demand: the second file assigns these
   (set! found-names (make-table))
   (let* ((items (optimize library (append (host-setup) program) (append (also-called) exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
          (roots (append (also-called) exported))
          (procs (improve (lower-program (remove constant-item? items)) (if steps? #f items) roots)))
-    (if wasm-eval-file (narrow-to-variables! procs))
     (cons 'program
-          (cons (if (and (null? exported) (not wasm-eval-file))     ; the second file may call what is in the runtime
+          (cons (if (null? exported)
                     '()
                     (append
                      (map (lambda (p) (cons (car p) (car p)))

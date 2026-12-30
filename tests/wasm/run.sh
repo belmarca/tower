@@ -331,47 +331,6 @@ for engine; do
     else echo "tests/wasm/fetch.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
 
-# eval when it is first used (--eval-on-demand): the second file is made of the same program, and brought in by the run itself. In one file and
-# split (--cold, from a run that evaluates), then a call of eval inside a call from JavaScript, and a second file of another build.
-command -v node >/dev/null && (
-    unset TOWER_LANGUAGE
-    program() {         # $1: source, $2: directory, $3: the name of the second file as built, then switches
-        source=$1; to=$2; second=$3; shift 3
-        build/tower-r7rs "$source" --library lib/ --wasm --eval-on-demand eval-demand.eval.wasm "$@" -o "$to/eval-demand.wasm" 2>>"$tmp/eval.log" &&
-            build/tower-r7rs "$source" --library lib/ --wasm --base "$to/eval-demand.wasm" -o "$to/$second" 2>>"$tmp/eval.log"
-    }
-    same() { rm -f "$1/eval-demand.eval.wasm"; (timeout 60 node "$loader" "$1/eval-demand.wasm" "$1" 2>&1) | diff - tests/wasm/eval-demand.out; }
-    d=$tmp/eval-demand; mkdir -p "$d/record" "$d/split" "$d/callback" "$d/other" || exit 1
-    program tests/wasm/eval-demand.scm "$d" eval-demand.hold && same "$d" || exit 1
-    program tests/wasm/eval-demand.scm "$d/record" eval-demand.hold --cold-record &&
-        TOWER_PROFILE="$d/profile" timeout 60 node "$loader" "$d/record/eval-demand.wasm" "$d/record" >/dev/null 2>&1
-    program tests/wasm/eval-demand.scm "$d/split" eval-demand.hold --cold "$d/profile" && same "$d/split" || exit 1
-    c=$d/callback
-    build/tower-r7rs tests/wasm/eval-demand-callback.scm --library lib/ --wasm --eval-on-demand c.eval.wasm -o "$c/c.wasm" 2>>"$tmp/eval.log" &&
-        build/tower-r7rs tests/wasm/eval-demand-callback.scm --library lib/ --wasm --base "$c/c.wasm" -o "$c/c.eval.wasm" 2>>"$tmp/eval.log" || exit 1
-    timeout 60 node "$loader" "$c/c.wasm" 2>&1 | diff - tests/wasm/eval-demand-callback.out || exit 1
-    sed 's/(\* n n)/(+ n n)/g' tests/wasm/eval-demand-callback.scm >"$d/other/c.scm"
-    build/tower-r7rs "$d/other/c.scm" --library lib/ --wasm --eval-on-demand c.eval.wasm -o "$d/other/c.wasm" 2>>"$tmp/eval.log" &&
-        build/tower-r7rs "$d/other/c.scm" --library lib/ --wasm --base "$d/other/c.wasm" -o "$c/c.eval.wasm" 2>>"$tmp/eval.log" || exit 1
-    timeout 60 node "$loader" "$c/c.wasm" 2>&1 >"$c/refused" 2>&1
-    grep -q "a module cannot be loaded" "$c/refused"
-) && echo "tests/wasm/eval-demand.scm: ok" || { echo "tests/wasm/eval-demand.scm: FAILED"; tail -n 5 "$tmp/eval.log"; : >"$tmp/failed"; }
-
-# The second file of --eval-on-demand in two: what a recording of evals did not call is in the rest.
-command -v node >/dev/null && (
-    unset TOWER_LANGUAGE
-    d=$tmp/eval-parts; mkdir -p "$d/record" "$d/split" || exit 1
-    build() { build/tower-r7rs tests/wasm/eval-parts.scm --library lib/ --wasm "$@" 2>>"$tmp/parts.log"; }
-    build --eval-on-demand eval-parts.eval.wasm -o "$d/record/eval-parts.wasm" &&
-        build --base "$d/record/eval-parts.wasm" --eval-record -o "$d/record/eval-parts.eval.wasm" &&
-        timeout 60 node "$loader" "$d/record/eval-parts.wasm" record >"$d/ran" && sed 1,2d "$d/ran" >"$d/evals" || exit 1
-    build --eval-on-demand eval-parts.eval.wasm -o "$d/split/eval-parts.wasm" &&
-        build --base "$d/split/eval-parts.wasm" --eval-profile "$d/evals" -o "$d/split/eval-parts.eval.wasm" &&
-        build --base "$d/split/eval-parts.wasm" --eval-profile "$d/evals" --eval-rest -o "$d/split/eval-parts.eval.rest.wasm" || exit 1
-    mv "$d/split/eval-parts.eval.rest.wasm" "$d/split/eval-parts.hold"
-    timeout 60 node "$loader" "$d/split/eval-parts.wasm" "$d/split" 2>&1 | cmp -s - tests/wasm/eval-parts.out
-) && echo "tests/wasm/eval-parts.scm: ok" || { echo "tests/wasm/eval-parts.scm: FAILED"; tail -n 5 "$tmp/parts.log"; : >"$tmp/failed"; }
-
 # The cold file (--cold): recorded from a run that does little, then what was not run is called. The same output as in one file, when the second
 # file can be had at once, and when it has to be waited for.
 command -v node >/dev/null && (
@@ -438,6 +397,25 @@ command -v node >/dev/null && (
     d=$tmp/lazy-eval; mkdir -p "$d" || exit 1
     : >"$d/files"
     lazy() { build/tower-r7rs "$1" --library lib/ --wasm --lazy-eval --files "$d/files" -o "$d/$2.wasm" 2>>"$d/log"; }
+    # without --files or --cold, an empty list is implied
+    plain() { source=$1; to=$2; shift 2; build/tower-r7rs "$source" --library lib/ --wasm --lazy-eval "$@" -o "$d/$to.wasm" 2>>"$d/log"; }
+    # a program of many parts: in one file and split (--cold, from a run that evaluates), also one that loads modules
+    for how in "" --with-modules; do
+        p=$d/program$how; mkdir -p "$p/record" "$p/split" || exit 1
+        plain tests/wasm/lazy-eval-program.scm "program$how/program" $how && mv "$p/program.eval.wasm" "$p/lazy-eval-program.hold" || exit 1
+        timeout 60 node "$loader" "$p/program.wasm" "$p" 2>&1 | diff tests/wasm/lazy-eval-program.out - || exit 1
+        # a recording has all in one file; the program still looks for the one to bring in
+        plain tests/wasm/lazy-eval-program.scm "program$how/record/program" $how --cold-record && : >"$p/record/lazy-eval-program.hold" || exit 1
+        TOWER_PROFILE="$p/profile" timeout 60 node "$loader" "$p/record/program.wasm" "$p/record" >/dev/null 2>&1
+        plain tests/wasm/lazy-eval-program.scm "program$how/split/program" $how --cold "$p/profile" &&
+            mv "$p/split/program.eval.wasm" "$p/split/lazy-eval-program.hold" || exit 1
+        timeout 60 node "$loader" "$p/split/program.wasm" "$p/split" 2>&1 | diff tests/wasm/lazy-eval-program.out - || exit 1
+    done
+    # a module that calls eval, in a program that evaluates
+    m=$d/module; mkdir -p "$m" || exit 1
+    plain tests/wasm/lazy-eval-base.scm module/base --with-modules &&
+        build/tower-r7rs tests/wasm/modules/evaluates.scm --library lib/ --wasm --base "$m/base.wasm" -o "$m/evaluates.wasm" 2>>"$d/log" || exit 1
+    timeout 60 node "$loader" "$m/base.wasm" "$m" 2>&1 | diff tests/wasm/lazy-eval-base.out - || exit 1
     for t in lazy-eval-names lazy-eval-all-names; do
         build/tower-r7rs tests/wasm/$t.scm --library lib/ --wasm -o "$d/one.wasm" 2>>"$d/log" && lazy tests/wasm/$t.scm $t || exit 1
         timeout 60 node "$loader" "$d/one.wasm" >"$d/want" 2>/dev/null || exit 1
@@ -445,9 +423,13 @@ command -v node >/dev/null && (
     done
     lazy tests/wasm/lazy-eval.scm lazy-eval && mv "$d/lazy-eval.eval.wasm" "$d/lazy-eval.hold" || exit 1
     timeout 60 node "$loader" "$d/lazy-eval.wasm" "$d" | diff tests/wasm/lazy-eval.out - || exit 1
-    lazy tests/wasm/eval-demand-callback.scm callback || exit 1
+    lazy tests/wasm/lazy-eval-callback.scm callback || exit 1
     timeout 60 node "$loader" "$d/callback.wasm" | diff tests/wasm/lazy-eval-callback.out - || exit 1
     TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/callback.wasm" 2>/dev/null | diff tests/wasm/lazy-eval-callback.later.out - || exit 1
+    # the file of another build is refused
+    mkdir -p "$d/other" && sed 's/(\* n n)/(+ n n)/g' tests/wasm/lazy-eval-callback.scm >"$d/other/c.scm" || exit 1
+    lazy "$d/other/c.scm" other/c && cp "$d/other/c.eval.wasm" "$d/callback.eval.wasm" || exit 1
+    timeout 60 node "$loader" "$d/callback.wasm" 2>&1 | grep -q "of another build" || exit 1
 ) >"$tmp/lazy-eval.said" 2>&1 && echo "tests/wasm/lazy-eval.scm: ok" || { echo "tests/wasm/lazy-eval.scm: FAILED"; head -30 "$tmp/lazy-eval.said"; tail -n 5 "$tmp/lazy-eval/log"; : >"$tmp/failed"; }
 
 # --hashed-names: the files of a build are named by one digest, find each other, and NAME.json says what they are

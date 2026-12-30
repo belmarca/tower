@@ -1,5 +1,5 @@
-;;; eval when it is first used, and first in a call from JavaScript (--eval-on-demand): where nothing can wait and the second file is not there,
-;;; the call of eval raises an error that can be caught, and the next call outside one loads it. The argument chooses nothing: it is not read.
+;;; eval in a file of its own (--lazy-eval), first used in a call from JavaScript: where the file can be had at once it is loaded then;
+;;; where not (TOWER_COLD_ASYNC), the call of eval raises an error that can be caught, and the next call outside one loads it.
 (import (scheme base) (scheme write) (scheme eval) (scheme repl) (tower host))
 
 (define-host (call-it (f (function (int) int)) (n int)) int calls-back (js "f(n)"))
