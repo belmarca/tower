@@ -985,7 +985,6 @@
   (set! wasm-function-named (lambda (name) (if (pair? name) (wasm-entry-function (cadr name)) (wasm-runtime-function name))))
   (for-each wasm-write-procedure! procs)
   (for-each (lambda (s) (image-constant! c-image (image-data c-image) (car s))) (cadr program))      ; a program may ask for these by a name that it computes
-  (if wasm-eval-file (wasm-note-eval-procedures!))
   (if wasm-side-module (wasm-finish-side-module! port)
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
         (back (and (pair? js-signatures) (wasm-runtime-function '_back)))

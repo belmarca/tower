@@ -33,7 +33,7 @@
                       ((and (string=? (car words) "unit") (= (length words) 3) (table-ref wasm-file-after (caddr words) #f))
                        (table-set! wasm-unit-files (cadr words) (caddr words)))
                       (else (wrong line)))))
-            (string-split (read-file wasm-files-list) #\newline)))
+            (if (string=? wasm-files-list "") '() (string-split (read-file wasm-files-list) #\newline))))
 
 ;; Procedures that are never cold. The wait for the file and everything that it refers to, in any way, but raising errors: it must not need
 ;; what it is waiting for. And raising errors, what the compiler itself calls, and what the runtime calls, with what these call directly.
