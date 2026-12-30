@@ -5,7 +5,7 @@ import path from "node:path";
 import { createGxc } from "./gxc.mjs";
 
 const dir = path.resolve(process.argv[2]);
-for (const [label, list] of [["fcntl", ["fcntl"]], ["device-first", ["device", "fcntl"]], ["user", ["user"]]]) {
+for (const [label, list] of [["device", ["device"]], ["fcntl", ["fcntl"]]]) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dbg.")), cache = path.join(root, "c"), gxc = createGxc({ dir, std: path.join(dir, "std"), cache });
     fs.writeFileSync(path.join(root, "user.ss"), "(import :std/os/fcntl)\n(export)\n");
     console.log("== " + label);
@@ -17,4 +17,9 @@ for (const [label, list] of [["fcntl", ["fcntl"]], ["device-first", ["device", "
     }
     gxc.close();
     console.log(root);
+    for (const top of [root, path.join(dir, "std/os")])
+        for (const n of fs.readdirSync(top, { recursive: true }))
+            if (/types|(^|[\\/])(device|fcntl)/.test(n)) console.log("  has " + path.relative(root, path.join(top, n)) + " " + fs.statSync(path.join(top, n)).size);
+    const ssi = path.join(cache, "out/std/os/device.ssi");
+    if (fs.existsSync(ssi)) console.log([...new Set(fs.readFileSync(ssi, "utf8").match(/[^\s()"']*~types[^\s()"'#]*/g))].join("\n"));
 }
