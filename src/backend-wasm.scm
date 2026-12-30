@@ -171,12 +171,14 @@
               strings)
     (set! wasm-names-to (array-size array))
     (set-image-names! c-image before)))
+;; With --cold and --files, which file has which of the data is decided before the names are given. A name is then a string of its own: one that
+;; is there already may be in another file, and string->symbol, symbol->string and the errors need the names from the start. wasm-pack! checks.
 (define (wasm-name-symbols!)
   (for-each (lambda (u)
               (array-put! (cadr u) (+ (cddr u) 2)
-                          (image-string! c-image (if (wasm-nameless? (car u))
-                                                     "(a name that --no-eval left out)"
-                                                     (symbol->string (car u))))))
+                          (cond ((wasm-nameless? (car u)) (image-string! c-image "(a name that --no-eval left out)"))
+                                ((wasm-splitting?) (image-new-string! c-image (symbol->string (car u))))
+                                (else (image-string! c-image (symbol->string (car u)))))))
             image-unnamed)
   (set! image-unnamed '()))
 (define (wasm-constant-tree d)

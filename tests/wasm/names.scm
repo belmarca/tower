@@ -19,7 +19,9 @@
 (define before-1 (backwards "labolg-demannu-eht"))
 (define before-2 (backwards "retal-detouq"))
 (define before-3 (backwards "dloc-eht-ni-ylno"))
+(show (symbol->string 'a-name-and-a-text))
 (define (late)                          ; in the second file
+  (show "a-name-and-a-text" (string-length "a-name-and-a-text"))     ; a text that is here only, and the same as a symbol's name
   (show (eq? before-2 'quoted-later) (eq? before-3 'only-in-the-cold) (eq? (backwards "retal-detouq") 'quoted-later))
   (show 'quoted-later 'only-in-the-cold (symbol->string (backwards "retal-detouq"))))
 (if (> (length (command-line)) 1) (late))
