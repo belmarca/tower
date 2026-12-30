@@ -122,7 +122,7 @@
   (define fact (if (eq? (fact-of a) 'flo) 'any (fact-of a)))       ; such a field is never raw
   (define (store! fields)
     (cond ((not (and (pair? i) (fixnum? (cadr i)))) (for-each (lambda (p) (add-to-place! p 'any)) fields))
-          ((<= (cadr i) (length fields)) (add-to-place! (list-ref fields (- (cadr i) 1)) fact))))
+          ((<= 1 (cadr i) (length fields)) (add-to-place! (list-ref fields (- (cadr i) 1)) fact))))      ; word 0 is the type, not a field
   (let ((t (and (var? type) (table-ref record-types (var-id type) #f))))
     (cond (t (store! (layout-fields t)))
           ((and searching? (not (var? type))) (for-each (lambda (t) (store! (layout-fields t))) library-layouts)))))
