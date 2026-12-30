@@ -224,7 +224,7 @@
   (if (<= (length args) 255)
       (let ((e (cons 'call (cons f args))))
         (if (or (var? f) (not (eq? (car f) 'global)) (not (of-the-system? (cadr f)))) (without-test e) e))
-      (list 'call '(global apply) f (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() args))))
+      (list 'call '(global apply) f (arguments->list args))))
 
 ;; What declarations make of a call of this global variable, or #f: src/declare.scm.
 (define (declared-operation-r7rs g args)

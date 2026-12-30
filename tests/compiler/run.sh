@@ -164,6 +164,8 @@ again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER
 again tower-compiler "$root/src/main.scm"
 #@ raw-fields
 "$here/raw-fields.sh" "$root/bin/tower"
+#@ tables
+"$here/tables.sh" "$root/bin/tower"
 #@ records
 python "$here/records.py"
 #@ checks
