@@ -128,6 +128,11 @@ import * as js from "./prog.js";
 const { status } = await tower("prog.wasm", { js });
 ```
 
+The option `js` may be a promise, and then the two files are fetched at once instead of one after the other: `tower("prog.wasm", { js: import("./prog.js") })`.
+A page can ask for them sooner still, before `tower.js` has come: `<link rel=preload href=prog.wasm as=fetch crossorigin>` and `<link rel=modulepreload href=prog.js>`.
+The server must say `application/wasm`, else the program is compiled only when all of it is there, and it should compress the file: most of the time to the start of a
+large program is its transfer.
+
 ## `(tower js)`
 
 A second layer, written with the first: for code that is known only when the program runs, a REPL, or exploring.

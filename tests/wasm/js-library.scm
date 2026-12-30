@@ -10,6 +10,10 @@
 (show (js-ref object "title") (js-ref object "n") (js-ref object "absent") (js-call json "stringify" object))
 (define add (js-function "(a, b) => a + b"))
 (show (add 1 2) (add "a" #\b) (add 0.5 1) (add -0.0 -0.0) (add #t #f) (add (expt 2 50) 1))
+;; The texts of one request: in tower.js those in ASCII are cut from one string, one with other characters is decoded by itself, and so are all of a long request
+(define join3 (js-function "(a, b, c) => [a, b, c].join('|')"))
+(show (join3 "one" "héllo λ" "three, and more than sixteen") (join3 "" 'name "λ"))
+(show (let ((s (join3 (make-string 3000 #\a) "é" (make-string 3000 #\b)))) (list (string-length s) (string-ref s 0) (string-ref s 3001) (string-ref s 6001))))
 (define same (js-function "x => x"))
 (show (same (expt 2 59)) (same -7) (same 2.5) (same "λ") (same #f) (same #t) (same 'symbol) (same (if #f #f)))
 (show (js-call json "stringify" (list 1 "two" (vector 3.5 #f) '())))
