@@ -83,6 +83,7 @@
             write: (fd, bytes) => fs.writeSync(fd, bytes, 0, bytes.length),
             terminal: fd => process.getBuiltinModule("node:tty").isatty(fd),
             idle: f => process.on("beforeExit", f),             // when nothing is left that could happen
+            checkpoint: G.towerCheckpoint,                      // see snapshot.mjs
         };
     }
 
@@ -400,7 +401,7 @@
     const typed = { 20: G.Int8Array, 22: G.Int16Array, 23: G.Uint16Array, 24: G.Int32Array, 25: G.Uint32Array, 26: G.Float32Array, 29: G.Float64Array };
     const kindOf = x => ArrayBuffer.isView(x) && Object.keys(typed).find(k => typed[k] && x instanceof typed[k]);
     const ABSENT = Object.freeze({ absent: true });
-    const compiled = [], objects = new Map();                 // objects: on their way, from here to the program or back
+    const compiled = [], sources = [], objects = new Map();                 // objects: on their way, from here to the program or back
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
     let referred;                                 // values of the program that the answer being made speaks of: held until it is fetched
     let lastAnswer = 0, lastObject = 0;
@@ -656,6 +657,31 @@
         promise.then(settle(false), settle(true));
         return p;
     };
+    // ---- Checkpoints (snapshot.mjs): the memory and the globals of a program that has left to be saved, from which another process goes on.
+    // What is in JavaScript is not saved, so there must be nothing: each of these is as in a new process, or no checkpoint is taken.
+    // tests/wasm/snapshot.mjs checks that every table, list and counter of this file is here or among those that a new process makes anew.
+    let checkpoint = false;
+    const holds = () => [
+        ["files", files.size > 5], ["functions", functions.size], ["incoming", incoming.length], ["calls", calls.size], ["declarations", sources.some(s => s[1] === 2)],
+        ["objects", objects.size], ["answers", answers.size], ["loaded", loaded.size], ["fetched", fetched.size],
+        ["slots", slots], ["parts", parts !== undefined], ["promises", promises.size], ["host values", hostValues()],
+    ].filter(x => x[1]).map(x => x[0]);
+    const saved = () => ({ memory: new Uint8Array(exports.memory.buffer), texts: sources,
+        globals: Object.entries(exports).filter(([name]) => name[0] === "=").map(([name, g]) => [name, String(g.value)]) });
+    // Instead of its start, a program goes on where another one was saved
+    const restore = (module, instance, state) => {
+        program = { module, exports: instance.exports }; exports = instance.exports;
+        memory = exports.memory; resume = exports._resume; record(module);
+        const begins = memory.buffer.byteLength, pages = (state.size - begins) / 65536;
+        if (pages > 0) memory.grow(pages);
+        const m = new Uint8Array(memory.buffer);
+        m.fill(0, 0, begins);                       // where the module has put its static data and the saved program had nothing
+        state.read(m);
+        // The program holds the numbers of the texts of JavaScript that it has had compiled: compiled again, in the same order
+        for (const [t, statement] of state.texts) { sources.push([t, statement]); compiled.push(compile(t, statement)); }
+        for (const [name, value] of state.globals) exports[name].value = typeof exports[name].value === "bigint" ? BigInt(value) : Number(value);
+        run(resume);
+    };
     // A turn of the event loop. A timer of 0 would be clamped to milliseconds in a page; a message is not.
     const soon = G.setImmediate || (!G.MessageChannel ? f => setTimeout(f, 0) : (() => {
         let channel = null;
@@ -688,6 +714,13 @@
         running = true;
         try { enterWith(enter); } finally { running = false; }
         if (!view().getUint32(LEFT, true)) return exit(0);
+        // It has asked to be saved (%wasm-checkpoint): nothing is on the stack of the engine now
+        if (checkpoint) {
+            checkpoint = false;
+            const held = holds();
+            host.checkpoint.take(held.length ? null : saved(), held);
+            return soon(() => run(resume));
+        }
         // 2: a breath. It has run for long, and only lets the page be painted, input and timers come. What the program waits for, and when it
         // had its last turn, stay as they are: what has come in during the turn is treated as at any other time.
         if (view().getUint32(LEFT, true) === 2) return soon(() => { began = Date.now(); run(resume); });
@@ -743,7 +776,7 @@
                 result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
                 if (l[0] === 2) result = awaited(result);                 // a promise that is waited for
             }
-            else if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
+            else if (what instanceof Text) { sources.push([what.text, l[0]]); result = compiled.push(compile(what.text, l[0])) - 1; }
             else if (typeof what === "number") result = compiled[what](l);
             else if (what === false) {
                 result = promises.get(l[0]);
@@ -1120,6 +1153,11 @@
             if (directory === -6) { put32(result, coldName(p & 0xffffff, buffer, size)); return; }
             if (directory === -7) { put32(result, fileByName(text(bytesAt(p, n)))); return; }
             if (directory === -8) { put32(result, debugLoad(p !== 0)); return; }
+            if (directory === -9) {                 // (%wasm-checkpoint): 1 if the program is to return and be saved
+                checkpoint = !!(host.checkpoint && host.checkpoint.take);
+                put32(result, checkpoint ? 1 : 0);
+                return;
+            }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);
@@ -1207,6 +1245,7 @@
         return decoder ? decoder.decode(bytesAt(p, n)) : text(bytesAt(p, n));
     };
     const ascii = s => { if (s.length > 32) return false; for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) return false; return true; };
+    let hostValues = () => 0;
     const jsRuntime = () => {
         const answers = new Map();                  // strings and bytes on their way to the program: a string of ASCII, or bytes
         let last = 0, thrown, pending = "";
@@ -1271,6 +1310,8 @@
         };
         G.towerObjects = () => objects.length - 1 - free.length;        // how many slots are in use: for tests and debugging
         G.towerFunctions = () => functions.size;
+        // For a checkpoint: nothing that JavaScript holds for the program
+        hostValues = () => ids.size + (objects.length - 1 - free.length) + answers.size + held + dropped.length + (thrown === undefined ? 0 : 1);
         const wrong = (type, x) => Object.assign(new TypeError("the result is not of type " + type + ": " + shown(x)), { ours: true });
         const none = x => x === null || x === undefined;
         const largest = 1n << 60n;                  // fixnums are of 61 bits
@@ -1467,7 +1508,8 @@
         exit(70);
     });
     const main = new WebAssembly.Module(host.load(host.args[0])), later = importsFor(main);
-    const instantiate = all => begin(main, new WebAssembly.Instance(main, imported = all));
+    const state = host.checkpoint && host.checkpoint.restore;
+    const instantiate = all => (state ? i => restore(main, i, state) : i => begin(main, i))(new WebAssembly.Instance(main, imported = all));
     if (!later) instantiate({ wasi_snapshot_preview1: system });
     else later.then(instantiate, e => { host.write(2, utf8("tower: " + messageOf(e) + "\n")); host.exit(70); });
     if (host.loop) host.loop();

@@ -134,6 +134,8 @@
           ((and (string=? (car l) "--files") (pair? (cdr l))) (set! wasm-files-list (cadr l))    ; docs/SIDE-MODULES.md
            (if (not wasm-cold-names) (add-runtime-procedure! '%wasm-cold-load 2))
            (add-runtime-procedure! '%wasm-load-file 1) (loop (cddr l) input output ir?))
+          ((string=? (car l) "--snapshot")                                                         ; runtime/wasm/snapshot.mjs
+           (set! wasm-snapshot? #t) (add-runtime-procedure! '%wasm-checkpoint 0) (loop (cdr l) input output ir?))
           ((string=? (car l) "--hashed-names") (set! wasm-hashed-names? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--cold-digest-name") (set! wasm-cold-digest-name? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (loop (cdr l) input output ir?))

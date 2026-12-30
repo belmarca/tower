@@ -1057,12 +1057,22 @@
           (if (wasm-pack?) (set! wasm-globals (append wasm-globals (wasm-packed-globals packed-at))))
           (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-there-globals))))
           (if (or (wasm-debug-apart?) (not (= packed-at 0))) (set! wasm-sparse-data #t))))
+      (if (and wasm-snapshot? (or split wasm-with-modules?)) (error "--snapshot is for a program in one file"))
+      (for-each (lambda (g)          ; see wasm-snapshot-saved; `there' globals are those of a program in several files
+                  (if (and (not split) (not wasm-with-modules?) (not wasm-side-module)
+                           (not (memq (car g) wasm-snapshot-saved)) (not (memq (car g) wasm-snapshot-reset)))
+                      (error "a global that --snapshot neither saves nor resets, see wasm-runtime.scm:" (car g))))
+                wasm-globals)
       (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
                                              ;; for who measures (the option measure of tower.js)
                                              (map (lambda (name global) (list name 3 (wasm-global-index global)))
                                                   '("wasm-live" "wasm-collections" "wasm-space") '(live collections size))
-                                             (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())))))
+                                             (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())
+                                             (if wasm-snapshot?
+                                                 (map (lambda (g) (list (string-append "=" (symbol->string (car g))) 3 (wasm-global-index (car g))))
+                                                      (filter (lambda (g) (memq (car g) wasm-snapshot-saved)) wasm-globals))
+                                                 '())))))
       (if split
           (wasm-write-split split port data pages (if wasm-with-modules? wasm-program-exports entry-points) (if wasm-with-modules? (wasm-program-sections) '()))
       (wasm-write port wasm-base data pages
