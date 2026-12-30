@@ -15,7 +15,8 @@ It returns one value, an alist, which `link->json` writes as JSON:
   as text alone is included as `modules/id.scm`, which `includes` names; never is its text put into the program as it is.
 - `files`: with `files?:`, the list for `tower --files`, else #f.
 - `manifest`: module id to the names of the page files that its import needs. `manifest->json` writes the bytes that `modules.py` writes.
-- `imports`: the `import-js` of the app, in source order: `module`, `from`, `names` ("*" or a list), `file` (the page file it is in; none: the first).
+- `imports`: the `import-js` of the app, in source order: `module`, `from`, `names` ("*" or a list), `file` (the page file it is in; none: the first), `dynamic` (a
+  `(js-import "./x.js")` of a file, which runs later: relative to the module that wrote it).
 - `warnings`, `errors`: `module`, `importer`, `message`. With errors there is no program.
 
 The same input gives the same bytes, whatever the order in a table.
@@ -27,6 +28,7 @@ imports, warnings, errors }`, each file `{ fileName, source, kind }` with a dige
 directory with `id.scm` or `id.scm.br` or a function, gives the rest: Gerbil's runtime and std. It runs link.ss as WebAssembly (`wasm.sh`) and
 Tower's compiler as WebAssembly: no native tools. `npm/build.sh` fills `npm/dist`; `npm/test.mjs` is the tutorial's app through it, `npm/test-imports.mjs` page files, `import-js` and a library of `.br` files. A page starts
 the program with `tower(wasm, { js, imports })`: `js` is what the `.js` file exports, `imports` is `{ "module id": { from: module } }` for the
-`import-js` of `imports`, the module as `import(from)` gives it.
+`import-js` of `imports`, the module as `import(from)` gives it; for a `dynamic` one a function `() => import(...)`, which is called when the
+program gets there.
 
 Not yet: page files whose `import-js` come from a function, the address of the `.wasm` apart from that of the `.js`, the command `gerbil web`.
