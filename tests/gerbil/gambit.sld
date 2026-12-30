@@ -63,7 +63,7 @@
     |##readenv-current-filepos| |##readenv->locat| |##locat?| |##locat-container| |##container->path| |##filepos-line| |##filepos-col| |##display-locat|
     |##raise-datum-parsing-exception| macro-readtable-escaped-char-table macro-readtable-r7rs-compatible-read? |##read-sharp-bang| |##read-datum-or-label|
     |##read-datum-or-label-or-none| |##read-datum-or-label-or-none-or-dot| |##read-datum-or-eof| |##read-all-as-a-begin-expr-from-path|
-    |##sourcify| |##desourcify| |##expand-source-set!| |##macro-descr-set!| |##make-macro-descr| |##interaction-cte| |##shape| |##form-size| |##eval|
+    |##sourcify| |##desourcify| |##source-strip| |##expand-source-set!| |##macro-descr-set!| |##make-macro-descr| |##interaction-cte| |##shape| |##form-size| |##eval|
     |##eval-top| eval load |##load| file-info file-type file-size create-directory rename-file |##create-symbolic-link| delete-file delete-file-or-directory
     copy-file |##copy-file| open-output-file call-with-output-file |##call-with-output-file| |##shell-command| remq take drop-right |##last| |##list->values|
     string-prefix? string-suffix? |##string-prefix?| |##string-suffix?| |##string-contains| |##string-set!| |##char=?| |##gensym| |##fxmax| |##least-fixnum|
