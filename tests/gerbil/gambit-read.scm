@@ -10,7 +10,7 @@
   (bytes source-bytes set-source-bytes!) (at source-at set-source-at!) (end source-end set-source-end!) (out source-out set-source-out!) (child source-child set-source-child!) (to source-to set-source-to!) (from source-from set-source-from!) (f45))
 (define (bytes->source bytes name) (new-source (make-mutex) 0 0 name 0 #f "" 0 0 bytes 0 (bytevector-length bytes)))    ; start: how many characters there are before this line
 (define (all-bytes port)
-  (let loop ((l '())) (let ((b (read-bytevector 65536 port))) (if (eof-object? b) (apply bytevector-append (reverse l)) (loop (cons b l))))))
+  (let loop ((l '())) (let ((b (read-bytevector 65536 port))) (if (eof-object? b) (if (and (pair? l) (null? (cdr l))) (car l) (apply bytevector-append (reverse l))) (loop (cons b l))))))
 (define (file->source path)
   (let* ((port (open-binary-input-file path)) (bytes (all-bytes port))) (close-port port) (bytes->source bytes path)))
 (define (rest-of port)
@@ -25,7 +25,11 @@
 
 (define (byte-at s i)
   (cond ((< i (source-end s)) (bytevector-u8-ref (source-bytes s) i)) ((source-more s) => (lambda (more) (and (more) (byte-at s i)))) (else #f)))
-(define (peek-source s) (if (< (source-char-at s) (source-char-end s)) (string-ref (source-chars s) (source-char-at s)) (decode s (lambda (c next) c))))
+(define (peek-source s)                   ; an ASCII character that is there is taken without `decode' and its procedure
+  (cond ((< (source-char-at s) (source-char-end s)) (string-ref (source-chars s) (source-char-at s)))
+        ((ready-byte s) => (lambda (b) (if (< b 128) (integer->char b) (decode s (lambda (c next) c)))))
+        (else (decode s (lambda (c next) c)))))
+(define (ready-byte s) (let ((i (source-at s))) (and (< i (source-end s)) (bytevector-u8-ref (source-bytes s) i))))
 (define (decode s k)                      ; (k char index-after-it). As with Gambit's ports, a surrogate that somebody has encoded is a character
   (let* ((i (source-at s)) (b (byte-at s i)))
     (define (more n first)
@@ -52,6 +56,62 @@
               (if (eqv? c #\newline) (begin (set-source-line! s (+ (source-line s) 1)) (set-source-start! s (+ (source-start s) (source-column s) 1)) (set-source-column! s 0)) (set-source-column! s (+ (source-column s) 1)))
               c)))
 (define (position s) (+ (source-line s) (* 65536 (source-column s))))
+;; Runs of ASCII in the bytes that are there are taken as a whole, so that the reader costs little per byte. What is not that, and all that has to be
+;; waited for, goes character by character through `next-of!'.
+(define (ready? s) (= (source-char-at s) (source-char-end s)))        ; no characters come first
+(define (advance! s i line start column)
+  (set-source-at! s i) (set-source-line! s line) (set-source-start! s start) (set-source-column! s column))
+(define (skip-run! s)                     ; blanks, and comments to the end of their line
+  (declare (not safe) (fixnum))
+  (if (ready? s)
+      (let ((bytes (source-bytes s)) (end (source-end s)))
+        (let loop ((i (source-at s)) (line (source-line s)) (start (source-start s)) (column (source-column s)))
+          (if (< i end)
+              (let ((b (bytevector-u8-ref bytes i)))
+                (cond ((= b 10) (loop (+ i 1) (+ line 1) (+ start column 1) 0))
+                      ((= b 32) (let spaces ((j (+ i 1)))      ; indentation
+                                  (if (and (< j end) (= (bytevector-u8-ref bytes j) 32)) (spaces (+ j 1)) (loop j line start (+ column (- j i))))))
+                      ((< b 32) (loop (+ i 1) line start (+ column 1)))
+                      ((= b 59)
+                       (let comment ((j (+ i 1)))
+                         (let ((b (if (< j end) (bytevector-u8-ref bytes j) 128)))
+                           (cond ((= b 10) (loop (+ j 1) (+ line 1) (+ start column (- j i) 1) 0))
+                                 ((< b 128) (comment (+ j 1)))
+                                 (else (advance! s i line start column))))))
+                      (else (advance! s i line start column))))
+              (advance! s i line start column))))))
+;; 1: a byte that ends a token, 2: one that a run cannot take, the bar and all beyond ASCII; else 0. A table, as `eqv?' is a call.
+(define byte-classes
+  (let ((v (make-bytevector 256 0)))
+    (do ((b 0 (+ b 1))) ((= b 256) v)
+      (cond ((or (<= b 32) (memv b '(34 39 40 41 44 59 91 93 96 123 125))) (bytevector-u8-set! v b 1))
+            ((or (= b 124) (> b 127)) (bytevector-u8-set! v b 2))))))
+(define (byte-class b) (bytevector-u8-ref byte-classes b))
+(define (word-run! s)                     ; a token up to its delimiter, without bars; #f and nothing is taken if it is not that
+  (declare (not safe) (fixnum))
+  (and (ready? s)
+       (let ((bytes (source-bytes s)) (from (source-at s)) (end (source-end s)))
+         (define (take i)
+           (set-source-at! s i) (set-source-column! s (+ (source-column s) (- i from)))
+           (if (= i from) (make-string 0) (r7:utf8->string bytes from i)))
+         (let loop ((i from))
+           (if (< i end)
+               (let ((b (bytevector-u8-ref bytes i)))
+                 (let ((class (byte-class b)))
+                   (cond ((= class 0) (loop (+ i 1)))
+                         ((= class 1) (take i))
+                         (else #f))))
+               (and (not (source-more s)) (take i)))))))
+(define (text-run! s close)               ; of a string or a symbol between bars: up to the first `close', backslash or character beyond ASCII
+  (declare (not safe) (fixnum))
+  (and (ready? s)
+       (let ((bytes (source-bytes s)) (from (source-at s)) (end (source-end s)) (close (char->integer close)))
+         (let loop ((i from) (line (source-line s)) (start (source-start s)) (column (source-column s)))
+           (let ((b (if (< i end) (bytevector-u8-ref bytes i) 128)))
+             (cond ((or (= b close) (= b 92) (> b 127))
+                    (and (> i from) (begin (advance! s i line start column) (r7:utf8->string bytes from i))))
+                   ((= b 10) (loop (+ i 1) (+ line 1) (+ start column 1) 0))
+                   (else (loop (+ i 1) line start (+ column 1)))))))))
 ;; The same by the names of Gambit's fields, for lexers.
 (define (macro-character-input-port? x) (input-port? x))
 (define (macro-character-port-rlines port) (source-line (source-of port)))
@@ -170,11 +230,13 @@
 (define escapes '((#\a . #\x7) (#\b . #\x8) (#\t . #\x9) (#\n . #\xa) (#\v . #\xb) (#\f . #\xc) (#\r . #\xd) (#\\ . #\\) (#\" . #\") (#\' . #\') (#\? . #\?) (#\| . #\|)))
 (define dot-marker (%special 100))       ; nobody sees these two
 (define end-marker (%special 101))     ; the end of the file is not the same as #!eof in a program
-(define (delimiter? c) (or (eof-object? c) (char<=? c #\space) (memv c '(#\( #\) #\[ #\] #\{ #\} #\" #\; #\' #\` #\,))))
+(define (delimiter? c) (or (eof-object? c) (let ((n (char->integer c))) (and (< n 128) (= (byte-class n) 1)))))
 
 (define (skip-blanks! s re)
+  (skip-run! s)
   (let ((c (peek-source s)))
     (cond ((eof-object? c) c)
+          ((let ((n (char->integer c))) (and (> n 32) (< n 128) (not (= n 59)) (not (= n 35)))) c)      ; most often: a datum begins here
           ((or (char<=? c #\space) (and (char>? c #\x7f) (char-whitespace? c))) (next-of! s) (skip-blanks! s re))
           ((eqv? c #\;) (let loop () (let ((c (next-of! s))) (if (not (or (eof-object? c) (eqv? c #\newline))) (loop)))) (skip-blanks! s re))
           ((eqv? c #\#)
@@ -192,9 +254,23 @@
             ((and (eqv? c #\#) (eqv? (peek-source s) #\|)) (next-of! s) (loop (+ depth 1)))
             (else (loop depth))))))
 
+(define special-bytes                     ; what begins something else than a word
+  (let ((v (make-bytevector 128 0)))
+    (for-each (lambda (c) (bytevector-u8-set! v (char->integer c) 1)) '(#\( #\[ #\{ #\) #\] #\} #\' #\` #\, #\" #\# #\\))
+    v))
+(define (special-char? c) (let ((n (char->integer c))) (and (< n 128) (= (bytevector-u8-ref special-bytes n) 1))))
 (define (read-item re)                    ; wrapped data, or one of the markers, or the end of the file
   (let* ((s (macro-readenv-port re)) (c (skip-blanks! s re)) (start (position s)))
     (macro-readenv-filepos-set! re start)
+    (cond ((eof-object? c) end-marker)
+          ((special-char? c) (read-special re s c start))
+          (else (read-word re s start)))))
+(define (read-word re s start)
+  (let* ((t (read-token s re "")) (name (car t)))
+    (cond ((and (not (cdr t)) (string=? name ".")) dot-marker)
+          ((and (not (cdr t)) (case (string-ref name 0) ((#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\+ #\- #\.) #t) (else #f)) (string->number name)) => (lambda (n) (wrap-at re start n)))
+          (else (wrap-at re start (name->datum t (readenv-fold? re)))))))
+(define (read-special re s c start)
     (define (prefix name) (let* ((head (wrap-at re start name)) (x (|##read-datum-or-label| re))) (wrap-at re start (list head x))))
     (define (after-comma name splicing)
       (next-of! s) (if (eqv? (peek-source s) #\@) (begin (next-of! s) (prefix splicing)) (prefix name)))
@@ -250,26 +326,24 @@
               ((and (> (string-length name) 1) (memv (string-ref name 1) '(#\x #\b #\o #\d #\e #\i #\X #\B #\O #\D #\E #\I)) (string->number name)) => (lambda (n) (wrap-at re start n)))
               ;; No labels, no symbols: Gerbil finds out by this exception, with the place where the word starts, that a file begins with #lang.
               (else (macro-readenv-filepos-set! re start) (|##raise-datum-parsing-exception| 'invalid-token re name)))))
-    (if (eof-object? c) end-marker
-        (case c
-          ((#\() (grouped #\) #f))
-          ((#\[) (grouped #\] (readtable-bracket (macro-readenv-readtable re))))
-          ((#\{) (grouped #\} (readtable-brace (macro-readenv-readtable re))))
-          ((#\) #\] #\}) none-marker)
-          ((#\') (next-of! s) (prefix 'quote))
-          ((#\`) (next-of! s) (prefix 'quasiquote))
-          ((#\,) (after-comma 'unquote 'unquote-splicing))
-          ((#\") (next-of! s) (let ((x (read-text s re #\"))) (wrap-at re start x)))
-          ((#\#) (next-of! s) (sharp))
-          ((#\\) (next-of! s) (wrap-at re start (list (wrap-at re start 'six.infix) (|##read-six| re))))
-          (else
-           (let* ((t (read-token s re "")) (name (car t)))
-             (cond ((and (not (cdr t)) (string=? name ".")) dot-marker)
-                   ((and (not (cdr t)) (memv (string-ref name 0) '(#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\+ #\- #\.)) (string->number name)) => (lambda (n) (wrap-at re start n)))
-                   (else (wrap-at re start (name->datum t (readenv-fold? re)))))))))))
-
+    (case c
+      ((#\() (grouped #\) #f))
+      ((#\[) (grouped #\] (readtable-bracket (macro-readenv-readtable re))))
+      ((#\{) (grouped #\} (readtable-brace (macro-readenv-readtable re))))
+      ((#\) #\] #\}) none-marker)
+      ((#\') (next-of! s) (prefix 'quote))
+      ((#\`) (next-of! s) (prefix 'quasiquote))
+      ((#\,) (after-comma 'unquote 'unquote-splicing))
+      ((#\") (next-of! s) (let ((x (read-text s re #\"))) (wrap-at re start x)))
+      ((#\#) (next-of! s) (sharp))
+      (else (next-of! s) (wrap-at re start (list (wrap-at re start 'six.infix) (|##read-six| re))))))
 ;; A token: its text, and #f, or if a part was between bars the length of the text at the end of the last such part
 (define (read-token s re begin)
+  (let ((run (word-run! s)))
+    (if run
+        (cons (if (eqv? (string-length begin) 0) run (string-append begin run)) #f)
+        (read-token-by-character s re begin))))
+(define (read-token-by-character s re begin)
   (let loop ((l (reverse (string->list begin))) (n (string-length begin)) (bars #f))
     (let ((c (peek-source s)))
       (cond ((delimiter? c) (cons (list->string (reverse l)) bars))
@@ -305,8 +379,13 @@
     (let loop ((n n) (k 0))
       (let* ((c (peek-source s)) (d (if (and (char? c) (< k most)) (string->number (string c) 16) #f)))
         (if (and d (< d radix) (not (memv c (quote (#\+ #\- #\.))))) (begin (next-of! s) (loop (+ (* n radix) d) (+ k 1))) n))))
+  (let ((first (text-run! s close)))
+   (if (and first (eq? (ready-byte s) (char->integer close)))
+       (begin (next-of! s) first)
   (let ((out (open-output-string)))
+    (if first (write-string first out))
     (let loop ()
+      (let ((run (text-run! s close))) (if run (write-string run out)))
       (let ((c (next-of! s)))
         (cond ((eof-object? c) (fail 'incomplete-form-eof-reached))
               ((eqv? c close) (get-output-string out))
@@ -323,7 +402,7 @@
                         (let skip () (let ((c (peek-source s))) (if (and (char? c) (memv c '(#\space #\tab))) (begin (next-of! s) (skip))))))
                        (else (fail 'invalid-escaped-character))))
                (loop))
-              (else (write-char c out) (loop)))))))
+              (else (write-char c out) (loop)))))))))
 
 (define (read-here s re)                  ; #<<END, and the lines up to one that is END; the last of them without its newline
   (next-of! s) (next-of! s)
