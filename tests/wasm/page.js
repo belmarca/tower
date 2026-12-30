@@ -6,7 +6,7 @@ const [loader, program, ...args] = process.argv.slice(2);
 let failures = Number(process.env.TOWER_FAIL_FETCH || 0);
 const fetch = path => /\.cold\b.*\.wasm$/.test(path) && failures-- > 0 ? Promise.reject(new Error("the connection is lost")) : fs.promises.readFile(path).then(b => ({ ok: true, arrayBuffer: () => b }), () => ({ ok: false, status: 404, statusText: "Not Found" }));
 const page = vm.createContext({ document: {}, console, setTimeout, clearTimeout, performance, TextEncoder, TextDecoder, WebAssembly, URL, fetch });
-vm.runInContext(fs.readFileSync(loader, "utf8"), page);
+vm.runInContext(fs.readFileSync(loader, "utf8"), page, { importModuleDynamically: vm.constants && vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
 globalThis.towerObjects = () => page.towerObjects();       // bodies imported here see our globals, not those of the page
 const bodies = program.replace(/\.wasm$/, "") + ".js";
 (fs.existsSync(bodies) ? import(pathToFileURL(bodies).href) : Promise.resolve())

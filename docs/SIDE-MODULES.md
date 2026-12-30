@@ -50,13 +50,23 @@ A module's compiler reads the interface in the program (`--base program.wasm`, a
 with another one. The hash is of the compiler and Tower's library, the globals and functions of the runtime, the program's libraries, the variables that it assigns
 and the names that it defines. A library that a module imports must be in the program, the same.
 
-A module's definitions are variables for all, as with `load`. A symbol in a constant of the module is the program's symbol of that name. A module may not define a
+A module's definitions are variables for all, as with `load`. Where the program defines a name that a library also has, a module means the
+program's by it. A symbol in a constant of the module is the program's symbol of that name. A module may not define a
 name that the program defines, unless it has a `#` (Gerbil's full names say whose they are): the compiler refuses. Two modules that define the same name share the
 variable; nothing checks that yet. Loading a file a second time does nothing.
 
 A thread that waits for a file waits as for a promise of JavaScript. A file that cannot be fetched is an error of who asked, and the next one tries again. A
 thread that asks while another one runs the module's top level waits for that. A thread that only calls `thread-yield!` keeps promises from being settled, with
 or without modules; one that waits or sleeps does not.
+
+## js bodies in a module
+
+A module may have `define-host` and the rest of `(tower host)`, with the meaning that they have in one file. Its JavaScript is a file beside it,
+`NAME.js` beside `NAME.wasm`, which the loader loads as a script file (never by `eval` or `new Function`, so a page with a CSP works); the module's
+section `tower-module` names it, with a hash of its contents as its version. The program and all its modules share one bridge: values of JavaScript,
+types, texts and callbacks of one are those of all, so texts and types have numbers from their contents and not from their order. A program built with
+`--with-modules` has the whole bridge, with or without js bodies of its own. Where a module is loaded at once (`%load-module`), the engine must be able
+to load a script file at once (node: yes; a page: no, use `%import-modules`).
 
 ## What the collector must know
 
