@@ -220,7 +220,7 @@ file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript 
 
 One program in two files. `--cold-record` makes a program that notes which procedures run (`TOWER_PROFILE=names node tower.js p.wasm ...`);
 `--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
-that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. Names of the list that the program does
+that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. A list of such lines alone says what is cold, and everything else is hot: what a library knows of all programs that are built on it. Names of the list that the program does
 not have mean that it is stale: the build says how many of how many, with the first of them, goes on with the others, and is an error only if
 it has none of them.
 
@@ -261,6 +261,9 @@ file refers to. A procedure that JavaScript calls during a call cannot wait. Whe
 it is loaded then; else the call raises an error that names the procedure. So the glue of each define-host that calls back, and what takes an
 error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
 call that JavaScript is given, only the profile can tell.
+
+The report of a deadlock, which shows every thread and runs when nothing does, may be cold all the same, with what only it leads to
+(`wasm-may-wait` in src/wasm-cold.scm). The top level of the program is not a call that cannot wait either: what it calls may be cold.
 
 So `--cold-record` notes which procedures run during a call from JavaScript (`!name` in the profile): those are never cold, even against a `-name`.
 A handler runs only when something fails, so no recording sees it: with a `!` procedure the lambdas lexically in it stay too (not those of `%main`), and so does the

@@ -121,7 +121,7 @@
          (path (absolute (path-expand path origin))))
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
 (define-host (system-directory) (maybe (owned string)) (c "getcwd(NULL, 0)") (wasm "#f"))
-(define first-directory (path-append (or (system-directory) (getenv "PWD" "/")) ""))
+(define first-directory (path-append (or (system-directory) (environment-value "PWD") "/") ""))
 (define current-directory (let ((start first-directory)) (make-parameter start (lambda (path) (if (eq? path start) path (path-normalize path))))))
 (define (check-file ok? procedure . arguments) (if (not ok?) (apply no-such-file procedure arguments)))
 (define-record-type <file-info> (new-file-info type mode size time more) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time) (more file-info-more))

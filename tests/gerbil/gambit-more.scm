@@ -197,7 +197,6 @@
 ;; A global variable is its symbol. One can be there without a value, if somebody has made it: then ##global-var? is true, and ##global-var-ref gives #!unbound.
 (define made-variables (make-hash-table eq?))
 (define (|##make-global-var| name) (hash-table-set! made-variables name #t) name)
-(hash-table-set! made-variables '|##thread-heartbeat!| #t)
 (define (|##global-var-set!| name value)
   (if (eq? name '|##thread-heartbeat!|) (set-heartbeat! value) (evaluate (list 'define name (list 'quote value))))
   (|##void|))
@@ -205,9 +204,9 @@
 (define (|##box| x) (box x))
 ;; With --no-eval there is nothing to look a name up in: whoever asks gets the error of eval.
 (cond-expand
-  (no-eval (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))
+  (no-eval (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))
            (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (evaluate name))))
-  (else (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
+  (else (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
         (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (guard (x (#t |#!unbound|)) (evaluate name))))))
 ;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: c-define-type makes a type of Tower for each type that a program defines, and says here how it is called.
 (define host-types '())                   ; (predicate . tags) of each

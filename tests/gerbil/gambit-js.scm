@@ -89,7 +89,7 @@
    (define (js-function-of procedure) (error "there is no JavaScript here"))
    (define (js-make-sync procedure) procedure)
    (define (js-apply-now h) (error "there is no JavaScript here"))))
-(define js-codes (make-hash-table equal?))           ; code: its number, and #t for a statement
+(define js-codes #f)                                  ; code: its number; made by the first js-code, so that no program keeps equal? for it
 
 ;; The bytes of the request are written here, into one bytevector that grows: a call of a port for each byte costs far more.
 (define (js-request values)                          ; the bytes, and a vector of the bytevectors, which are not copied
@@ -216,7 +216,7 @@
       (js-send (list->vector (cons f arguments)))))
 (define (memp-bytevector? l) (and (pair? l) (or (bytevector? (car l)) (memp-bytevector? (cdr l)))))
 (define (js-code code statement?)
-  (or (hash-table-ref/default js-codes code #f)
+  (or (hash-table-ref/default (or js-codes (begin (set! js-codes (make-hash-table equal?)) js-codes)) code #f)
       (let ((n (js-send (vector code statement?)))) (hash-table-set! js-codes code n) n)))
 
 (define (js-inline-expression code . arguments) (js-send (list->vector (cons (js-code code #f) arguments))))
