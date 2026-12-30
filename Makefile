@@ -133,6 +133,9 @@ build/seed: seed/seed.c | build
 build/runtime.a: $(RUNTIME:%=build/%.o)
 	rm -f $@
 	ar rcs $@ $^
+	@# The GNU ld of some systems, as binutils 2.42 on ARM64, does not pack relative relocations, and says so at every link: then we do not ask for it
+	@if LC_ALL=C $(CC) -Wl,-z,pack-relative-relocs -shared -x c /dev/null -o build/relr.so 2>&1 | grep -q 'pack-relative-relocs ignored'; \
+	    then : >build/no-relr; else rm -f build/no-relr; fi; rm -f build/relr.so
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
