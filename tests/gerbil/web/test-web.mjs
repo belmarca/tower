@@ -8,9 +8,17 @@ import { spawn, spawnSync } from "node:child_process";
 
 const [dist, browser = "chromium"] = process.argv.slice(2);
 if (!fs.existsSync(path.join(dist || "", "index.html"))) { console.log(`FAILED: there is no index.html in ${dist}`); process.exit(1); }
+// A page must not wait for the second file as it starts: the program says what it waits for (coldTrace), and drive.js counts that before it clicks
+const TRACE = "globalThis.coldWaits = []; { const start = globalThis.tower; globalThis.tower = (program, options = {}) => start(program, " +
+    "{ ...options, coldTrace: (what, name) => { if (what === 'wait') coldWaits.push(name); } }); }";
+const NONE = `await new Promise(r => setTimeout(r, 1000));
+        await report("waits for the second file at the start: " + coldWaits.length);
+        if (coldWaits.length) throw new Error("the start waits for the second file, for " + coldWaits.join(" "));
+        `;
 // drive.js without the lines that start the program there: here main.js of dist does
 const drive = fs.readFileSync(path.join(import.meta.dirname, "../webapp/drive.js"), "utf8")
-    .replace(/const js = await import\("\/app\.js"\);[\s\S]*?(?=\n\s*const root =)/, "");
+    .replace(/const js = await import\("\/app\.js"\);[\s\S]*?(?=\n\s*const root =)/, "")
+    .replace('button.click();', () => NONE + 'button.click();');
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json" };
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "web."));
 let child, over = false, said = "";
@@ -44,7 +52,7 @@ const server = http.createServer((request, response) => {
     response.writeHead(200, { "Content-Type": types[path.extname(name)] || "application/octet-stream" });
     let bytes = name === "/drive.js" ? drive : fs.readFileSync(file);
     // drive.js goes in at the end of the body, where the elements are, and before the module of the app, which runs later; nothing is stored
-    if (name === "/index.html") bytes = bytes.toString().replace('<script src="./tower.js">', '<script>localStorage.clear();</script><script src="./tower.js">').replace('</body>', '<script src="./tower.js"></script><script src="/drive.js"></script></body>');
+    if (name === "/index.html") bytes = bytes.toString().replace('<script src="./tower.js">', '<script>localStorage.clear();</script><script src="./tower.js">').replace('</body>', '<script src="./tower.js"></script><script>' + TRACE + '</script><script src="/drive.js"></script></body>');
     response.end(bytes);
 });
 server.listen(0, "127.0.0.1", () => {
