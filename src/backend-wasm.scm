@@ -948,6 +948,7 @@
             (set! wasm-prologue (lambda (f) (wasm-record-statements candidates (wasm-function-name f))))
             (set! wasm-note-calls wasm-note-calls!))))
   (if (wasm-debug-apart?) (set! wasm-globals (append wasm-globals (wasm-debug-globals))))
+  (if (wasm-pack?) (begin (set! wasm-globals (append wasm-globals (wasm-packed-globals 0)))))
   (if wasm-side-module (wasm-start-side-module!))
   (wasm-add-operations!)
   (wasm-define-templates!)
@@ -987,7 +988,7 @@
                                           (if wasm-with-modules? (map (lambda (e) (wasm-entry-function (car e))) (wasm-exported-entries)) '())))
                       #f))
            (array (image-data c-image)) (data (wasm-new-bytes))
-           (debug-section #f))
+           (debug-section #f) (packed-at 0))
       ;; Closures in the data can be the only ones to mention a function; so words are made until there is nothing new.
       (define (words)
         (for-each (lambda (s) (array-put! (cadddr s) (+ (cadr s) 3) (fixnum-word 0)))      ; the hashes: see $adopt-symbol
@@ -1023,11 +1024,15 @@
                (record-bytes (if wasm-cold-record? (* 8 (quotient (+ (length wasm-recorded) 7) 8)) 0)))
           (if (wasm-debug-apart?) (set! debug-section (wasm-debug-apart! data (- wasm-info-place wasm-base) (wasm-bytes-fill data))))
           (let loop ((i 0)) (when (< i (quotient record-bytes 8)) (wasm-put-word! data 0 0) (loop (+ i 1))))
+          (if (wasm-pack?) (set! packed-at (wasm-pack! data all-symbols (if split (cadddr split) '()))))
           (let ((names-base (if (wasm-debug-apart?) wasm-info-place wasm-base)))
-            (set! wasm-globals (wasm-runtime-globals (+ record record-bytes) end n wasm-info-place table functions
+            (set! wasm-globals (wasm-runtime-globals (+ wasm-base (wasm-bytes-fill data)) end n wasm-info-place table functions
                                                      (+ names-base (* 8 wasm-names-from)) (+ names-base (* 8 wasm-names-to)))))
-          (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record) (wasm-there-globals))))
-          (if (wasm-debug-apart?) (set! wasm-globals (append wasm-globals (wasm-debug-globals))))))
+          (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record))))
+          (if (wasm-debug-apart?) (set! wasm-globals (append wasm-globals (wasm-debug-globals))))
+          (if (wasm-pack?) (set! wasm-globals (append wasm-globals (wasm-packed-globals packed-at))))
+          (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-there-globals))))
+          (if (or (wasm-debug-apart?) (not (= packed-at 0))) (set! wasm-sparse-data #t))))
       (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
                                              (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())))))

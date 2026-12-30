@@ -17,7 +17,9 @@
 (define-record array name piece words size places)     ; places: index -> named, see place-c; or symbol
 (define-record image data symbols-array names info arrays piece symbols strings closures statics)
 
+(define image-texts '())                  ; (the pointer to a text's record . the pointer to its bytes), for src/wasm-pack.scm
 (define (new-image statics for-module?)
+  (set! image-texts '())
   (let* ((t (make-table)) (data (new-array 'data 0))
          (img (make-image data data data data (if for-module? (list data) '()) 0 (make-table) (make-table) (make-table) t)))
     (for-each (lambda (s) (table-set! t (car s) (cdr s))) statics)

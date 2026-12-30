@@ -49,6 +49,7 @@
 (define wasm-debug #f)
 (define (wasm-debug-apart?) (and (memq wasm-debug '(file none)) #t))
 (define (wasm-debug-globals) '((wasm-debug-there i 0 #t)))
+(define (wasm-packed-globals at) `((wasm-packed-at i ,at #f)))     ; the run of the static data that is not unpacked yet: see wasm-pack.scm
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
 (define (wasm-cold-globals record) `((wasm-profile i ,record #f)))
 (define (wasm-there-globals) (map (lambda (n) `(,(wasm-there-global n) i 0 #t)) (iota (length wasm-file-names) 1)))
@@ -187,6 +188,8 @@
            (if (or wasm-cold-names wasm-files-list) (wasm-cold-runtime) '())
    `(;; ---- Start and end
      (_start () "" ((sp i) (hp i) (k i) (end i) (w L))
+       ,@(if (not (wasm-pack?)) '()      ; before anything looks at the data
+             '((if (global.get wasm-packed-at) ((call $unpack (global.get wasm-packed-at))))))
        (global.set free-place (global.get data-end)) (global.set free-place-end (i32.shl (memory.size) (i 16)))
        (global.set slots (i 1024))
        (block done (loop again
@@ -208,6 +211,48 @@
        ,@(if (wasm-debug-apart?) '() '((call $adopt-described)))      ; else when the descriptions come
        ,(wasm-push-frame '$end)
        (call (procedure %main) sp hp (l 5))
+       (return))
+     ;; The static strings and symbols of a file, from the run at `at' (src/wasm-pack.scm). Nothing may run between the file's data and this.
+     ($unpack-number ((cell i)) "i" ((p i) (b i) (n i) (shift i))       ; LEB128, from where cell says
+       (set p (i32.load 0 cell))
+       (loop again
+         (set b (i32.load8_u 0 p))
+         (set p (i32.add p (i 1)))
+         (set n (i32.or n (i32.shl (i32.and b (i 127)) shift)))
+         (set shift (i32.add shift (i 7)))
+         (if (i32.ge_u b (i 128)) ((br again))))
+       (i32.store 0 cell p)
+       (return n))
+     ($unpack ((at i)) "" ((left i) (kind i) (gap i) (bytes i) (length i) (end i) (record i) (cursor i) (symbol i) (chars i))
+       (set left (i32.load 0 at))
+       (set chars (i32.load 24 at))
+       (set cursor (i ,wasm-base)) (set symbol (i ,wasm-base))       ; the gaps start at the data
+       (block done (loop again
+         (if (i32.eqz left) ((br done)))
+         (set left (i32.sub left (i 1)))
+         (set kind (call $unpack-number (i32.add at (i 8))))
+         (set gap (call $unpack-number (i32.add at (i 12))))
+         (set bytes (i32.add cursor (i32.shl (i32.xor (i32.shr_u gap (i 1)) (i32.sub (i 0) (i32.and gap (i 1)))) (i 3))))
+         (set gap (call $unpack-number (i32.add at (i 16))))
+         (set gap (i32.shl (i32.xor (i32.shr_u gap (i 1)) (i32.sub (i 0) (i32.and gap (i 1)))) (i 3)))
+         (set length (call $unpack-number (i32.add at (i 20))))
+         (i64.store 0 bytes (i64.or (l #x100D) (i64.shl (i64.extend_i32_u length) (l 16))))
+         (memory.copy (i32.add bytes (i 8)) chars length)
+         (set chars (i32.add chars length))
+         (set end (i32.add (i32.add bytes (i 8)) (i32.and (i32.add length (i 7)) (i -8))))
+         (set cursor end)
+         (if (i32.eq kind (i 2))
+             ((set record (i32.add symbol gap))
+              (i64.store 0 record (l #x3040D))
+              (i64.store 8 record (l #x55))
+              (i64.store 16 record (i64.extend_i32_u (i32.add bytes (i 2))))
+              (set symbol (i32.add record (i 32))))
+             ((set record (i32.add end gap))
+              (i64.store 0 record (select (l #x3030D) (l #x2030D) kind))
+              (i64.store 8 record (i64.load32_u 4 at))
+              (i64.store 16 record (i64.extend_i32_u (i32.add bytes (i 2))))
+              (if kind ((i64.store 24 record (l #x15))))))
+         (br again)))
        (return))
      ;; In descriptions, strings that stand for symbols: see image-described-word! in image.scm. No other word there is a pointer into them.
      ($adopt-described () "" ((k i) (end i) (w L))

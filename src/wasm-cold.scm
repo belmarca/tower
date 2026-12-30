@@ -341,7 +341,7 @@
     (cond ((= i to) (reverse segments))
           ((zero? i) (loop (+ i 1) segments))
           (else (let run ((j (+ i 1)) (end (+ i 1)))           ; end: after the last byte that is not zero
-                  (if (and (< j to) (< (- j end) 16))
+                  (if (and (< j to) (< (- j end) 256))       ; a segment of its own costs more than shorter runs of zeros do after brotli
                       (run (+ j 1) (if (zero? j) end (+ j 1)))
                       (loop end (cons (cons (+ wasm-base i) (substring s i end)) segments))))))))
 
@@ -401,6 +401,9 @@
                                            (begin (table-set! wanted? i #t) (set! wanted (cons to wanted))))))
                                    (caddr body)))
                        mine)
+             (if (wasm-packed-run n)     ; the file unpacks its static data when it is instantiated
+                 (let* ((unpack (wasm-runtime-function '$unpack)) (i (wasm-function-index unpack)))
+                   (if (not (table-ref wanted? i #f)) (begin (table-set! wanted? i #t) (set! wanted (cons unpack wanted))))))
              (let ((wanted (reverse wanted)))
                (vector mine wanted
                        (map (lambda (body) (map (lambda (call) (wasm-function-index (cddr call))) (caddr body))) mine)
@@ -448,8 +451,13 @@
                                      (wasm-patch-calls! (list (car calls)) (lambda (to) (table-ref new (car olds) #f)))
                                      (loop (cdr calls) (cdr olds)))))
                                mine (vector-ref file 2))
-                     (wasm-written (lambda (port)
-                                     (wasm-write-sections port imports defined #f #f '() '() #f (wasm-segments defined) 'segments (data-of n) '())))))
+                     (let* ((run (wasm-packed-run n))
+                            (start (and run (wasm-unpack-function wanted first (+ first (length wanted) (length defined)))))
+                            (data (if run (append (data-of n) (list (cons wasm-packed-address run))) (data-of n))))
+                       (set! wasm-start-function (and start (wasm-function-index start)))
+                       (wasm-written (lambda (port)
+                                       (wasm-write-sections port imports (if start (append defined (list start)) defined) #f #f '() '() #f
+                                                            (wasm-segments defined) 'segments data '()))))))
                  files numbers))
            (digest (wasm-cold-digest first-bytes (apply string-append others))))
       (write-string first-bytes port)
@@ -460,6 +468,19 @@
                     (write-string (wasm-cold-section digest) out)
                     (close-output-port out)))
                 wasm-file-names others))))
+
+(define (wasm-packed-run n) (and (< n (vector-length wasm-packed-runs)) (vector-ref wasm-packed-runs n)))
+;; The start function of a file with a run: it calls $unpack, which is among wanted, the functions that the file imports from the first one.
+(define (wasm-unpack-function wanted first number)
+  (let* ((at (list-index (lambda (f) (eq? f (wasm-runtime-function '$unpack))) wanted))
+         (start (make-wasm-function "unpack" ">" number #f #f))
+         (code (wasm-new-bytes)))
+    (wasm-put-unsigned! code 0)          ; no locals
+    (wasm-put-byte! code 65) (wasm-put-signed! code wasm-packed-address)
+    (wasm-put-byte! code 16) (wasm-put-unsigned! code (+ first at))
+    (wasm-put-byte! code 11)
+    (set-wasm-function-code! start code)
+    start))
 
 ;; The section "files" of the first file: "NUMBER NAME [the files to load before it]".
 (define (wasm-files-section)
