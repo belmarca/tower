@@ -289,6 +289,7 @@ async function answer(port, host, files, live) {
     };
     const server = http.createServer((request, response) => {
         if (!ours(request.headers.host)) { response.writeHead(403).end("not this server's name"); return; }
+        live?.asked?.();
         let url, asked;
         try { url = new URL(request.url, "http://localhost"); asked = decodeURIComponent(url.pathname); }
         catch { response.writeHead(400).end("bad address"); return; }
@@ -329,6 +330,21 @@ async function preview(dist, port, host) {
 
 // The page is served from memory, so that a request never meets a build half written: after a failed one, what the last good one made
 async function serve(project, options, port, host) {
+    // A first build that found all in the cache has not loaded gxc, and the first save would wait some seconds for it: so a small module is compiled
+    // once the page has what it asks for and has been quiet for a second, or after five if none asks. A save that comes before waits.
+    let warming, warmed = false;
+    const warm = async () => {
+        if (warmed) return;
+        warmed = true;
+        try {
+            const loader = await load(project, "gerbil-loader", "dist/compile.js"), dir = path.join(made, "../warm");
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, "warm.ss"), `(import :std/js)\n(export)\n(def (warm) (js-call (js-global "window") 'focus))\n`);
+            await loader.module.compile(path.join(dir, "warm.ss"), { target: "wasm", cache: false });
+        } catch (e) { console.error(`gerbil web: the compiler is loaded at the first change: ${e.message}`); }
+        console.log("ready for a change");
+    };
+    const asked = wait => { if (!warmed) { clearTimeout(warming); warming = setTimeout(warm, wait); } };
     const open = options.sealed ? undefined : {};        // what the open build keeps: see link()
     const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), live = { pages: new Set(), error: null }, read = new Set();
     let files = new Map(), seen;
@@ -375,6 +391,8 @@ async function serve(project, options, port, host) {
     };
     await again();
     await answer(port, host, () => files, live);
+    live.asked = () => asked(1000);
+    asked(5000);
     for (;;) {
         watch();
         await change();

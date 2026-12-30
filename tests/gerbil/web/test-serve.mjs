@@ -58,6 +58,12 @@ async function run() {
         }
     };
     await until("the app", "/ to do$/.test(document.title)");
+    // the first save costs what later ones do once serve has loaded the compiler, which it does when the page is quiet
+    const from = performance.now();
+    while (!said.includes("ready for a change")) {
+        if (performance.now() - from > 60000) throw new Error("serve never said that it is ready for a change");
+        await pause(50);
+    }
     const saved = async (what, text, expression) => {
         began = performance.now();
         fs.writeFileSync(source, text);
