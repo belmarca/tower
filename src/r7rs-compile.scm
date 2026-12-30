@@ -319,7 +319,8 @@
 (define (redefinable items)
   (define (primitive? name)
     (any (lambda (p) (string-prefix? p name))
-         '("(gambit)##fx" "(gambit)##fl" "(gambit)fx" "(gambit)fl" "(gambit)##car" "(gambit)##cdr" "(gambit)##cadr" "(gambit)##cddr" "(gambit)##cons" "(gambit)##char"
+         '("(gambit)##fx" "(gambit)##fl" "(gambit)fx" "(gambit)fl" "(gambit)n:##fx" "(gambit)n:##fl" "(gambit)n:fx"  ; (gambit.sld renames those of any number of arguments)
+           "(gambit)##car" "(gambit)##cdr" "(gambit)##cadr" "(gambit)##cddr" "(gambit)##cons" "(gambit)##char"
            "(gambit)##set-c" "(gambit)##vector" "(gambit)##u8vector" "(gambit)##f64vector" "(gambit)##structure"
            "(gambit)##unchecked" "(gambit)##direct" "(gambit)##mutable?")))
   (filter (lambda (n) (let ((s (symbol->string n))) (and (string-prefix? "(gambit)" s) (not (primitive? s))))) (delete-duplicates (defined-names items))))
