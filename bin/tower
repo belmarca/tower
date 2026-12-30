@@ -92,8 +92,8 @@ optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= langua
 
 # What a module and the program that it is loaded into must agree on: Tower (compiler, library, runtime), the C compiler's kind, major version and
 # machine (they differ in how arguments are passed), the collector and the sanitizers.
-native_abi() {
-    { cat "$root/build/version"; ${CC:-gcc} -dumpversion | cut -d. -f1; ${CC:-gcc} -dumpmachine; ${CC:-gcc} --version | grep -o clang | head -n 1
+native_abi() {                 # ... and (gambit), whose definitions may be in a module's code
+    { cat "$root/build/version" "$root"/lib/gambit/*.s*; ${CC:-gcc} -dumpversion | cut -d. -f1; ${CC:-gcc} -dumpmachine; ${CC:-gcc} --version | grep -o clang | head -n 1
       echo "$TOWER_GC"; case "$optimize $CFLAGS" in *-fsanitize*) echo sanitize ;; esac; } | sha256sum | cut -c 1-16
 }
 [ "$1" != --native-abi ] || { native_abi; exit; }
