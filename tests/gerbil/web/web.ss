@@ -1,7 +1,8 @@
 ;;; `gerbil web link': link-program on folders, as modules.py is run; for now the first part of the command.
 ;;; web.ss [--files NAME] [--merge N] out std source program-directory runtime-directory module ...
 ;;; web.ss --json directory module ...: the request of link() in JavaScript (npm/index.js). Each module that may be needed is directory/id.scm, also
-;;; those of Gerbil's runtime; the result of link-program is written as JSON.
+;;; those of Gerbil's runtime; the result of link-program is written as JSON. The program includes these files, so that what a module declares stays its own:
+;;; the caller gives them to the compiler under the same names.
 (import ./link)
 (export main)
 
@@ -38,7 +39,7 @@
 
 (def (run-json directory roots)
   (def (lookup id)
-    (let (path (string-append directory "/" id ".scm")) (and (file-exists? path) (read-file-string path))))
+    (let (path (string-append directory "/" id ".scm")) (and (file-exists? path) (cons (read-file-string path) path))))
   (write-string (link->json (link-program modules: lookup roots: roots std-roots: (if (lookup "std/js") '("std/js") []) files?: #t))))
 
 (def (run out std source directory runtime roots files merge)

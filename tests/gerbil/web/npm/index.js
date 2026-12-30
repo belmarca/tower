@@ -51,16 +51,16 @@ async function loadLinker() {
     try {
         require(at("link", "tower.js"));
         const run = globalThis.tower, module = await WebAssembly.compile(fs.readFileSync(at("link", "link.wasm")));
-        return { run, module, cold: fs.readFileSync(at("link", "link.cold.wasm")) };
+        return { run, module, js: await import(at("link", "link.mjs")), cold: fs.readFileSync(at("link", "link.cold.wasm")) };
     } finally { delete globalThis.towerEmbed; if (before === undefined) delete globalThis.tower; else globalThis.tower = before; }
 }
 
 async function runLinker(found, entries) {
-    const { run, module, cold } = await (linker ||= loadLinker());
+    const { run, module, js, cold } = await (linker ||= loadLinker());
     const files = new Map([["/work/program.cold.wasm", cold]]), said = [], decoder = new TextDecoder(), errors = [];
     for (const [id, text] of found) files.set("/work/in/" + id + ".scm", text);
     const result = await run(module, {
-        args: ["--json", "in", ...entries], directory: "/work", files, cold: "program.cold.wasm",
+        args: ["--json", "in", ...entries], directory: "/work", files, js, cold: "/work/program.cold.wasm",
         write: (fd, bytes) => (fd === 1 ? said : errors).push(decoder.decode(bytes, { stream: true })),
     });
     if (result.status !== 0) throw new Error("the link step failed: " + errors.join(""));
@@ -68,24 +68,19 @@ async function runLinker(found, entries) {
 }
 
 async function loadCompiler() {
-    const { createCompiler } = await import(at("compiler.mjs"));
-    const libraryFiles = {};
-    const add = prefix => {
-        for (const e of fs.readdirSync(at("lib", prefix), { withFileTypes: true }))
-            if (e.isDirectory()) add(prefix + e.name + "/");
-            else libraryFiles[prefix + e.name] = fs.readFileSync(at("lib", prefix + e.name));
-    };
-    add("");
+    const { createCompiler, readLibrary } = await import(at("compiler.mjs"));
+    const libraryFiles = await readLibrary(at("lib"));
     for (const name of fs.readdirSync(at("work"))) libraryFiles["./" + name] = fs.readFileSync(at("work", name));
     return createCompiler({ compilerWasm: fs.readFileSync(at("compiler.wasm")), libraryFiles, options: { gambit: true, level: "small", hashedNames: true } });
 }
 
 export async function link({ modules, entries, library }) {
-    const linked = await runLinker(await collect(modules, entries, library), entries);
+    const found = await collect(modules, entries, library), linked = await runLinker(found, entries);
     const { warnings, errors } = linked, manifest = JSON.parse(linked.manifest);
     const nothing = { files: [], manifest, preload: [], imports: [], warnings, errors };
     if (errors.length) return nothing;
     const inputs = { "cold.txt": fs.readFileSync(at("cold.txt")) };
+    for (const [id, text] of found) inputs["in/" + id + ".scm"] = text;       // what the program includes
     if (linked.files) inputs["app.files"] = linked.files;
     const made = await (await (compiler ||= loadCompiler())).compile(linked.program,
         { name: "app", files: inputs, coldList: "cold.txt", ...(linked.files && { fileList: "app.files" }) });

@@ -11,7 +11,8 @@ no programs. It does what `../modules.py` does and writes the same bytes (`test.
 
 It returns one value, an alist, which `link->json` writes as JSON:
 
-- `program`: the Scheme text for `tower --gambit --wasm`. A module given with a file is an `(include ...)`, else its text is there.
+- `program`: the Scheme text for `tower --gambit --wasm`. A module given with a file is an `(include ...)`, else its text is there. Give files
+  for the modules: a `(declare ...)` of an included file holds for that file, one in the text for all that follows it.
 - `files`: with `files?:`, the list for `tower --files`, else #f.
 - `manifest`: module id to the names of the page files that its import needs. `manifest->json` writes the bytes that `modules.py` writes.
 - `imports`: the `import-js` of the app, in source order: `module`, `from`, `names` ("*" or a list), `file` (the page file it is in; none: the first).
@@ -19,5 +20,13 @@ It returns one value, an alist, which `link->json` writes as JSON:
 
 The same input gives the same bytes, whatever the order in a table.
 
-Not yet: `async link({ modules, entries, library })` in JavaScript around this and `tower` (the package `@mighty-gerbils/tower`), the start option
-of `tower.js` that gives the bindings of `imports`, and the command `gerbil web`.
+## In JavaScript
+
+`npm/` is the package `@mighty-gerbils/tower` (not published): `await link({ modules, entries, library })` gives `{ files, manifest, preload,
+imports, warnings, errors }`, each file `{ fileName, source, kind }` with a digest in its name. `modules` is path to Scheme text; `library`, a
+directory with `id.scm` or `id.scm.br` or a function, gives the rest: Gerbil's runtime and std. It runs link.ss as WebAssembly (`wasm.sh`) and
+Tower's compiler as WebAssembly: no native tools. `npm/build.sh` fills `npm/dist`; `npm/test.mjs` is the tutorial's app through it. A page starts
+the program with `tower(wasm, { js, imports })`: `js` is what the `.js` file exports, `imports` is `{ "module id": { from: bindings } }` for the
+`import-js` of `imports`.
+
+Not yet: page files whose `import-js` come from a function, the address of the `.wasm` apart from that of the `.js`, the command `gerbil web`.

@@ -23,7 +23,7 @@ for (const w of result.warnings) console.log("warning:", w.module, w.message);
 if (result.errors.length) { console.log(result.errors); process.exit(1); }
 fs.mkdirSync(dist, { recursive: true });
 for (const f of result.files) fs.writeFileSync(path.join(dist, f.fileName.replace(/^app\.[0-9a-f]+/, "app")), f.source);
-fs.copyFileSync(path.join(work, "tips.json"), path.join(dist, "tips.json"));
+fs.copyFileSync(path.join(gerbil, "src/tutorial/webapp/public/tips.json"), path.join(dist, "tips.json"));
 for (const f of result.files) console.log(f.kind, f.fileName, f.source.length);
 console.log(`link: ${seconds.toFixed(1)} s, peak ${Math.round(process.resourceUsage().maxRSS / 1024)} MB`);
 process.exit(0);
