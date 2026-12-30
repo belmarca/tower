@@ -440,7 +440,8 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
-        --explain|--strict|--safe|--no-eval|--short-backtraces|--hashed-names) options="$options $1" ;;
+        --explain|--strict|--safe|--no-eval|--short-backtraces|--hashed-names|--eval|--function-names) options="$options $1" ;;
+        --level) options="$options $1 $2"; [ "$2" != small ] || whole=1; shift ;;
         --backtraces|--path-map) options="$options $1 $2"; shift ;;
         --small) options="$options $1"; whole=1 ;;     # the library, too
         --whole) whole=1 ;;

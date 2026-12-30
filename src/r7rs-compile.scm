@@ -512,6 +512,13 @@
     (set! source-file path)
     (set! gambit-program? (eq? compiler-language 'r7rs-gambit))
     (let ((forms (gambit-imports (read-source-file path #f gambit-program?))))
+      ;; --level small, a program for Gambit: whether to leave out eval must be known before anything is expanded, and Gerbil's runtime
+      ;; mentions eval without needing it. So we look for the names in the program's own files.
+      (if (and no-eval-if-unused? gambit-program? with-eval? (not wasm-eval-file) (not wasm-side-module))
+          (let ((found (mentions-eval path forms)))
+            (if found (say-eval-stays (car found) (cdr found))
+                (begin (set! no-eval? #t)
+                       (if (not (member "no-eval" %features)) (set! %features (cons "no-eval" %features)))))))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (usual-libraries) main))
@@ -519,6 +526,9 @@
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
       (let* ((items (expand-program forms main)) (evaluates? (and (or (not wasm-side-module) with-eval?) (uses-eval? items)))
+             ;; --level small, a program in Scheme: here we know what it reaches.
+             (decided (if (and no-eval-if-unused? (not gambit-program?) with-eval? (not wasm-eval-file) (not wasm-side-module))
+                          (if evaluates? (say-eval-stays "eval" path) (set! no-eval? #t))))
              (stubs? (and with-eval? no-eval? evaluates?))
              (later? (and wasm-eval-file evaluates?))                          ; --eval-on-demand: the program gets stubs
              ;; For that we need to know what eval.scm assigns, and in the second file we need only it.
@@ -612,6 +622,24 @@
     (replace-globals items new)))
 
 ;; Does the program refer to a procedure of lib/r7rs/eval.scm, itself or by a procedure of a library that it uses?
+;; (name . file) of the first mention of eval or load in the files of a program for Gambit, without those of Gerbil's runtime; or #f.
+(define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "load-module" "__load-module" "__eval")))
+(define (mentions-eval path forms)
+  (let file ((path path) (forms forms))
+    (let walk ((x forms))
+      (cond ((symbol? x) (and (memq x evaluating-names) (cons (symbol->string x) path)))
+            ((not (pair? x)) #f)
+            ((eq? (car x) 'quote) #f)
+            ((and (memq (car x) '(include |##include|)) (pair? (cdr x)) (string? (cadr x)))
+             (let ((other (if (string-prefix? "/" (cadr x)) (cadr x) (string-append (directory-of path) (cadr x)))))
+               (and (not (string-search other "/gerbil/runtime/")) (file-exists? other)
+                    (file other (read-source-file other #f #t)))))
+            (else (or (walk (car x)) (walk (cdr x))))))))
+(define (say-eval-stays name file)
+  (write-string (string-append "level small: eval stays in the program, as " (mapped-path file) " names `" name
+                               "'; it is much larger with it (--no-eval leaves it out, and to evaluate is then an error)\n")
+                stderr))
+
 (define (uses-eval? items)
   (and (refers-to? (map car evaluator) (append library-items items))
        (refers-to? (map car evaluator) (append (reached-items items library-items) items))))

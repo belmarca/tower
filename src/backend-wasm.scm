@@ -713,12 +713,15 @@
 
 (define (wasm-segment-name what) (string-append wasm-procedure-name " " what))
 
+(define wasm-return-credit? #f)          ; --level small
 (define (wasm-return-function t)              ; where the call t returns to
-  (cond ((assq t wasm-return-points) => cdr)
-        (else
+  (define given (if wasm-return-credit? (credit-behind t) 0))
+  ;; If t is in several segments, one that it returns to may have counted on more than this one has left.
+  (or (let find ((l wasm-return-points))
+        (and (pair? l) (if (and (eq? (car (car l)) t) (<= (cadr (car l)) given)) (cddr (car l)) (find (cdr l)))))
          (let ((f (wasm-new-function (wasm-segment-name (string-append "return " (number->string (+ 1 (length wasm-return-points))))) "iiL>"))
                (x (cadr t)) (rest (list-ref t 4)) (live (list-ref t 5)))
-           (set! wasm-return-points (cons (cons t f) wasm-return-points))
+           (set! wasm-return-points (cons (cons t (cons given f)) wasm-return-points))
            (wasm-note-frame! f live next-call-line (list-tail t 6))
            (wasm-request! (let ((in-quiet-code? quiet?)) (lambda ()
              (wasm-write-function! f '(#f #f value)
@@ -726,7 +729,11 @@
                  (define value '(local.get 2))
                  (set! wasm-main-segment? #f) (set! quiet? in-quiet-code?)
                  (wasm-bind-self! #f)
-                 (wasm-emit-cost-test rest)
+                 ;; No test if the frame that this pops has given back what it takes: as backend-c.scm does (`usual-frame').
+                 (set! credit (and wasm-return-credit?
+                                   (let ((left (- given (segment-heap rest))) (cost (segment-cost rest)))
+                                     (and (>= left 0) (or (<= cost usual-frame) (<= cost given)) left))))
+                 (if (not credit) (wasm-emit-cost-test rest))
                  (if x (wasm-store-result! x 'w value))
                  (for-each (lambda (v i)
                              (define word `(i64.load ,(* 8 (+ i 1)) ,wasm-sp))
@@ -735,7 +742,7 @@
                            live (iota (length live)))
                  (wasm-set-local! wasm-sp `(i32.add ,wasm-sp (i ,(* 8 (+ 1 (length live))))))
                  (wasm-emit-tail-tree rest))))))
-           f))))
+           f)))
 
 (define (wasm-label-function l)               ; for jumps from other segments
   (cond ((assq l wasm-label-functions) => cdr)
@@ -750,7 +757,7 @@
               (wasm-request! (lambda ()
                 (wasm-write-function! f (append '(#f #f #f) variables)
                   (lambda ()
-                    (set! wasm-main-segment? #f) (set! quiet? (label-quiet? l))
+                    (set! wasm-main-segment? #f) (set! quiet? (label-quiet? l)) (set! credit #f)
                     (wasm-bind-self! '(local.get 2))
                     (if (and loop? wasm-threaded? (not (wasm-words-to-ask-for body))) (wasm-emit-space-test 0) (wasm-emit-cost-test body))
                     (if pack (wasm-fetch-pack! pack))
@@ -878,7 +885,7 @@
            (wasm-request! (lambda ()
              (wasm-write-function! f (append '(#f #f #f) params)
                (lambda ()
-                 (set! wasm-main-segment? #t) (set! quiet? (quiet-body? tested))
+                 (set! wasm-main-segment? #t) (set! quiet? (quiet-body? tested)) (set! credit #f)
                  (wasm-bind-self! '(local.get 2))
                  (for-each (lambda (p i) (if (flonum-var? p) (wasm-set-local! (begin (table-delete! wasm-local-places (var-id p)) (wasm-local-of p)) (wasm-flonum-value `(local.get ,(+ i 3))))))
                            params (iota (length params)))

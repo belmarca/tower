@@ -268,6 +268,25 @@ command -v node >/dev/null && (
     [ -f "$d/${main%.wasm}.js" ] && { timeout 60 node "$loader" "$d/$main" 2>&1; echo "status $?"; } >"$d/got" && cmp -s "$d/got" tests/wasm/js-r7rs.out || { ls "$d"; head "$d/got"; exit 1; }
 ) >"$tmp/hashed.said" 2>&1 && echo "tests/wasm: --hashed-names: ok" || { echo "tests/wasm: --hashed-names: FAILED"; cat "$tmp/hashed.said"; tail -n 5 "$tmp/hashed.log"; : >"$tmp/failed"; }
 
+# --level small: the same output, also with little memory; eval is left out if the program does not evaluate; later options override it
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/level; mkdir -p "$d" || exit 1
+    build() { build/tower-r7rs "$@" --library lib/ --wasm 2>"$d/said"; }
+    build tests/wasm/level-small.scm -o "$d/default.wasm" && build tests/wasm/level-small.scm --level small -o "$d/small.wasm" || { cat "$d/said"; exit 1; }
+    ! grep -q 'level small' "$d/said" || { cat "$d/said"; exit 1; }
+    for f in default small; do
+        { timeout 120 node --wasm-max-mem-pages=2048 "$loader" "$d/$f.wasm" 2>&1; echo "status $?"; } >"$d/$f.out"
+    done
+    cmp -s "$d/default.out" "$d/small.out" && grep -q '^end' "$d/small.out" && grep -q '^no more memory' "$d/small.out" ||
+        { diff "$d/default.out" "$d/small.out"; cat "$d/small.out"; exit 1; }
+    [ $(wc -c <"$d/small.wasm") -lt $(wc -c <"$d/default.wasm") ] && [ -f "$d/small.debug" ] || { ls -l "$d"; exit 1; }
+    build tests/wasm/debug-file.scm --level small -o "$d/eval.wasm" && grep -q 'level small: eval stays' "$d/said" || { cat "$d/said"; exit 1; }
+    { timeout 60 node "$loader" "$d/eval.wasm" 2>&1; echo "status $?"; } | sed 's/#-\{0,1\}[0-9]\{1,\}/#N/g' | same tests/wasm/debug-file.full.out || exit 1
+    build tests/wasm/level-small.scm --level small --backtraces full -o "$d/full.wasm" && [ ! -e "$d/full.debug" ] || { echo "--backtraces full does not override"; exit 1; }
+    ! build/tower-r7rs tests/wasm/level-small.scm --level small --library lib/ -o "$d/native.c" 2>"$d/said" && grep -q 'is for --wasm' "$d/said" || { cat "$d/said"; exit 1; }
+) >"$tmp/level.said" 2>&1 && echo "tests/wasm: --level small: ok" || { echo "tests/wasm: --level small: FAILED"; cat "$tmp/level.said"; : >"$tmp/failed"; }
+
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
 (
     unset TOWER_LANGUAGE

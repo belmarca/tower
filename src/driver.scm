@@ -52,6 +52,20 @@
     (set! for-executable? #t)
     (write-ir (compile path compile-program report) stdout)))
 
+;; --level NAME: what a developer chooses of size against speed. balanced is what we do anyway; small is for programs that are sent to
+;; browsers (docs/BACKENDS.md). The options after it override what it says.
+(define level-small? #f)
+(define (use-level! name)
+  (cond ((string=? name "balanced") #f)
+        ((string=? name "small")
+         (set! level-small? #t)
+         (use-small-code!)
+         (set! wasm-function-names? #f)
+         (set! wasm-debug 'file)          ; --backtraces separate
+         (set! wasm-return-credit? #t)
+         (set! no-eval-if-unused? #t))
+        (else (write-string (string-append "error: --level is small or balanced, not " name "\n") stderr) (exit 64))))
+
 ;; --hashed-names: the files of a build are program.DIGEST.wasm, program.DIGEST.cold.wasm and so on, with one digest of all of them, so that a
 ;; browser that keeps files never puts those of two builds together. tower.js finds the others from the name of the first. program.json says what
 ;; the names are: {"program": ..., "files": [...]}.
@@ -90,6 +104,8 @@
     (cond ((null? l)
            (if (not input) (usage))
            (if wasm? (set! wasm-output-name (or output "program")))
+           (if (and level-small? (not wasm?))
+               (begin (write-string "error: --level small is for --wasm; --small makes smaller C\n" stderr) (exit 64)))
            ;; --small means --backtraces separate, if nothing else is said. Modules find theirs in their own data.
            (if (or (not wasm?) wasm-with-modules? wasm-side-module) (set! wasm-debug #f)
                (begin (if (and (not wasm-debug) small-code?) (set! wasm-debug 'file))
@@ -128,6 +144,9 @@
           ((and (string=? (car l) "--base") (pair? (cdr l))) (set! wasm-side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))
           ((string=? (car l) "--small") (use-small-code!) (loop (cdr l) input output ir?))
+          ((and (string=? (car l) "--level") (pair? (cdr l))) (use-level! (cadr l)) (loop (cddr l) input output ir?))
+          ((string=? (car l) "--eval") (set! no-eval-if-unused? #f) (set! no-eval? #f) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--function-names") (set! wasm-function-names? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--path-map") (pair? (cdr l))) (add-path-map! (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--short-backtraces") (set! short-backtraces? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--keep") (pair? (cdr l)))      ; a file of names, one on each line
