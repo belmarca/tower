@@ -1,20 +1,26 @@
 // gerbil web, a prototype, in JavaScript alone: no Gerbil, gxc, gsc or C compiler on the machine.
 //
 //     node web.mjs build [project] [-o dist] --runtime DIR --std DIR
+//     node web.mjs serve [project] [--port 8080] --runtime DIR --std DIR
 //
 // The project is a folder with index.html; its <script type="module" src="X"> is the app. What X imports of .ss files are the modules that the app
 // starts with; its other imports stay JavaScript. gerbil-scheme compiles the modules (gerbil-loader's compile, with its cache), link() of
 // @mighty-gerbils/tower makes WebAssembly, and dist gets what a page needs. --runtime and --std: the sources of Gerbil's runtime (bootstrap) and std,
-// until gerbil-scheme ships their Scheme.
+// until gerbil-scheme ships their Scheme. serve: the same, then over http on this machine; a file that is saved is built again and the page reloads, and
+// an error of the build is shown in the terminal and on the page. A bundler's user has Vite and gerbil-loader instead.
 import fs from "node:fs";
 import path from "node:path";
+import http from "node:http";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
-const usage = () => { console.error("usage: gerbil web build [project] [-o dist] --runtime DIR --std DIR"); process.exit(2); };
+const usage = () => {
+    console.error("usage: gerbil web build [project] [-o dist] --runtime DIR --std DIR\n       gerbil web serve [project] [--port N] --runtime DIR --std DIR");
+    process.exit(2);
+};
 
 // Where a package of the project is, as node finds it from there
 function packageOf(project, name) {
@@ -78,15 +84,16 @@ function appOf(project) {
     return { page, tag: tag[0], script, entries, others };
 }
 
-async function build(project, dist, options) {
+// What it read is added to read, which keeps it when the build fails, too. serving: no sizes, and nothing is noted.
+async function build(project, dist, options, read = new Set(), serving = false) {
     const times = {};
     let last = performance.now();
     const began = last, clock = Date.now(), noted = noteOf(project, dist), note = readNote(noted);
-    if (note.files && unchanged(dist, note, digestOf(project, options, note.files))) {
+    if (!serving && note.files && unchanged(dist, note, digestOf(project, options, note.files))) {
         console.log(`nothing changed: ${dist} is as it was (${((performance.now() - began) / 1000).toFixed(2)} s)`);
         return;
     }
-    const read = new Set([path.join(project, "index.html")]);
+    read.add(path.join(project, "index.html"));
     const took = name => { const now = performance.now(); times[name] = (times[name] || 0) + now - last; last = now; };
     const loader = await load(project, "gerbil-loader", "dist/compile.js"), tower = await load(project, "@mighty-gerbils/tower", "index.js");
     const compile = file => loader.module.compile(file, { target: "wasm" });
@@ -127,7 +134,10 @@ async function build(project, dist, options) {
         return std.get(id) ?? null;
     };
     const result = await tower.module.link({ modules, entries, library });
-    for (const w of result.warnings) console.error(`gerbil web: ${names.get(w.module) ?? w.module}: warning: ${w.message}`);
+    // warnings: those of the app's modules; those of Gerbil's and our own libraries are not the app's to mend
+    for (const w of result.warnings)
+        if (w.module === null || names.has(w.module))
+            console.error(`gerbil web: ${names.has(w.module) ? names.get(w.module) + ": " : ""}warning: ${w.message}`);
     if (result.errors.length)
         throw new Error(result.errors.map(e => `gerbil web: ${names.get(e.module) ?? e.module}: ${e.message}`).join("\n"));
     last = performance.now();
@@ -174,6 +184,7 @@ ${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}
 `);
     write("index.html", app.page.replace(app.tag, () => `<script src="./tower.js"></script><script type="module" src="./main.js"></script>`));
     took("write dist");
+    if (serving) return times;
 
     console.log(`${dist} written in ${((performance.now() - began) / 1000).toFixed(1)} s`);
 
@@ -205,17 +216,104 @@ ${given.join("")}await tower(new URL(${JSON.stringify("./" + result.preload[0])}
     console.log("  " + Object.entries(times).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
 }
 
+// What a page of serve runs besides the app: it reloads after a build, and shows the errors of one that failed
+const RELOAD = `<script>
+new EventSource("/@gerbil-web").onmessage = event => {
+    const error = JSON.parse(event.data);
+    if (error === null) return location.reload();
+    const show = document.getElementById("gerbil-web-error") || document.body.appendChild(document.createElement("pre"));
+    show.id = "gerbil-web-error";
+    show.style.cssText = "position:fixed;inset:0;margin:0;padding:1em;overflow:auto;z-index:2147483647;background:#200;color:#fdd;white-space:pre-wrap";
+    show.textContent = error;
+};
+</script>`;
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".json": "application/json",
+                ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".txt": "text/plain" };
+
+// The page is served from memory, so that a request never meets a build half written: after a failed one, what the last good one made
+async function serve(project, options, port) {
+    const made = path.join(project, "node_modules/.cache/gerbil-web/serve"), pages = new Set(), read = new Set();
+    let files = new Map(), error = null, seen;
+    const tell = () => { for (const page of pages) page.write(`data: ${JSON.stringify(error)}\n\n`); };
+    // Each file that the last builds read, and those of public/, with its time and size: looked at 5 times a second, which works everywhere,
+    // also where an editor saves by renaming
+    const state = () => {
+        const list = [...read], open = path.join(project, "public");
+        if (fs.existsSync(open)) list.push(...fs.readdirSync(open, { recursive: true }).map(name => path.join(open, name)));
+        return new Map(list.map(file => {
+            const stat = fs.statSync(file, { throwIfNoEntry: false });
+            return [file, stat ? `${stat.mtimeMs} ${stat.size}` : ""];
+        }));
+    };
+    const again = async () => {
+        const began = performance.now(), clock = Date.now();
+        try {
+            const times = await build(project, made, options, read, true);
+            files = new Map(fs.readdirSync(made, { recursive: true }).filter(name => fs.statSync(path.join(made, name)).isFile())
+                .map(name => ["/" + name.split(path.sep).join("/"), fs.readFileSync(path.join(made, name))]));
+            error = null;
+            console.log(`built in ${((performance.now() - began) / 1000).toFixed(1)} s: ` +
+                Object.entries(times).filter(([, v]) => v >= 50).map(([k, v]) => `${k} ${(v / 1000).toFixed(2)}`).join(", "));
+        } catch (e) {
+            error = e.message;
+            console.error(error);
+        }
+        seen = state();
+        // saved while we built: once more
+        for (const [file, at] of seen) if (parseFloat(at) > clock) seen.set(file, "?");
+        tell();
+    };
+    const server = http.createServer((request, response) => {
+        const url = new URL(request.url, "http://localhost");
+        if (url.pathname === "/@gerbil-web") {
+            response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+            response.write("retry: 500\n\n");
+            pages.add(response);
+            if (error !== null) response.write(`data: ${JSON.stringify(error)}\n\n`);
+            request.on("close", () => pages.delete(response));
+            return;
+        }
+        const name = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+        let body = files.get(name);
+        if (name === "/index.html") body = Buffer.from((body ?? "<!doctype html><body></body>").toString().replace(/<\/body>|$/, at => RELOAD + at));
+        if (body === undefined) { response.writeHead(404).end("not found"); return; }
+        response.writeHead(200, { "content-type": TYPES[path.extname(name)] ?? "application/octet-stream", "cache-control": "no-store" });
+        response.end(body);
+    });
+    await again();
+    // this machine only; the next port if that one is taken
+    await new Promise((resolve, reject) => {
+        let tries = 0;
+        server.on("error", e => e.code === "EADDRINUSE" && ++tries < 20 ? server.listen(++port, "127.0.0.1") : reject(e));
+        server.on("listening", resolve);
+        server.listen(port, "127.0.0.1");
+    });
+    console.log(`http://127.0.0.1:${server.address().port}/`);
+    for (;;) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        const now = state();
+        const changed = [...now].filter(([file, at]) => seen.get(file) !== at).map(([file]) => file);
+        const gone = [...seen.keys()].filter(file => !now.has(file));
+        if (!changed.length && !gone.length) continue;
+        console.log(`changed: ${[...changed, ...gone].map(file => path.relative(project, file)).join(", ")}`);
+        await again();
+    }
+}
+
 const args = process.argv.slice(2), options = {};
-let command, project = ".", dist;
+let command, project = ".", dist, port = 8080;
 for (let i = 0; i < args.length; i++) {
     if (args[i] === "-o") dist = args[++i];
+    else if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
     else project = args[i];
 }
-if (command !== "build" || !options.runtime || !options.std) usage();
+if (command !== "build" && command !== "serve" || !options.runtime || !options.std) usage();
 project = path.resolve(project);
 process.chdir(project);                 // the compiler keeps its cache in the node_modules of the folder that we are in
-try { await build(project, path.resolve(dist ?? "dist"), options); }
-catch (e) { console.error(e.message); process.exit(1); }
+try {
+    if (command === "serve") await serve(project, options, port);
+    else await build(project, path.resolve(dist ?? "dist"), options);
+} catch (e) { console.error(e.message); process.exit(1); }
 process.exit(0);

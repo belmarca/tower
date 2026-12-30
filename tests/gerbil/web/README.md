@@ -32,3 +32,17 @@ the program with `tower(wasm, { js, imports })`: `js` is what the `.js` file exp
 program gets there.
 
 Not yet: page files whose `import-js` come from a function, the address of the `.wasm` apart from that of the `.js`, the command `gerbil web`.
+
+## `gerbil web` (a prototype)
+
+`web.mjs` is `build` and `serve` in JavaScript alone, for node or bun: gerbil-scheme compiles (through gerbil-loader, with its cache), `link()`
+makes the WebAssembly, and nothing native runs. The project has `index.html` with one `<script type="module" src="...">`, which only imports:
+`.ss` files are the modules that the app starts with. `gerbil-loader` and `@mighty-gerbils/tower` are dependencies of the project.
+
+```sh
+node web.mjs build [project] [-o dist] --runtime DIR --std DIR
+node web.mjs serve [project] [--port N] --runtime DIR --std DIR
+```
+
+`--runtime` and `--std` are Gerbil's sources, until gerbil-scheme ships their Scheme. `test-web.mjs dist` starts what `build` wrote of the
+tutorial's app in Chromium; `test-serve.mjs project runtime std` saves a file while `serve` runs and waits for the page to show it.
