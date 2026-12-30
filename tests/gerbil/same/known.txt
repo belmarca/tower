@@ -1,5 +1,9 @@
 ;; Where the stand-in answers otherwise than Gambit, what it answers, and why that is accepted. same.py fails when another difference comes, or one of these goes.
 
+;; Not compared, on purpose (tests/gerbil/cycles.scm): writing data with a cycle that Gambit's write follows for ever, as a list entered through
+;; a cdr, (write (cons 0 x)), writes labels here: (0 . #0=(1 2 . #0#)). In a page, in a server or at a prompt the loop would be a hang.
+;; Where Gambit ends, the text is its own. write-shared labels all that is met twice, shared tails too, which Gambit's loses.
+
 ; The same kind of error in other words: Tower names no arguments, and reports the call that failed inside, or only some of its arguments
 (fx-) => exception: Wrong number of arguments passed to procedure | (fx- 0)
 (fxmin) => exception: Wrong number of arguments passed to procedure | (fxmin 0)
