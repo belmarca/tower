@@ -11,7 +11,7 @@ two with the same names in their C
 a library that is not there, then there
   a module cannot be loaded: libthird.so: cannot open shared object file: No such file or directory
 #f
-#t 3
+#t 43
 compiled for another program, then the right file under the same name
   a module cannot be loaded: ./fits.so was compiled for tower-abi:OTHER, this program is tower-abi:ABI
 #f
@@ -19,8 +19,6 @@ compiled for another program, then the right file under the same name
 what does not fit this program
   a module cannot be loaded: ./clash.so does not fit this program: both define host-name
 #f the-hosts
-  a module cannot be loaded: ./assigned.so does not fit this program: it assigns what the module uses of the library, %uncaught
-#f
 an error of the top level is itself
   from the top level 
 #f
@@ -30,3 +28,5 @@ two threads at once: it runs once, and both wait until it has
 what only a module's data holds stays
 9
 "this program was not built for loadable modules: see tower --with-modules"
+(2 42)
+(DIR/assigned.so does not fit this program: it assigns what the module uses of the library, (gambit)reverse!)

@@ -30,7 +30,6 @@
 (show (load "fits") " " (fits))
 (show "what does not fit this program")
 (show (load "clash") " " (host-name))
-(show (load "assigned"))
 (show "an error of the top level is itself")
 (show (load "raises"))
 (show "two threads at once: it runs once, and both wait until it has")

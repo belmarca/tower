@@ -1,2 +1,1 @@
-(import (scheme base) (only (tower core) %uncaught))
-(define (handler) %uncaught)
+(define (backwards) (reverse! (list 1 2 3)))

@@ -12,3 +12,8 @@
     (mutex-unlock! %link-lock)
     found))
 (define (%load-error found) found)
+;; (load "file") of a program read with --gambit, when the file is a shared object: its top level runs again each time, as `load' does.
+(define (%load-native path)
+  (let ((found (%link-module path)))
+    (if (symbol? found) (error "a module cannot be loaded:" (%load-error found)))
+    (for-each (lambda (run) (run)) found)))

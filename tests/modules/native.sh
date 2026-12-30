@@ -12,15 +12,19 @@ module() { out=$1; shift; quiet "$tower" --loadable-module "$out.scm" -o "$out.s
 
 quiet ${CC:-gcc} -shared -fPIC -o libthird.so third.c     # a library of C that only one module needs
 quiet "$tower" --with-modules host.scm -o host
-for m in a b one two fits clash assigned raises slow; do module $m; done
-module third --ld-option "-L$tmp" --ld-option "-Wl,-rpath,$tmp" -lthird
+for m in a b one two fits clash raises slow; do module $m; done
+module third --cc-option -DEXTRA=4 extra.c --ld-option "-L$tmp" --ld-option "-Wl,-rpath,$tmp" --ld-option -lthird
 mv libthird.so libthird.away
 # For a program of another build: one character of the note changed, in place
 cp fits.so fits.good; LC_ALL=C sed 's/tower-abi:./tower-abi:!/' fits.good >other.so
 cmp -s fits.good other.so && fail "the note of a module has no tower-abi"
+quiet "$tower" --gambit --loadable-module loaded.scm -o loaded.so --cc-option -DUNUSED=1; rm loaded.scm
+quiet "$tower" --gambit --loadable-module assigned.scm -o assigned.so; rm assigned.scm
+OPT=-O1 quiet "$tower" --gambit --with-modules gambit.scm -o gambit     # all of (gambit): -O1, or gcc takes over 3 GB
 ./host >out 2>&1; status=$?
 quiet "$tower" plain.scm -o plain
 ./plain >>out 2>&1
+./gambit >>out 2>&1
 sed "s/$("$tower" --native-abi)/ABI/g; s/![0-9a-f]\{15\}/OTHER/; s|$tmp|DIR|g" out >got
 [ $status = 0 ] || { cat got; fail "the program ends with $status"; }
 diff "$here/native.expected" got || fail "not what native.expected says"

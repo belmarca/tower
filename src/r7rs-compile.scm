@@ -268,19 +268,34 @@
                                       (map (lambda (name) (string-append "l " (with-output-to-string (lambda () (write name))) " " (number->string (library-hash name)) "\n"))
                                            (table-keys library-forms))
                                       (lines "d" (filter global-name? defines)))))))
-;; The variables of the library that code mentions, or assigns.
+;; The variables of the library that the program assigns (assigned-only?); or those of which a module may have the value in its code: what it
+;; mentions, and what the definitions of those mention, which may have been inlined; but not what its own compiler saw assigned, here or in
+;; `optimize-module'.
 (define (library-mentions library items assigned-only?)
-  (define of-the-library (make-table))
+  (define definitions (make-table))       ; of the library, by name
+  (define assigned (make-table))
   (define seen (make-table))
-  (define (note! name) (if (table-ref of-the-library name #f) (table-set! seen name #t)))
+  (define (assignments! x)
+    (when (and (pair? x) (not (eq? (car x) 'quote)))
+      (if (eq? (car x) 'set-global!) (table-set! assigned (cadr x) #t))
+      (assignments! (car x))
+      (assignments! (cdr x))))
+  (define (note! name)
+    (if (and (table-has? definitions name) (not (table-has? seen name)))
+        (begin (table-set! seen name #t) (visit (table-ref definitions name #f)))))
   (define (visit x)
-    (cond ((not (pair? x)) (if (and (symbol? x) (not assigned-only?)) (note! x)))
-          ((eq? (car x) 'quote))
-          (else (if (and assigned-only? (eq? (car x) 'set-global!)) (note! (cadr x)))
-                (visit (car x)) (visit (cdr x)))))
-  (for-each (lambda (name) (table-set! of-the-library name #t)) (defined-names library))
-  (for-each (lambda (i) (visit (if (eq? (car i) 'define) (caddr i) i))) items)
-  (table-keys seen))
+    (cond ((symbol? x) (note! x))
+          ((and (pair? x) (not (eq? (car x) 'quote))) (visit (car x)) (visit (cdr x)))))
+  (define (value item) (if (eq? (car item) 'define) (caddr item) item))
+  (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! definitions (cadr i) (caddr i)))) library)
+  (cond (assigned-only?
+         (for-each (lambda (i) (assignments! (value i))) items)
+         (filter (lambda (name) (table-has? definitions name)) (table-keys assigned)))
+        (else
+         (for-each (lambda (i) (assignments! (value i))) library)
+         (table-set! assigned '%uncaught #t)
+         (for-each (lambda (i) (visit (value i))) items)
+         (filter (lambda (name) (not (table-has? assigned name))) (table-keys seen)))))
 ;; A record type and its constructor may have one name, and what is defined twice is nothing to inline: it is left to the variable.
 (define (defined-again items)
   (let ((once (make-table)))

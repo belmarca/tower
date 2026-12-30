@@ -67,12 +67,22 @@
   (if (and (pair? x) (eq? (car x) 'begin) (list? x)) (fold add-parts l (cdr x)) (cons x l)))
 ;; An "object file", x.o1, x.o2 and so on, is the Scheme that Gerbil's compiler made: see gsc.sh. No hook of the expander is for it.
 (define (object-file? path) (let ((e (path-extension path))) (and (prefix? ".o" e) (string->number (substring e 2 (string-length e))) #t)))
+;; A shared object that tower --loadable-module made (docs/MODULES.md), known by its first bytes, is linked into the program: never read as Scheme.
+(define (shared-object? path)             ; ELF; Mach-O later
+  (and (|##file-exists?| path)
+       (let* ((port (open-binary-input-file path)) (start (read-bytevector 4 port)))
+         (close-port port)
+         (equal? start #u8(127 69 76 70)))))
+(define (load-shared path)
+  (let ((path (path-expand path)))
+    (%load-native (string->utf8 path))
+    path))
 ;; With --no-eval no form of a file can be evaluated, so loading one only raises the error that says that: nothing that reads and sorts forms is needed.
 (cond-expand
-  (no-eval (define (load path . settings) (r7:load path))
-           (define (|##load| path . settings) (r7:load path)))
-  (else (define (load path . settings) (load-with (if (object-file? path) evaluate |##eval|) path))
-        (define (|##load| path . settings) (load-with evaluate path))))
+  (no-eval (define (load path . settings) (if (shared-object? path) (load-shared path) (r7:load path)))
+           (define (|##load| path . settings) (load path)))
+  (else (define (load path . settings) (if (shared-object? path) (load-shared path) (load-with (if (object-file? path) evaluate |##eval|) path)))
+        (define (|##load| path . settings) (if (shared-object? path) (load-shared path) (load-with evaluate path)))))
 
 ;; ---- Files. A path may be a list of settings, as (path: "x" permissions: 420).
 (define path: (string->keyword "path"))
