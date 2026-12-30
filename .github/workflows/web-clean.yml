@@ -119,6 +119,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: ubuntu-24.04
+            browser: google-chrome
+          - os: macos-15-intel                      # arm64 runners were not to be had; this one checks macOS, not ARM
+            browser: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
           - os: windows-latest
             browser: C:/Program Files/Google/Chrome/Application/chrome.exe
     name: ${{ matrix.os }}
@@ -217,3 +221,37 @@ jobs:
           bun $web/test-serve.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std "$BROWSER"
           bun $web/test-serve-safety.mjs project-gxc $GERBIL_WEB_GXC/runtime $GERBIL_WEB_GXC/std
           bun $web/test-errors.mjs project-gxc $sources
+      - name: times, old and gxc alternately, five each
+        if: always()
+        run: |
+          export GERBIL_WEB_GXC=$PWD/project-gxc/node_modules/gerbil-gxc
+          for js in node bun; do
+              JS=$js sh tests/gerbil/web/times.sh $PWD/gerbil-kept/runtime $PWD/gerbil-kept/std project project-gxc 5 | tee times-$js.log
+          done
+          node tests/gerbil/web/times.mjs times-node.log times-bun.log
+      - name: node
+        if: always()
+        run: |
+          web=$PWD/tests/gerbil/web
+          sources="--runtime $PWD/gerbil-kept/runtime --std $PWD/gerbil-kept/std"
+          echo "== cold"; node $web/web.mjs build project -o dist-node $sources
+          echo "== nothing changed"; node $web/web.mjs build project -o dist-node $sources
+          echo >> project/src/todo.ss
+          echo "== one file changed"; node $web/web.mjs build project -o dist-node $sources
+          node $web/test-web.mjs project/dist-node "$BROWSER"
+          node $web/test-serve.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER"
+          node $web/test-serve-safety.mjs project gerbil-kept/runtime gerbil-kept/std
+          node $web/test-serve-edits.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER" 10 1
+      - name: bun
+        if: always()
+        run: |
+          npm install -g bun@$BUN
+          web=$PWD/tests/gerbil/web
+          sources="--runtime $PWD/gerbil-kept/runtime --std $PWD/gerbil-kept/std"
+          rm -rf project/node_modules/.cache
+          echo "== cold"; bun $web/web.mjs build project -o dist-bun $sources
+          echo >> project/src/todo.ss
+          echo "== one file changed"; bun $web/web.mjs build project -o dist-bun $sources
+          bun $web/test-web.mjs project/dist-bun "$BROWSER"
+          bun $web/test-serve.mjs project gerbil-kept/runtime gerbil-kept/std "$BROWSER"
+          bun $web/test-serve-safety.mjs project gerbil-kept/runtime gerbil-kept/std
