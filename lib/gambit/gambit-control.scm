@@ -5,8 +5,8 @@
   (let* ((convert (if (pair? converter) (car converter) (lambda (x) x))) (global (list (convert value))))
     (define p
       (case-lambda
-        (() (let ((b (assq p (%dynamic)))) (if b (cdr b) (car global))))
-        ((x) (let ((b (assq p (%dynamic))) (x (convert x))) (if b (set-cdr! b x) (set-car! global x))))
+        (() (let ((b (%dynamic-binding p))) (if b (cdr b) (car global))))
+        ((x) (let ((b (%dynamic-binding p)) (x (convert x))) (if b (set-cdr! b x) (set-car! global x))))
         ((mark x) (convert x))))
     p))
 (define (|##parameterize1| p x thunk) (%with-binding p (p %convert x) thunk))

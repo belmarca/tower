@@ -92,7 +92,7 @@
   (|##char-set=| |##char-set=|) (|##char-set?| |##char-set?|) (|##char-set| |##char-set|) (|##char-upper-case?| |##char-upper-case?|) (|##char-whitespace?| |##char-whitespace?|) (|##char?| |##char?|)
   (|##circular-list?| |##circular-list?|) (|##circular-list| |##circular-list|) (|##clear-bit-field| |##clear-bit-field|) (|##command-args| |##command-args|) (|##command-line| |##command-line|)
   (|##command-name| |##command-name|) (|##compilation-target| |##compilation-target|) (|##complex?| |##complex?|) (|##concatenate!| |##concatenate!|) (|##concatenate| |##concatenate|)
-  (|##configure-command-string| |##configure-command-string|) (|##conjugate| |##conjugate|) (|##cons*| |##cons*|) (|##continuation-return| |##continuation-return|)
+  (|##configure-command-string| |##configure-command-string|) (|##conjugate| |##conjugate|) (|##cons*| |##cons*|)
   (|##continuation?| |##continuation?|) (|##copy-bit-field| |##copy-bit-field|) (|##copy-bit| |##copy-bit|) (|##cosh| |##cosh|) (|##cos| |##cos|) (|##create-directory| |##create-directory|)
   (|##create-fifo| |##create-fifo|) (|##create-link| |##create-link|) (|##create-temporary-directory| |##create-temporary-directory|) (|##current-directory| |##current-directory|)
   (|##current-error-port| |##current-error-port|) (|##current-input-port| |##current-input-port|) (|##current-output-port| |##current-output-port|) (|##current-processor| |##current-processor|)

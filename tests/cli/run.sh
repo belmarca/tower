@@ -665,7 +665,7 @@ and went on
 cannot write file: "/dev/full" (No space left on device)
 others can use it
 error: cannot write file: "/dev/full" (No space left on device)
-  0 in exit (lib/output.scm:N): code = (0), _ = #<output-port /dev/full>
+  0 in exit (lib/output.scm:N): code = 0, _ = #<output-port /dev/full>
 status 70
 END
 fi

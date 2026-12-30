@@ -526,6 +526,18 @@ SEGMENT(rt_call_cc_or)
     CALL_CC(a2);
 }
 
+word rt_dynamic_binding(word key)
+{
+    __typeof__(FOUND_AT(key)) found = FOUND_AT(key);
+    word binding = FALSE;
+    for (word l = vm.dynamic; IS_PAIR(l); l = CDR(l)) {
+        if (l == found->state && key == found->key) { binding = found->binding; break; }    /* only a few bindings more than last time */
+        if (CAR(CAR(l)) == key) { binding = CAR(l); break; }
+    }
+    found->state = vm.dynamic, found->key = key, found->binding = binding;
+    return binding;
+}
+
 /* Is there no dynamic-wind between these dynamic states? Its binding has the key #t: see lib/r7rs/control.scm. We only look at
 ** the usual case, a few handlers and parameters bound since; if it is another, that library finds out. */
 static int only_bindings(word from, word to)

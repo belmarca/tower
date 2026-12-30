@@ -422,7 +422,7 @@
         (%record-set-flonum! n "SET_RECORD_DOUBLE($1, UNFIX($2), #3)")
         (%record-cas! t "RECORD_CAS($1, UNFIX($2), $3, $4)") (%record-word-cas! t "RECORD_CAS($1, UNFIX($2), $3, $4)")
         (%uninterrupted n "(void)0") (%hold! n "HOLD()") (%let-go! n "LET_GO(HELD)") (%in-order! n "IN_ORDER()")
-        (%dynamic w "vm.dynamic") (%set-dynamic! n "vm.dynamic = $1")
+        (%dynamic w "vm.dynamic") (%set-dynamic! n "vm.dynamic = $1") (%dynamic-binding w "DYNAMIC_BINDING($1)")
         (%note-caller! n "NOTE_CALLER($1)")
         (cell-ref w "CELL_VALUE($1)") (cell-set! n "STORE(CELL_VALUE($1), $2)")
         (self w "self")
@@ -1032,7 +1032,9 @@
     (segment-c home)                     ; it has its name
     (set! home-labels (cons (label-c l) home-labels))
     (emit "  " (label-c l) "_resumed:\n")
-    (for-each (lambda (x) (if (var? x) (set-var-mentioned?! x #t))) frame)
+    ;; Loaded below, also what only the code behind the loop uses, of which we have written nothing yet: captured variables, too.
+    (for-each (lambda (x) (cond ((pack? x) (for-each (lambda (e) (set-var-mentioned?! (car e) #t)) (pack-vars x))) ((var? x) (set-var-mentioned?! x #t))))
+              frame)
     (let ((before already-declared))
       (set! already-declared (append params (append-map (lambda (x) (cond ((pack? x) (map car (pack-vars x))) ((var? x) (list x)) (else '()))) frame) before))
       (enter-with params)

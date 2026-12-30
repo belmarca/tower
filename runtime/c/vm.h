@@ -58,6 +58,7 @@ asm(".cfi_sections .debug_frame");
 #define MAX_ARGS       255      /* in calls through a closure; `apply` keeps the others in a list */
 #define MAX_PASSED     4000     /* to known segments: arguments and live variables. See backend-c.scm */
 
+enum { BINDINGS_KEPT = 64 };
 struct processor {
     word reserve;               /* see SPACE_FOR */
 #ifdef REPLAY
@@ -103,6 +104,7 @@ struct processor {
     double rank, boosted;       /* its rank, and the same with its boost; its time slice, in ticks */
     int  slice;
     struct c_stack *idle_stacks;
+    struct { word state, key, binding; } found[BINDINGS_KEPT];     /* see DYNAMIC_BINDING; empty after each collection, as objects have moved */
 #ifdef CHECK_HEAP
     word untouched;             /* see CHECK_SPACE */
     const char *must_test;      /* see RARE_FRAME */
@@ -124,6 +126,15 @@ enum { MISSED = 1, HELD = 2, ON_THE_WAY = 256 };
 #define HOLD()     (vm.leaving += HELD)
 #define LET_GO(n)  do { if (UNLIKELY((vm.leaving -= (n)) == MISSED)) let_in(); } while (0)
 void let_in(void);
+
+/* (%dynamic-binding key): the innermost pair (key . value) in the dynamic state, or FALSE. The state is a list, and programs that nest `parameterize'
+** make it long: Gerbil's compiler has 65 bindings in the mean, and asks 180 million times, mostly in the same state as before. So each processor
+** remembers what it has found. States are never changed, only replaced, so what is remembered is right until objects move. */
+#define FOUND_AT(key)  (&vm.found[((key) >> 4 ^ (key) >> 10) % BINDINGS_KEPT])
+word rt_dynamic_binding(word key);
+#define DYNAMIC_BINDING(k)                                                              \
+    ({ word key_ = (k); __typeof__(FOUND_AT(key_)) f_ = FOUND_AT(key_);                 \
+       LIKELY(f_->state == vm.dynamic && f_->key == key_) ? f_->binding : rt_dynamic_binding(key_); })
 
 
 /* ---- Segments ------------------------------------------------------------ */

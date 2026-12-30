@@ -58,7 +58,8 @@ SEGMENT(f_fact_r1) {
               (let v (%car l)
               (let t (%open-pair v)
               (let t (%cdr l)
-              (loop filter (l t t) (t t t)
+              (loop filter (l t t) (t t
+                                                                    t)
                 (if (pair? l)
                     (let t (%car l)
                     (call v keep? (t)
@@ -72,7 +73,10 @@ SEGMENT(f_fact_r1) {
                             (goto filter t t t)))))
                             (let t (%open-pair v)
                             (let t (%global %type:%pieces)
-                            (let t (%record t t t t)
+                            (let t (%record t
+                                                  t
+                                                  t
+                                                  t)
                             (let t (%cdr l)
                             (goto filter t t t)))))))
                         (let t (%cdr l)

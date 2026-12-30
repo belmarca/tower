@@ -180,6 +180,10 @@ which prints it on stderr and exits with status 70. It is a global variable, and
 Handlers, parameters and the current output are bindings `(key . value)` in the list `(%dynamic)`. Hence they are per
 thread, and right after jumps with `call/cc`.
 
+`(%dynamic-binding key)` is the innermost of these pairs with this key, or `#f`. To read a parameter does not mean to walk through the list each time: every processor has a
+table of 64 places with what it found last, by key and state (`DYNAMIC_BINDING` in runtime/c/vm.h). A state is never changed, only replaced by another, so what the table says stays
+right until a collection moves the objects, which empties it. If there are only a few bindings more than last time, the walk ends where the last one began.
+
 ## Output
 
 The port is always optional and defaults to `(current-output)`, initially `stdout`.

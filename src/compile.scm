@@ -292,7 +292,7 @@
             ((known? name)
              (match (table-ref values name (table-ref library-values name #f))
                (('lambda _ _ _ (? case-description body) _)
-                (let ((clauses (vector-ref (case-description body) 1)))
+                (let ((clauses (clause-lists (case-description body))))
                   (if (and nargs (not (any (lambda (params) (fits? params (iota nargs))) clauses)))
                       (wrong! text " has no clause for " (number->string nargs) (if (= nargs 1) " argument" " arguments")))))
                (('lambda _ params rest? . _)

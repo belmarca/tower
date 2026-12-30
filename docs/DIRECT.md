@@ -283,8 +283,8 @@ Numbers that have no clause of their own go to the procedure as it was written; 
 | optional: unknown, with 1 and 2 | 200 | 99 | 125 | 281 |
 
 (We have not looked at how Chez gets the first line down to 1: it may well have moved the read out of the loop.)
-What remains of a bound parameter is the search through the list of bindings. Global procedures get clauses only if they are a `case-lambda` (`split-clauses` in src/expand.scm); one with a rest parameter written by hand still makes
-the list when it is called as a value.
+What remains of a bound parameter is the search through the list of bindings, and since 29 December mostly a look into a table (docs/LIBRARY.md, *Dynamic binding*). Global procedures get clauses, too, if they are a
+`case-lambda` or if they do without the list for some numbers of arguments (`split-clauses` and `computed-clauses` in src/expand.scm; docs/PERFORMANCE.md, *Procedures with any number of arguments*).
 
 Rejected: the number of arguments in a register, as in Chez: `preserve_none` has only 6, all in use, and the test at the caller needs none.
 

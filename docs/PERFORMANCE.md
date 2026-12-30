@@ -458,6 +458,26 @@ Before building more passes for the IR, we have counted what they could remove: 
 
 So common subexpressions, escape analysis and further implied tests are not worth a pass now. Without what gcc finds, that is less than 1% of the operations and tests; of the allocations 1% and 3%. These are places in the code, not how often they are executed.
 
+## Procedures with any number of arguments (29 December)
+
+    (define (add a . l) (if (null? l) a (apply add (+ a (car l)) (cdr l))))
+    (add x 1 2)
+
+A benchmark of Gerbil, `ray`, was 2.8 times slower than with Gambit since `(##fl+ a b c)` made a list, which `apply` took apart again. But whoever compiles `(add x 1 2)` knows
+that there are three arguments. So a global procedure with a rest parameter gets a clause for each number of arguments (up to 6) where the list is not needed: `computed-clauses` in
+src/expand.scm, with `clauses-for` in src/clauses.scm, which did this for local procedures and the clauses of `case-lambda`. New is that the list may also be handed on: if its elements are known,
+`(apply f x l)` is the call `(f x element ...)`. Here the clauses are `(a)`, `(a b)`, `(a b c)` ..., each calls the one before it, and what is left of `(add x 1 2)` is two additions.
+
+| ns for a call, the same machine | before | after |
+|:--|--:|--:|
+| `(add x 1 2)` | 14.8 | 0.4 |
+| `(sum x 1 2)`, a `case-lambda` whose last clause is `((a b . l) (apply sum (+ a b) l))` | 5.6 | 0.4 |
+| `(opt x 1)`: `(define (opt a . b) (let ((b (if (pair? b) (car b) 10))) (+ a b)))` | 1.0 | 0.4 |
+| `(biggest x 1 2)`, which loops over its list: as before | 2.7 | 2.7 |
+
+The procedure as it was written stays, for all other calls; messages and `procedure-parameters` show only that. The copies have at most 100 operations together; the C of the compiler
+grows by 0.4% (with 200: 3%). If the list is wanted for one argument already, there are no clauses. `tower --to core` shows the clauses.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a
