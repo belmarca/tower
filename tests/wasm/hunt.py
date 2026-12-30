@@ -170,8 +170,8 @@ def case(number):
         env["HUNT_FAIL"] = "1"
     got = run(runner, "p.wasm", p["args"], env, d)
     # as documented: what JavaScript calls during a call cannot wait for a file
-    # a fetch that fails while the library starts has no printer to report with: it ends with 70 and says nothing
-    if env.get("HUNT_FAIL") and got == (70, ""):
+    # a fetch that fails while the library starts has no printer to report with: the loader says which file and why
+    if env.get("HUNT_FAIL") and got[0] == 70 and got[1].startswith("tower: ") and got[1].count("\n") == 1 and "could not be loaded" in got[1]:
         got = p["want"]
     if got == p["want"] or "cannot wait for it" in got[1] and "cannot wait for it" not in p["want"][1]:
         shutil.rmtree(d)
