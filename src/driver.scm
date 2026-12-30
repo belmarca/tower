@@ -115,7 +115,7 @@
                (begin (if (and (not wasm-debug) small-code?) (set! wasm-debug 'file))
                       (if (wasm-debug-apart?) (add-runtime-procedure! '%wasm-debug-load 0))))
            (let* ((program (compile input compile-file report))
-                  (old (and wasm? output (not wasm-hashed-names?) (not wasm-cold-digest-name?) (wasm-old-build output)))  ; before it is gone
+                  (old (and wasm? output (not wasm-hashed-names?) (not wasm-cold-digest-name?) (wasm-if-it-can (lambda () (wasm-old-build output)))))  ; before it is gone
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
                    (wasm? (wasm-generate program port) (or-exit report (lambda () (js-write-file output))))
@@ -123,7 +123,7 @@
              (close-output-port port)
              (cond (wasm-hashed-names? (hash-names! output))
                    ((and wasm? output (not ir?) (not wasm-cold-digest-name?) (or old (wasm-splitting?)))
-                    (wasm-clear-leftovers! output old)))))
+                    (wasm-if-it-can (lambda () (wasm-clear-leftovers! output old)))))))
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))

@@ -911,6 +911,8 @@
 (define (wasm-digest-of bytes)           ; without the " name" of the first file of --cold-digest-name
   (let ((text (wasm-section-of bytes "cold")))
     (and text (car (string-split text #\space)))))
+;; Tidying never fails a build: (f), or #f if a file does not let it.
+(define (wasm-if-it-can f) (try f (lambda (c) #f)))
 ;; What the first file at `output' says of the files beside it: (digest name ...), or #f.
 (define (wasm-old-build output)
   (and (string-suffix? ".wasm" output) (file-exists? output)
@@ -945,8 +947,7 @@
              (prefix (string-append (substring stem (string-length directory) (string-length stem)) "."))
              (now (let ((bytes (and (file-exists? output) (read-file output)))) (and bytes (wasm-digest-of bytes))))
              (gone '()) (stale '()))
-        (for-each
-         (lambda (entry)
+        (define (look entry)
            (let ((path (string-append directory entry)))
              (if (and (string-prefix? prefix entry) (string-suffix? ".wasm" entry) (> (string-length entry) (+ (string-length prefix) 5))
                       (not (member path wasm-files-written))
@@ -957,6 +958,8 @@
                          ((and old (equal? digest (car old)) (member name (cdr old)))
                           (delete-file path) (set! gone (cons entry gone)))
                          (else (set! stale (cons entry stale))))))))
-         (list-directory (if (string=? directory "") "." directory)))
+        ;; Others build in the folder, too: a file that has gone since we saw it, or cannot be read or deleted, is passed over.
+        (for-each (lambda (entry) (wasm-if-it-can (lambda () (look entry))))
+                  (or (wasm-if-it-can (lambda () (list-directory (if (string=? directory "") "." directory)))) '()))
         (wasm-say-files "note: removed the files of the build before which this one does not have:" gone)
         (wasm-say-files (string-append "warning: " (if (string=? directory "") "." directory) " has files of other builds of this name, remove them:") stale))))

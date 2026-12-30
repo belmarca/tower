@@ -625,7 +625,15 @@ command -v node >/dev/null && (
     build/tower-r7rs "$d/b.scm" --library lib/ --wasm -o "$d/app.wasm" >"$d/said" 2>&1 || exit 1
     [ ! -e "$d/app.cold.wasm" ] && grep -q "removed.*app.cold.wasm" "$d/said" && grep -q "other builds.*app.older.wasm" "$d/said" &&
         [ -f "$d/app.older.wasm" ] && [ -f "$d/app.other.wasm" ] && [ -f "$d/app.other.cold.wasm" ] && [ -f "$d/app.notes.wasm" ] && [ -f "$d/app.txt" ] &&
-        ! grep -q "app.other" "$d/said"
+        ! grep -q "app.other" "$d/said" || exit 1
+    # One that cannot be read does not fail the build
+    : >"$d/app.locked.wasm" && chmod 000 "$d/app.locked.wasm" &&
+        build/tower-r7rs "$d/b.scm" --library lib/ --wasm -o "$d/app.wasm" >"$d/said" 2>&1 || exit 1
+    # Two builds at once in one folder, of names of which one begins with the other: each keeps its files
+    for i in 1 2 3; do
+        split a app & one=$!; split b app.other & two=$!
+        wait $one && wait $two && [ -f "$d/app.cold.wasm" ] && [ -f "$d/app.other.cold.wasm" ] || { echo "two builds at once"; exit 1; }
+    done
 ) && echo "tests/wasm: leftovers of a build: ok" || { echo "tests/wasm: leftovers of a build: FAILED"; cat "$tmp/leftovers/said" "$tmp/leftovers/log"; : >"$tmp/failed"; }
 # Static strings and symbols, which a loop writes when a file is loaded: in one file and in two, the same as made by way of C
 command -v node >/dev/null && (
