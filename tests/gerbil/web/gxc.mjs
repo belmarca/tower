@@ -42,7 +42,7 @@ export function createGxc({ dir, std, cache }) {
             `  (gxc#compile-module ${named(path.join(warm, "w.ss"))} [output-dir: ${named(path.join(warm, "out"))} target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f optimize: #t]))\n`);
         const load = [out, path.join(dir, "lib"), path.dirname(path.resolve(std)), ...(process.env.GERBIL_LOADPATH || "").split(path.delimiter)];
         const env = { ...process.env, GERBIL_PATH: paths.inside(path.join(cache, "home")), GERBIL_HOME: paths.inside(dir), GERBIL_GSC: "true",
-            TOWER_GXC_WARM: paths.inside(path.join(warm, "warm.ss")), GERBIL_LOADPATH: load.filter(Boolean).map(at => paths.inside(at)).join(":"), TOWER_GXC_PATHS: "1" };
+            TOWER_GXC_WARM: paths.inside(path.join(warm, "warm.ss")), GERBIL_LOADPATH: load.filter(Boolean).map(at => paths.inside(at)).join(":"), TOWER_GXC_PATHS: "1", TOWER_GXC_CWD: paths.inside(process.cwd()) };
         const flags = process.versions.bun ? [] : ["--stack-size=50000"];
         child = spawn(process.execPath, [...flags, "--require", path.join(dir, "std-test-locks.js"),
             "--require", path.join(import.meta.dirname, "gxc-paths.cjs"), path.join(dir, "snapshot.mjs"), path.join(cache, "snapshot"),

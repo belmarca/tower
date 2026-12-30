@@ -103,6 +103,11 @@
           (lambda (e) (set! found (with-catch false (cut locate e))) (raise e))
           thunk))))))
 
+;; the current directory by the name that the compiler knows it by: on Windows the host's is D:\a, which here is no whole name, and what is
+;; made relative to it, as in the message of an error, would fail
+(let (directory (getenv "TOWER_GXC_CWD" #f))
+  (when directory (current-directory directory)))
+
 (let loop ()
   (let (line (read-line))
     (unless (eof-object? line)

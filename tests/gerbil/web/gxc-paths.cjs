@@ -18,13 +18,15 @@ function outside(p, lib = nodePath) {
 // a message of the compiler, with the names as the user knows them
 const message = (text, lib = nodePath) => lib.sep === "/" ? text : text.replace(/\/@([A-Za-z])(?=\/)/g, "$1:");
 
-// every function of fs, and of fs.promises, takes the compiler's names; what gives a file's true name gives the compiler's
+// every function of fs, and of fs.promises, takes the compiler's names. What gives a file's true name gives the compiler's, but only when it
+// was asked with one: node asks with the names of Windows, to find its own modules, and must get those.
 function mapFs(fs, lib) {
     const gives = /^(realpath|readlink|native)/;
     const wrap = (f, name) => {
         const wrapped = function (...args) {
-            const result = f.apply(this, args.map(a => typeof a === "string" && INSIDE.test(a) ? outside(a, lib) : a));
-            return gives.test(name) && typeof result === "string" ? inside(result, lib) : result;
+            let ours = false;
+            const result = f.apply(this, args.map(a => typeof a === "string" && INSIDE.test(a) ? (ours = true, outside(a, lib)) : a));
+            return ours && gives.test(name) && typeof result === "string" ? inside(result, lib) : result;
         };
         for (const key of Object.keys(f)) wrapped[key] = typeof f[key] === "function" ? wrap(f[key], key) : f[key];
         return wrapped;

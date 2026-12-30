@@ -25,6 +25,8 @@ fs.promises.readFile("/@D/c");
 assert.deepEqual(asked, [["D:\\a\\b", { bigint: false }], ["D:\\a", "C:\\b"], ["D:\\c"]]);
 assert.equal(fs.realpathSync("/@D/a/b"), "/@D/a/b");
 assert.equal(fs.realpathSync.native("/@D/a/b"), "/@D/a/b");
+// node's own calls, with the names of Windows, get those back: else it looks for D:\\@D\\a\\snapshot.mjs
+for (const f of [fs.realpathSync, fs.realpathSync.native]) assert.equal(f("D:\\a\\gxc\\snapshot.mjs"), "D:\\a\\gxc\\snapshot.mjs");
 // nothing of this where names are as the compiler knows them
 for (const f of [paths.inside, paths.outside, paths.message]) assert.equal(f("/home/x:y/@D/a", path.posix), "/home/x:y/@D/a");
 console.log("ok: Windows names for gxc");
