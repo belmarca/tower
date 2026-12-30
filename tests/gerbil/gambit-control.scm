@@ -34,6 +34,14 @@
 
 ;; ---- Exceptions of Gambit: a kind and fields. Conditions of Tower are translated when somebody asks.
 (define-record-type gambit-exception (new-exception kind fields) gambit-exception? (kind exception-kind) (fields exception-fields))
+;; Gambit's own procedures that raise, which code that is shared with other back ends calls (Gernel's kernel leaves): a handler may return
+(define (|##raise-type-exception| arg-id type-id procedure arguments)
+  (raise-continuable (make-gambit-exception 'type-exception 'arg-id arg-id 'type-id type-id 'procedure procedure 'arguments arguments)))
+(define (|##raise-range-exception| arg-id procedure . arguments)
+  (raise-continuable (make-gambit-exception 'range-exception 'arg-id arg-id 'procedure procedure 'arguments arguments)))
+
+(define (|##eof-object|) (eof-object))
+
 (define (make-gambit-exception kind . fields)
   (new-exception kind (let loop ((l fields)) (if (null? l) '() (cons (cons (car l) (cadr l)) (loop (cddr l)))))))
 (define (macro-exception? x) (or (gambit-exception? x) (condition? x) (s:abandoned-mutex-exception? x)))
@@ -134,8 +142,15 @@
        (let* ((s (symbol->string name)) (s (if (prefix? "(gambit)" s) (substring s 8 (string-length s)) s))) (string->symbol (if (prefix? "n:" s) (substring s 2 (string-length s)) s)))))
 (define (type-text type)
   (case type
-    ((EXACT-INTEGER) "Exact INTEGER") ((character-input-port) "Character INPUT PORT") ((character-output-port) "Character OUTPUT PORT") ((object-input-port) "Object INPUT PORT")
-    ((object-output-port) "Object OUTPUT PORT") ((byte-input-port) "Byte INPUT PORT") ((byte-output-port) "Byte OUTPUT PORT") (else type)))
+    ((EXACT-INTEGER exact-integer) "Exact INTEGER") ((character-input-port) "Character INPUT PORT") ((character-output-port) "Character OUTPUT PORT") ((object-input-port) "Object INPUT PORT")
+    ((object-output-port) "Object OUTPUT PORT") ((byte-input-port) "Byte INPUT PORT") ((byte-output-port) "Byte OUTPUT PORT")
+    ;; as Gambit's own ids, which shared code gives to ##raise-type-exception
+    ((vector) "VECTOR") ((string) "STRING") ((u8vector) "U8VECTOR") ((char) "CHARACTER") ((list) "LIST") ((pair) "PAIR") ((procedure) "PROCEDURE") ((fixnum) "FIXNUM")
+    ((symbol) "SYMBOL") ((real) "REAL") ((flonum) "FLONUM") ((number) "NUMBER") ((port) "PORT") ((keyword) "KEYWORD")
+    ((mutable) "MUTABLE object") ((exact-unsigned-int8) "Unsigned 8 bit exact INTEGER") ((exact-signed-int8) "Signed 8 bit exact INTEGER")
+    (else type)))
+;; an argument's position, or (position . name)
+(define (argument-text id) (if (pair? id) (string-append (number->string (car id)) ", " (symbol->string (cdr id))) id))
 ;; The texts of the reader's errors. They come with the reader (gambit-read.scm): without one there is no such error.
 (define datum-parsing-messages '())
 (define (|##default-display-exception| x port)
@@ -159,7 +174,7 @@
           ((unbound-global-exception) (say "Unbound variable: " (ref 'variable) "\n"))
           ((unbound-key-exception) (call "Unbound key"))
           ((divide-by-zero-exception) (call "Divide by zero")) ((fixnum-overflow-exception) (call "FIXNUM overflow"))
-          ((range-exception) (say "(Argument " (ref 'arg-id) ") ") (call "Out of range"))
+          ((range-exception) (say "(Argument " (argument-text (ref 'arg-id)) ") ") (call "Out of range"))
           ((invalid-utf8-encoding-exception) (say "Invalid UTF-8 encoding\n")) ((unbound-os-environment-variable-exception) (call "Unbound OS environment variable"))
           ((file-exists-exception) (call "File exists")) ((permission-denied-exception) (call "Permission denied")) ((started-thread-exception) (call "Thread is started"))
           ((unknown-keyword-argument-exception) (call "Unknown keyword argument passed to procedure")) ((uninitialized-thread-exception) (call "Thread is not initialized")) ((join-timeout-exception) (call "'thread-join!' timed out")) ((mailbox-receive-timeout-exception) (call "mailbox receive timed out"))
@@ -171,7 +186,7 @@
           ((no-such-file-or-directory-exception) (say "No such file or directory\n") (show-call (ref 'procedure) (ref 'arguments)))
           ((type-exception)
            (let ((type (ref 'type-id)))
-             (say "(Argument " (ref 'arg-id) ") ")
+             (say "(Argument " (argument-text (ref 'arg-id)) ") ")
              (if (|##type?| type) (say "Instance of ") #f)
              (if (|##type?| type) (begin (write type port) (say " expected\n")) (say (type-text type) " expected\n"))
              (show-call (ref 'procedure) (ref 'arguments))))

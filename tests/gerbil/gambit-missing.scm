@@ -99,7 +99,7 @@
   (|##current-readtable| |##current-readtable|) (|##current-user-interrupt-handler| |##current-user-interrupt-handler|) (|##delete-directory| |##delete-directory|) (|##delete| |##delete|)
   (|##denominator| |##denominator|) (|##digit-value| |##digit-value|) (|##directory-files| |##directory-files|) (|##display-exception| |##display-exception|) (|##display| |##display|)
   (|##division| |##division|) (|##dotted-list?| |##dotted-list?|) (|##drop-right!| |##drop-right!|) (|##drop-right| |##drop-right|) (|##drop| |##drop|) (|##eighth| |##eighth|)
-  (|##eof-object?| |##eof-object?|) (|##eof-object| |##eof-object|) (|##eq?-hash| |##eq?-hash|) (|##equal?-hash| |##equal?-hash|) (|##eqv?-hash| |##eqv?-hash|)
+  (|##eq?-hash| |##eq?-hash|) (|##equal?-hash| |##equal?-hash|) (|##eqv?-hash| |##eqv?-hash|)
   (|##euclidean-quotient| |##euclidean-quotient|) (|##euclidean-remainder| |##euclidean-remainder|) (|##euclidean/| |##euclidean/|) (|##even?| |##even?|) (|##every-bit-set?| |##every-bit-set?|)
   (|##every| |##every|) (|##exact->inexact| |##exact->inexact|) (|##exact-integer-sqrt| |##exact-integer-sqrt|) (|##exact-integer?| |##exact-integer?|) (|##exact?| |##exact?|) (|##exact| |##exact|)
   (|##exit| |##exit|) (|##exp| |##exp|) (|##extract-bit-field| |##extract-bit-field|) (|##f32vector-append| |##f32vector-append|)
