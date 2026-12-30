@@ -108,22 +108,31 @@
                                       (i32.add (i 1) (i32.shl (i32.ne (global.get depth) (i 0)) (i 1)))))))))))
 
 ;; The list of --cold: two tables, of the hot and of those that are forced to be cold. "!name" ran during a call from JavaScript, which cannot
-;; wait: it is hot whatever else the list says. A name that the program does not have means a stale list.
+;; wait: it is hot whatever else the list says. Names are what the compiler makes, so some are lost when the program changes, and what they
+;; named goes into the second file unless something else keeps it: say how many, loudly. None at all of them: it is the list of another program.
 (define (wasm-read-profile candidates)
   (define hot (make-table))
   (define forced (make-table))
   (define during-calls '())
+  (define names 0)
+  (define lost '())                       ; the last one first
   (for-each (lambda (line)
               (if (not (string=? line ""))
                   (let* ((mark (string-ref line 0))
                          (name (if (or (char=? mark #\-) (char=? mark #\!)) (substring line 1 (string-length line)) line)))
-                    (if (not (table-ref candidates name #f))
-                        (begin (write-string (string-append "error: " wasm-cold-names ": the program has no procedure " name
-                                                            "; the list is stale: record it again\n") stderr)
-                               (exit 65)))
-                    (if (char=? mark #\!) (set! during-calls (cons name during-calls)))
-                    (table-set! (if (char=? mark #\-) forced hot) name #t))))
+                    (set! names (+ names 1))
+                    (cond ((not (table-ref candidates name #f)) (set! lost (cons name lost)))
+                          (else (if (char=? mark #\!) (set! during-calls (cons name during-calls)))
+                                (table-set! (if (char=? mark #\-) forced hot) name #t))))))
             (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
+  (if (pair? lost)
+      (let* ((n (length lost)) (none? (= n names)))
+        (write-string
+         (string-append (if none? "error: " "warning: ") wasm-cold-names ": " (number->string n) " of " (number->string names)
+                        " names not found in the program; the list is stale: record it again. The first of them:\n"
+                        (apply string-append (let first ((l (reverse lost)) (k 5)) (if (or (null? l) (= k 0)) '() (cons (string-append "  " (car l) "\n") (first (cdr l) (- k 1)))))))
+         stderr)
+        (if none? (exit 65))))
   (for-each (lambda (name) (table-set! hot name #t) (table-delete! forced name)) during-calls)
   ;; A handler runs only when something fails, so no recording sees it: with a "!" procedure, all the lambdas lexically in it stay, too.
   (for-each (lambda (name)
