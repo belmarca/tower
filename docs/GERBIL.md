@@ -41,6 +41,22 @@ At run time Gerbil's expander reads Scheme and evaluates it: transformers, and t
 A compiled program that uses `eval` keeps its top level for that, see *eval* in docs/R7RS.md. Expanding and compiling 65 modules takes 80 s with
 a Gerbil that gcc has not optimized (`OPT=-O0`, the default of the test, as this compiles in 35 s rather than two minutes).
 
+## How fast (29 December)
+
+Gerbil 0.19 compiles its own core, 65 modules to 500 files; without gcc, one after the other on a quiet machine:
+
+| Gerbil's compiler, compiled by | elapsed | user |
+|:--|--:|--:|
+| Gambit, as Gerbil's build does it | 70.5 s | 37.4 s |
+| Gambit, with a heap of at least 1.5 GB (`GAMBOPT=m1500000`), the best of three settings | 58.5 s | 32.9 s |
+| Tower in the morning, `-O2` | 32.4 s | 31.4 s |
+| Tower with the innermost binding of a parameter remembered (docs/LIBRARY.md, *Dynamic binding*) | 23.5 s | 22.6 s |
+| ... and the collector's new policy (docs/RUNTIME.md), and the stand-in keeping hashes of symbols | 20.9 s | 20.5 s |
+
+Gerbil reads its parameters 180 million times there, on average 35 bindings deep, and 93% of the time in the same state as the last time. The typed R7RS benchmarks of Gerbil
+(git.cons.io/mighty-gerbils/gerbil-benchmarks), translated by its compiler: with Tower, 17 of them take 0.81 of the time that they take with Gambit, by the geometric mean
+(from `mbrotZ` 0.18 and `mbrot` 0.60 to `triangl` 1.18 and `ctak` 1.22); of the other two, `ray` takes 1.2 times as long, and `wc` needs a procedure of Gambit that we do not have.
+
 ## What it found
 
 In Tower:

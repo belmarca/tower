@@ -77,7 +77,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Farvardin, Reppy: *From Folklore to Fact*, PLDI 2020 | the return jump is not what makes calls slow |
 | Flatt, Dybvig: *Compiler and Runtime Support for Continuation Marks*, PLDI 2020 | one-shot continuations that are found when they are returned to: why ours cannot be joined to the stack again, docs/RUNTIME.md |
 | Sivaramakrishnan and others: *Retrofitting Effect Handlers onto OCaml*, PLDI 2021 | no stack test in small leaf functions: ours leave it out on ways that take no space and just return, `place-tests` in src/backend-c.scm |
-| Gerbil Scheme, https://cons.io, by Dimitris Vyzovitis and others | read for ideas (docs/ROADMAP.md, *Ideas from Gerbil*); nothing is built from it yet |
+| Gerbil Scheme, https://cons.io, by Dimitris Vyzovitis and others | read for ideas (docs/ROADMAP.md, *Ideas from Gerbil*); profiles of its compiler and of its benchmarks (gerbil-benchmarks) led to the table of dynamic bindings, the policy for small heaps, and clauses for rest parameters |
 | Bélanger, Feeley: *A Scheme Foreign Function Interface to JavaScript Based on an Infix Extension*, 2021, and *A Foreign Function Interface between Gambit Scheme and CPython*, 2022 | foreign code by a switch of the reader, in the spirit of quasiquotation; a macro decides the meaning; splices are parameters of a function made once (docs/INFIX.md) |
 | Gambit's reader of infix syntax (Marc Feeley and others; `lib/_io.scm`, `lib/_six`) | compared by size with ours (docs/INFIX.md) |
 | DeVito, Hegarty, Aiken, Hanrahan, Vitek: *Terra: A Multi-Stage Language for High-Performance Computing*, PLDI 2013 | a typed low-level language inside of a dynamic one (docs/INFIX.md) |
@@ -88,6 +88,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | A review of Tower by Astra, 27 December 2026 | what the profiler does not show (docs/DEBUGGING.md), the door as the example for leaves (docs/DIRECT.md), the test for interruptions in the C (tests/compiler/polls.py) |
 | GCC's manual, "Options That Control Optimization"; Gambit's INSTALL.txt (Feeley) | -O1 for large generated C: ours only for the compiler itself (docs/COMPILE-TIME.md) |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
+| Dybvig, Hieb: *A New Approach to Procedures with Variable Arity*, Lisp and Symbolic Computation 1990 (from memory) | that a list of arguments is not needed if it is only taken apart or handed on: src/clauses.scm |
 | two tests of `letrec` with `call/cc` in `tests/r7rs/4-rules.scm`, tests of macros in `4.3-macros.scm` | Alan Bawden and Al Petrofsky, comp.lang.scheme |
 
 docs/FASTER.md lists more papers, with what each of them says.

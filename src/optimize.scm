@@ -433,7 +433,7 @@
   (and (lambda-form? e) (list-ref e 3) (split-body? (list-ref e 4))))
 ;; Its first clause that fits these arguments, called with them; or #f.
 (define (call-of-clause e args)
-  (let loop ((params (vector-ref (case-description (list-ref e 4)) 1)) (x (list-ref e 4)))
+  (let loop ((params (clause-lists (case-description (list-ref e 4)))) (x (list-ref e 4)))
     (cond ((null? params) #f)
           ((fits? (car params) args) (cons 'call (cons (cadr (caddr x)) (arguments-for (car params) args))))
           (else (loop (cdr params) (cadddr x))))))
@@ -446,7 +446,7 @@
 ;; Can a lambda be called with these arguments?
 (define (takes? e args)
   (let ((d (case-description (list-ref e 4))))
-    (if d (any (lambda (params) (fits? params args)) (vector-ref d 1))
+    (if d (any (lambda (params) (fits? params args)) (clause-lists d))
         (let ((n (- (length (caddr e)) (if (list-ref e 3) 1 0))))
           ((if (list-ref e 3) >= =) (length args) n)))))
 

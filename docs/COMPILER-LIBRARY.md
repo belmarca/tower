@@ -222,25 +222,26 @@ Tail calls, closures, big numbers, garbage collection and backtraces are those o
 ```scheme answer.scm
 (import (scheme base) (scheme write) (tower compiler) (tower ir))
 (define f (new-variable 'f))
-(define status (new-variable 'status))
+(define leave (new-variable 'exit))
 (define main
   (make-ir-procedure '%main '() #f 0
     (make-ir-let f (make-ir-global (library-global '(scheme write) 'write))
       (make-ir-call #f f (list ''42)
-        (make-ir-let status (make-ir-operation 'cons ''0 ''())
-          (make-ir-tail-call (make-ir-known 'exit) (list status)))))))
+        (make-ir-let leave (make-ir-global 'exit)
+          (make-ir-tail-call leave (list ''0)))))))
 (write (ir->data main)) (newline)
 (compile-file (make-program 'ir (list main)) "answer")
 ```
 
 ```sh
 $ tower run answer.scm
-(proc %main () #f 0 (let f.13555 (global r7:write) (call #f f.13555 ('42) (let status.13556 (cons '0 '()) (tail (known exit) (status.13556))))) (#f))
+(proc %main () #f 0 (let f.13555 (global r7:write) (call #f f.13555 ('42) (let exit.13556 (global exit) (tail exit.13556 ('0))))) (#f))
 $ ./answer && echo
 42
 ```
 
-A call of a variable tests that it is a procedure, and passes the number of arguments. `(known label)` does not: it goes straight to the code, so what a rest parameter gets has to be made into a list, as here for `exit`.
+A call of a variable tests that it is a procedure, and passes the number of arguments. `(known label)` does not: it goes straight to the code, so what a rest parameter gets has to be made into a list. And a procedure with
+clauses for different numbers of arguments, as `exit` is one, can only be called by its value; or one calls the clause, as the compiler does: `(known exit:clause2)`.
 
 ## All procedures
 
