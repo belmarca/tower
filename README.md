@@ -111,7 +111,7 @@ In Tower Scheme: `bin/tower run primes.scm`. All of it is standard but the threa
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`, `leaves`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `blocks`, `segments`, `backend-c`, `direct`, `leaves`, `backend-wasm`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
 | `lib/`       | the library, in the core language; `lib/srfi/`: libraries in R7RS |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
@@ -152,6 +152,7 @@ How Tower works:
 
 - [VALUES](docs/VALUES.md): how data is represented; [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [GENERATIONS](docs/GENERATIONS.md): the two garbage collectors, and which one is good for what
+- [COMPILER-LIBRARY](docs/COMPILER-LIBRARY.md): the compiler for programs: linters, passes of your own, compilers for other languages
 - [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): frames, sharing, and the design of a second IR
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [DIRECT](docs/DIRECT.md): fast calls
 - [HOST-JS](docs/HOST-JS.md): calling JavaScript, from programs for WebAssembly

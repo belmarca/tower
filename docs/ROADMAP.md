@@ -120,8 +120,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
 - [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1308 pass, 13 fail that ask for more than the report (docs/R7RS.md)
 - [x] The report sentence by sentence, chapters 2 to 7, as programs that run compiled, with `load`, in the REPL and with `--r7rs`: `tests/r7rs/*-rules.scm`, `ways.sh`
-- [ ] Powers that are not integers: `exp(b log a)` in doubles is off by some units in the last place, `(expt 2 .5)` gives 1.414213562373095. The logarithm
-      needs some more bits than a double has, as in fdlibm's `pow`
+- [x] Powers that are not integers, and `exp`, `log`, `sin` ... correctly rounded, without libm (Drew Crampsie, lib/elementary.scm), 29 December
+- [ ] Integer powers of flonums from 4 up take longer than plain products (x^4 15 ns instead of 9), for an exact result. Those from 41 to 255 no longer go by the logarithm if x is near enough to 1: 45 to 61 ns instead of 95. Faster ways for the small ones?
+- [ ] tests/compiler/fuzz/constructs.scm (for coverage.py) does not compile any more: it includes the compiler's files, and ten are missing. It should import `(tower compiler)`, which did not exist then
 - [ ] `(integer->char #xD800)` should be an error, as no string can hold it: the test is in the primitive (src/backend-c.scm)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
@@ -358,21 +359,27 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [x] `data->ir`, the inverse of `--ir`
 - [x] Variables keep their place in the frames of a procedure; what follows a join is shared, with copies for a reason: a third less C, faster programs (docs/LOWER-IR.md)
 - [x] The compilers are compiled with `--small`: nearly everything once, half the C, 40% less time in gcc (docs/LOWER-IR.md), 29 December
-- [ ] The lower IR as data: blocks that can be printed and checked. Put off until there is a second back end; the reasons are in docs/LOWER-IR.md
-- [ ] Before that, and for less: `--segments`, a line for each segment with its kind, frame, test for space, and what it has copies of
-- [ ] A procedure that calls something unknown and then itself: put its first segment into the one behind the call on purpose. gcc does it or not, by chance: 3% of ecraven's quicksort
+- [x] What each operation tests, once and as data, for the optimizer, the checker and all back ends: src/checks.scm, 29 December
+- [x] WebAssembly, for node and browsers, without any other tool (Drew Crampsie; docs/BACKENDS.md, docs/WASM.md), 29 December
+- [ ] WebAssembly: JavaScript as host, with an interface of our own (docs/HOST-JS.md)
+- [x] What both back ends decide in the same way is in a file of its own, src/segments.scm: 300 lines that were in the C back end, 29 December
+- [x] The lower IR as data: `tower --to segments`, a line for each segment with its kind, frame, test, code and copies; checked in each compilation; equal ones are there once (docs/LOWER-IR.md), 29 December
+- [ ] **Owner's decision: one compiler for core and R7RS instead of two.** Each change of the compiler is compiled twice today, as build/tower-compiler and build/tower-r7rs have most of their code in common. A probe with one program for both wrote 787,000 lines of C instead of 627,000 + 732,000 (42% less), and
+      the same C for programs in both languages; only three names collided. The price: the REPL, `eval` and `tower run` for core live in the compiler, and would then be on top of the library with exact numbers and the names of R7RS, so they would need a wall between the two. The seed would go on with the part for core
+- [x] The WebAssembly back end writes from the same segments: smaller and faster, 29 December
+- [ ] WebAssembly: a copy of a loop behind a call that only goes back to itself needs no `goto`, only a `loop`
+- [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)
 - [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
       again is assigned and not declared once more (nbody: +2% now, and probably less than before then)
 - [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables
 - [ ] Some 5,000 places in the C of the compiler ask whether a global variable is bound, though it always is by then: that needs a proof in the upper IR
-- [ ] A procedure that calls itself behind a call and has captured variables (`uploop` in ecraven's quicksort) is only a loop if gcc inlines it there; `know-self!` could make that certain
-- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md)
+- [x] Core and the IR for programs, passes of one's own, compilers for other languages (docs/COMPILER-LIBRARY.md), 29 December
+- [ ] The same in executables: they would contain the compiler, as some already contain `eval`. **Waits for the owner's decision**, as it is much code for few programs
+- [ ] The same for programs in the core language, with their modules
+- [ ] Attributes with one definition each (docs/PIPELINE.md)
 - [x] Inlining again where the facts have named the procedure: src/inline.scm
 - [ ] Now that the back end shares what follows a join: inline procedures with several results and calls inside, not in tail position, too (`procedure-to-inline`)
-- [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
-  plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
-- [ ] `(tower compiler)`: `expand`, `compile`, `compile-file` as procedures, which `,compile` uses too. First the state of the compiler has to move from global
-  variables to a context, so that several compilations do not disturb each other; and an error that says so if there is no C compiler
+- [ ] The REPL's `,compile` through the procedures of `(tower compiler)`
 
 ## Modules and projects (docs/PROJECTS.md)
 

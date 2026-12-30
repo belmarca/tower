@@ -3,6 +3,12 @@
 Whose ideas are in Tower, and where. The rule: nothing is copied, unless it is a small piece of code that makes sense to copy, and
 then its authors, file and licence stand beside it. What only inspired us is named, too: here, and in a comment where it is used.
 
+## Who wrote parts of it
+
+- **Drew Crampsie**: the elementary functions, correctly rounded without libm (lib/elementary.scm, tests/numbers/elementary.py; what they rest on stands at the top of the file);
+  the back end for WebAssembly (src/wasm.scm, src/backend-wasm.scm, src/wasm-runtime.scm, runtime/wasm/, tests/wasm/, docs/WASM.md), pull requests 2 and 3, December 2026.
+  That back end also showed what two back ends have in common: src/checks.scm.
+
 ## In the code
 
 | idea | from | where |

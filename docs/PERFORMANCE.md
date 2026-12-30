@@ -103,6 +103,9 @@ And over the twelve programs of `bench/real/`, which nobody has tuned for, in th
 1.02; `cold` 0.997 +-1.2%, worst 1.03. Alignment to 32 may be worth 1%, but for 3.5% more code, and we ask for 2% that are shown. So
 nothing was changed. How much a program's time depends on the place was not made visibly smaller by any option: with this noise, it could not be told.
 
+An example, 29 December: the benchmark showed cpstak 6% slower than the evening before, with the same number of instructions in the program. Segments at multiples of 16 or 32: 2.09 and 2.13 s before, 2.30 and
+2.30 now; at multiples of 64 and 128: 2.13 and 2.13 before, 2.13 and 2.18 now. So nothing of what we generate had become worse.
+
 `-falign-functions` does not reach segments, which have their own `aligned(16)` in vm.h: that was changed, too. `-mbranches-within-32B-boundaries`
 is for an erratum of Intel's Skylake and its successors, and was not tried.
 
@@ -440,7 +443,8 @@ What was tried on the way, each counted on the same 25 programs, with the back e
 - **Into a procedure that is a leaf**: json +6%, as `write-char` was none any more. Now this is taken back.
 - **Leaving the compiler's own rare calls alone** (`%detached`, two operations): 1.3% more C, as a call ends a segment. So a very small body is less C than its call, however rarely it runs.
 - **Procedures that call themselves**: only the first of many calls is saved, and up to the limit the body is copied again and again. The compiler's C grew from 49 to 140 MB, without this rule and the next one.
-- **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. Measured before the back end shared what follows a join ([LOWER-IR.md](LOWER-IR.md)): to be tried again.
+- **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. Measured before the back end shared what follows a join ([LOWER-IR.md](LOWER-IR.md)).
+  Tried again with the cut: for bodies of up to 5 operations, no program of the 25 has other counts (lattice: one million of 3,307), and the compiler's C is 0.6% longer. So the rule stays.
 
 ## What the IR still repeats
 

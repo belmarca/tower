@@ -4,7 +4,7 @@ For whoever works on Tower's WebAssembly target next, person or agent; and for a
 tail calls, `call/cc`, a garbage collector and threads) run in WebAssembly without help from other tools. It says how things are, why, what went
 wrong on the way, and how to find out what is wrong now.
 
-What a user wants to know is in [docs/BACKENDS.md](../../docs/BACKENDS.md#webassembly). If this file and the code disagree, the code is right: correct this file.
+What a user wants to know is in [BACKENDS.md](BACKENDS.md#webassembly). If this file and the code disagree, the code is right: correct this file.
 
 Contents
 
@@ -61,9 +61,9 @@ Break one of these and something fails far away from what you have changed.
 | | |
 |:--|:--|
 | `src/wasm.scm` | the assembler: from trees (S-expressions) to the bytes of a module. 250 lines, knows nothing about Scheme |
-| `src/backend-wasm.scm` | the code generator: from the IR ([docs/IR.md](../../docs/IR.md)) to such trees |
+| `src/backend-wasm.scm` | the code generator: from the IR ([IR.md](IR.md)) to such trees |
 | `src/wasm-runtime.scm` | the runtime, written as trees: start, memory, collector's frame, objects, symbols, continuations, threads, system calls, inspection |
-| `lib/collector.scm` | the inner loop of the collector, in low-level Tower ([docs/LOWLEVEL.md](../../docs/LOWLEVEL.md)) |
+| `lib/collector.scm` | the inner loop of the collector, in low-level Tower ([LOWLEVEL.md](LOWLEVEL.md)) |
 | `lib/threads.scm`, `lib/low.scm`, `lib/digit-loops.scm` | shared with C: channels and mutexes; hashing and symbol lookup; loops over digits of large integers |
 | `runtime/wasm/tower.js` | the loader: WASI, the bridge to JavaScript, a host for each engine, and what `prog.js` needs |
 | `src/host-js.scm`, `lib/js.scm` | `js` bodies of `define-host` (section 17) |
@@ -71,7 +71,7 @@ Break one of these and something fails far away from what you have changed.
 | `tests/gerbil/gambit-js.scm` | what a real user of `%javascript` looks like |
 
 Shared with the C target, and worth reading before you change anything: `src/live.scm` (what a call must save), `src/lower.scm`, `src/image.scm` (static data as an array of
-words), and the parts of `src/backend-c.scm` that both use: `place-tests`, `segment-cost`, how closures look.
+words), `src/blocks.scm` (the frames), `src/checks.scm` (what operations test), and `src/segments.scm`: `place-tests`, `segment-cost`, what closures say about their arguments.
 
 `runtime-procedures` in `src/prims.scm` lists what a runtime must provide. `docs/BACKENDS.md` says what any target needs.
 
@@ -112,7 +112,7 @@ macros of the host language (quasiquote) serve as macros of the assembler: `(spa
 
 ## 4. Values
 
-One 64-bit word each, as in [docs/VALUES.md](../../docs/VALUES.md):
+One 64-bit word each, as in [VALUES.md](VALUES.md):
 
 | low 3 bits | |
 |:--|:--|
@@ -167,16 +167,19 @@ One test serves both. A program with much recursion and little data has as much 
 
 ## 6. Code: segments, frames and tail calls
 
-A Scheme procedure becomes several functions, **segments**:
+A Scheme procedure becomes several functions, **segments**. `src/cut.scm` makes them, for all back ends: what each finds in its frame, where it tests, and who goes where. See them with `tower --to segments`; [LOWER-IR](LOWER-IR.md) describes them.
+The back end writes each as a function (`wasm-write-segment!`):
 
 - its **entry**, with signature `(sp hp self argument ...)`, that is `iiL` and one `L` (i64) for each argument;
 - one for **each place that a call returns to**, `(sp hp value)`;
-- one for each **loop or join point that is reached from another segment**; its variables are parameters, doubles as `f64`.
+- one for each **loop or join point that is reached from another segment**, `(sp hp parameter ...)`, doubles as `f64`. The other variables that it needs are pushed before the jump, at the places where they are in the frames of calls: mostly they are there already.
 
 A call that is not in tail position:
 
 1. subtracts from `sp`, and stores a frame `[slot of the return function, tag 100][live variable]...`;
 2. does `return_call` to the callee, with the new `sp`.
+
+What the frame that was just popped had at the same place is not stored again (`in-place?`), and what a segment does not use is not loaded.
 
 A return is `(return_call_indirect "iiL>" sp hp value slot)` where the slot is read from the top of the stack. The return function loads its variables from the frame, pops it and goes on. No function of WebAssembly ever returns while
 the program runs, except helpers. `_start` returns only when the program ends or leaves.
@@ -185,10 +188,9 @@ the program runs, except helpers. `_start` returns only when the program ends or
 C (see [Speed](#21-speed-and-size)). In return, the program's stack is a plain array.
 
 **Loops** within a segment are real `loop`s with locals, and as fast as WebAssembly is. A loop whose body makes a non-tail call that then jumps back must be a function of its own (`loops-after-call?`), since nobody can jump into
-the middle of another function. `wasm-labels-around` says which labels a `br` can reach; all others go by `wasm-jump-to-label`.
+the middle of another function. In C the segment behind the call has a copy of the loop instead, which a `goto` reaches from everywhere; WebAssembly has no `goto`, so there are no copies here (`gotos?` in src/cut.scm). A copy that only goes back to itself would be possible.
 
-**Joins.** `(join j (params) after body)` becomes `(block j body...) after...`: a jump is `br`, and falls out of the block into `after`. In segments other than the entry, a large `after` (over 40 operations) is not copied; they
-jump to one function for it. Without this the code grows exponentially with nested joins; with too low a limit there are too many small functions.
+**Joins.** `(join j (params) after body)` becomes `(block j body...) after...`: a jump is `br`, and falls out of the block into `after`. If what follows is in another segment, `after` is a jump there. If nothing in this segment gets to `after`, there is no block.
 
 **Parameters in parallel.** A `goto` assigns all variables of a loop as if at once: `wasm-assign-all!` uses temporary locals only if a variable is read after it was written. The classical bug is `(loop b a)`.
 
@@ -214,7 +216,8 @@ Details that matter:
 - **A reserve.** `limit` is above zero by 8448 bytes (`wasm-reserve`). Functions that need no more than 240 words (`free-space`) compare with `limit` alone; those that need nothing do not test at all. The reserve also has room for a list of the rest arguments
   of any call that a program can contain (255).
 - **Compare signed** (`i32.lt_s`). `sp - hp - bytes` can be negative, and then unsigned it is huge: "plenty of room".
-- **Loops that allocate test in each turn**, by jumping to the function for this loop, which makes the same test and collects.
+- **Loops that allocate test in each turn**. If there is not enough, they jump to the function for this loop, which makes the same test and collects.
+- **A function that is returned to often needs no test**, as the frame that it pops gives back what it takes: `credit` in [LOWER-IR](LOWER-IR.md).
 - **The test is also the clock.** With threads, `limit` is set higher than needed, as an alarm: after each quarter of a megabyte a test fails "in vain", and `$pause` looks at the time. In a program that can start threads, each test also moves the limit by 16 bytes (`wasm-emit-tick!`), so
   that a loop that allocates nothing gives way after 16384 turns. Programs without threads (`threaded?` is false) do not pay.
 - **A runtime function that allocates has the same duty**: `(space-for bytes)` first, before any effect, with its parameters as they were. `wasm-allocate-object` begins with it. If you need two allocations, ask for the sum.
@@ -266,7 +269,7 @@ step by step had wasted as much as it used, and came above 2 GB long before it n
 
 **The order in `$collect`** is delicate: `high`, `spare`, `space` and `size` change while old addresses are still in use. Read it with a sheet of paper.
 
-What we do not have: generations. For the C target there is one ([docs/GENERATIONS.md](../../docs/GENERATIONS.md)); it needs a write barrier. Large objects are copied like small ones.
+What we do not have: generations. For the C target there is one ([GENERATIONS.md](GENERATIONS.md)); it needs a write barrier. Large objects are copied like small ones.
 
 ## 10. Continuations and exits
 
@@ -285,7 +288,7 @@ What we do not have: generations. For the C target there is one ([docs/GENERATIO
 
 ## 11. Threads
 
-Green threads on one processor; [lib/threads.scm](../../lib/threads.scm) is the same as in C. The scheduler is in `wasm-runtime.scm`.
+Green threads on one processor; [lib/threads.scm](../lib/threads.scm) is the same as in C. The scheduler is in `wasm-runtime.scm`.
 
 - Threads are switched **only in `$pause`** (a failed test) and where a thread waits. Between two tests a thread is alone, so the runtime needs no locks, and compare-and-swap is a compare and a store.
 - Two rings of ready threads: `woken` (what they waited for has happened) and `others`. The first go first, but each 64th turn it is the others' turn, so that nobody starves.
@@ -567,7 +570,8 @@ Sort by self time, and *count `sleep` and `(idle)`, too*. Divide the time into p
 
 ## 25. Recipes
 
-**A new operation** of the IR (a primitive that is inlined): a line in `wasm-define-templates!`: `(name result check tree)`. `$1` is an operand as a word, `%1` as a double; result `w` word, `d` double, `t` test, `n` nothing. The check must be the same as in `op-templates` of `backend-c.scm`. No loop, no allocation: that is what the runtime is for.
+**A new operation** of the IR (a primitive that is inlined): a line in `wasm-define-templates!`: `(name result tree)`. `$1` is an operand as a word, `%1` as a double; result `w` word, `d` double, `t` test, `n` nothing. What it tests before is said once for all back ends, in [src/checks.scm](../src/checks.scm); a test that is new needs a line in `wasm-define-templates!`, too.
+`tests/wasm/operations.scm` looks for operations that this back end does not know. No loop, no allocation: that is what the runtime is for.
 
 **A new procedure of the runtime**: an entry in `wasm-make-runtime`,
 

@@ -157,7 +157,7 @@
 (define (stop-at segment self args)      ; args: C expressions
   (string-append "STOP_AT(" (commas (cons segment (cons self (cons (number->string (length args)) args)))) ")"))
 (define (stop-at-label l args)
-  (let ((frame (label-info l)) (stop (stop-at (label-segment l) "NOTHING" (map atom-c args))))
+  (let ((frame (label-info l)) (stop (stop-at (segment-c (label-segment l)) "NOTHING" (map atom-c args))))
     (if (null? frame) stop
         (string-append "{ sp -= " (number->string (length frame)) ";" (emitted (lambda () (emit-saved "PUSHED" (map atom-c frame)))) " " stop "; }"))))
 
@@ -244,7 +244,7 @@
                  "(" (commas (cons sp (append (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args)))) ")"))
 
 (define (emit-direct-call x t saved)     ; saved: what the frame would hold, in C
-  (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length saved)) (back (return-segment t)))
+  (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length saved)) (back (return-c (return-segment t) (list-ref t 5) (list-tail t 6))))
     (emit "    word " r " = " (direct-call-c (caddr t) (string-append "sp - " (number->string (+ n 1))) (cadddr t)) ";\n"
           "    if (UNLIKELY(" r " == STOPPED)) { LATE_FRAME(" n ", " back ");")
     (emit-saved "SAVED" saved)

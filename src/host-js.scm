@@ -335,9 +335,9 @@
 
 (define (js-templates)
   (define none? (null? js-functions))     ; then what lib/js.scm does is never reached
-  (define (runtime name kind tree otherwise) (list name kind #f (if none? otherwise tree)))
+  (define (runtime name kind tree otherwise) (list name kind (if none? otherwise tree)))
   (define (call-template op result operands)
-    (list op (cadr result) #f ((cadddr result) `(call ,op ,@operands))))
+    (list op (cadr result) ((cadddr result) `(call ,op ,@operands))))
   (define (start f)
     (call-template (js-op (js-function-number f))
                    (if (js-two-step? f) (list "i" 'w 'fix (lambda (call) (wasm-fix `(i64.extend_i32_u ,call)))) (js-result (js-function-result f)))
@@ -378,7 +378,7 @@
          (runtime '%js-forget 'n '(call $js-forget $1) '(seq))
          (runtime '%js-dropped 'w (wasm-fix `(i64.extend_i32_u (call $js-dropped))) '(l 5))
          ;; Has this record a field 4?
-         (list '%js-carries? 't #f '(i64.gt_u (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 2))) (l 16)) (l 4))))))
+         (list '%js-carries? 't '(i64.gt_u (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 2))) (l 16)) (l 4))))))
 
 (add-primitive! '%js-failed? 0 'bool)
 (add-primitive! '%js-error 0 'fix)

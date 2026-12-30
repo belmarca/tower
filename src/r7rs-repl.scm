@@ -241,6 +241,7 @@
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
     (set! pure-r7rs? (eq? compiler-language 'r7rs-strict))
+    (set! hosted? #t)
     (import! (usual-libraries) module)
     (set! keep-source? #t)
     (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import (find-project "")) module))

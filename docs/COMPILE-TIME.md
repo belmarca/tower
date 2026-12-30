@@ -145,8 +145,8 @@ gcc's manual recommends -O1 "for large machine-generated code", as a balance of 
    have numbers that depend on the rest of the program. If they did not, up to half of one compiler need not be compiled: some 60 s (a guess). Not small. (Now they do not, but
    for constants that are no strings; see "The development loop".)
 4. **Segments and ordinary functions apart** (planned, not built): each change between them costs gcc 16 some 10 ms, see "`tower run` after an edit". One kind after the other in a part, or fewer ordinary functions.
-5. **Kinds before the optimizer** (an idea): a program without large integers has the library's arithmetic for them expanded, optimized and lowered before src/kinds.scm finds that it is not needed. To know it
-   earlier would save our compiler more than all that is done once more for each program.
+5. Not worth it: **kinds before the optimizer**. A program without large integers has the library's arithmetic for them expanded, optimized and lowered before src/kinds.scm finds that it is not needed. But for `(write 'hello)` with
+   `--whole`, all that our compiler does takes 0.25 s, and gcc some 10 s.
 6. Tried, did not pay: a compiled header for vm.h (3 ms), a first collection at 64 MB instead of 4 (107 becomes 100 ms for `(write 'hello)`, but 64 MB become 92).
 7. Not recommended: fewer copies in hot code, or fewer passes for programs. Both cost run time.
 

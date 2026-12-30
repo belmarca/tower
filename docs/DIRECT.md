@@ -253,6 +253,9 @@ in one segment, and `f` (instructions counted in the running program, tools/coun
 - **What has been called is a closure**: in the next turn only the byte is compared, not the tag of the word.
 
 A procedure that calls itself and goes on by itself, `(begin (walk (car t)) (walk (cdr t)))`, is a loop in the segment behind the first call: that gets a copy of the whole body (`know-self!`).
+With captured variables it is one, too, if it calls itself with its own closure, as local loops do: `(define (up i) (if (less? (vector-ref v i) mid) (up (+ i 1)) i))`. The segment sets `self` to the closure from its frame, and the copy fetches the variables
+from there. Until 29 December only gcc did that, if it chose to put the one segment into the other. And the estimate of the space that a segment takes (`segment-cost`) counted a push for each jump to a join,
+although one within the segment is a `goto` that pushes nothing; so copies were left out that would have needed no test. Together, in instructions: ecraven's quicksort -10.6%, lattice -3.5%, diff -1.5%, and none of 68 programs has more.
 
 **Tests.** Each cycle within a segment goes through a label with a test. If a turn takes nothing on the heap, and its frames are of usual size, it looks only for
 interrupts; else it tests for space. If the test fails, it goes to the loop's own segment, as before, and that waits.
@@ -296,7 +299,7 @@ test. This is done for all procedures of this shape, also with several arguments
 
 Instructions for a list of 100 elements (with the call of `f`, and a loop that counts the result, 10 for each element): `map` 6126 to 4835, the same written by the user 6323 to 5032, `map` with a known `f` 3514 to 2807,
 `filter` 5372 to 4729, `append` 3825 to 3217, `append-map` 14322 to 12322, `vector-map` 7441 to 6423; a tree stays as it was. Where the procedure returns in a segment that has made its test just before, a loop there needs none of its own, and
-if it pushes the same frame again, it stores only what has changed (`once-in-segment?`, `unchanged-in` in src/backend-c.scm).
+if it pushes the same frame again, it stores only what has changed (`once-in-segment?`, `unchanged-in` in src/cut.scm).
 
 **What both gave**, against the version just before, by tools/compare-times: bench/real 0.969 +- 1.6% of the time, up to 4% fewer instructions, none more. Of ecraven's 16 programs that
 use lists or parameters most: 0.930 +- 3.6%; primes 0.57, earley 0.85, mazefun 0.88, browse 0.90, none slower beyond the noise. All of ecraven's, instructions: primes 0.54, divrec 0.72, earley 0.83, the others 0.93 to 1.00.

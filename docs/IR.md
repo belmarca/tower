@@ -103,7 +103,8 @@ origin are the same. A back end can ignore it; ours for C gives `TRAP`, and the 
 
 Those of LANGUAGE.md level A, with exactly the listed number of arguments
 (arithmetic is always binary; `vector` and `%record` take any number), plus the
-variants below. `src/prims.scm` is the authoritative table.
+variants below. `src/prims.scm` is the authoritative table. What each one tests before it does its
+work, and which variant leaves out which test, is in `src/checks.scm`, as data.
 
 `(- x)` is `(%negate '-1 x)`: a multiplication, as `(- 0 x)` is wrong if x is `0.`, but
 its errors are those of `(- x)`.
@@ -197,7 +198,7 @@ and each other one a `(proc ...)` or `(low ...)`. The differences to what is in 
     (coded d)            a constant that `write` cannot write, or that contains one: in d, #(void), #(eof) and #(complex x y) are these, and a vector is #(vector ...)
     (at (n line) ...)    after a let, do, if, call or tail: its origin. n is the number of a description in the first line, of an inlined procedure
     (loop (l line) ...)  a label that knows its line
-    (proc ... (fix x.12 ...) (bool ...) ...)    only with --gc=generational: variables that hold no pointer, by type, as a store of these needs no mark
+    (proc ... (fix x.12 ...) (bool ...) ...)    only with --gc=generational, and not at the stage `lowered`: variables that hold no pointer, by type, as a store of these needs no mark
     |(check)passed|      a name with characters that names in core do not have, as those of variables in R7RS libraries
 
 A low-level procedure is written to be looked at; the reader takes the one that the compiler has. The original source of a procedure (`--source`) is not written, only where it is.
@@ -222,7 +223,7 @@ Any program that handles lists can work with this. Which operations does a progr
 
     $ build/tower-compiler prog.scm --library lib/ --ir | bin/tower --core run count.scm
 
-What is missing: the compiler does not yet accept a changed text from a file, since some facts about the program are still in its global variables ([PIPELINE.md](PIPELINE.md)).
+A program can change it and have the result compiled, also what it has read from a file: `(tower ir)`, [COMPILER-LIBRARY.md](COMPILER-LIBRARY.md).
 
 ## Duties of a back end
 
@@ -232,9 +233,9 @@ What is missing: the compiler does not yet accept a changed text from a file, si
 - **Known names.** `%trap` (3 args) is an ordinary procedure of the program, tail called when a check fails, after
   pushing the live variables as a frame so that they can be inspected.
 - **Space and interrupts.** Before a procedure pushes a frame, allocates, enters a loop or makes a tail call, and at every turn of a loop but the first, it makes the test
-  described in VALUES.md (rule 4). It does so only on the ways that need it: `place-tests` in src/backend-c.scm puts `(do (%test) T)` into the body, and a way that takes no space
+  described in VALUES.md (rule 4). It does so only on the ways that need it: `place-tests` in src/segments.scm puts `(do (%test) T)` into the body, and a way that takes no space
   and just returns has none. Since the procedure may start again there, nothing before it may allocate or have an effect; if something does, the test comes before that.
-  `check-tests` in src/ir-check.scm proves both of each procedure, always: nothing has happened before a test, and whatever runs forever makes tests. (A frame for a call of slow arithmetic may do without: `segment-cost` in src/backend-c.scm. What follows a call tests only if it takes more on the heap than its credit: `credit` there; only -DCHECK_HEAP checks this.) If it fails, all live values go to the stack as a *retry frame*, and the runtime
+  `check-tests` in src/ir-check.scm proves both of each procedure, always: nothing has happened before a test, and whatever runs forever makes tests. (A frame for a call of slow arithmetic may do without: `segment-cost` in src/segments.scm. What follows a call tests only if it takes more on the heap than its credit: `credit` there; only -DCHECK_HEAP checks this.) If it fails, all live values go to the stack as a *retry frame*, and the runtime
   is entered; when it returns into the retry frame, the procedure or loop starts again with those values. A stretch
   of code between two tests must use less than half the reserve (1056 words).
 - **Frames.** A frame is `return address, saved words...`, from the lowest address up.

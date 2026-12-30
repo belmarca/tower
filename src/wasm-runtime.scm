@@ -878,12 +878,16 @@
        (set a (call $best-in (i ,wasm-woken))) (set b (call $best-in (i ,wasm-others)))
        (if (i32.eqz a) ((return (choose i b (i ,wasm-others) (i 0)))))
        (if (i32.eqz b) ((return (i ,wasm-woken))))
+       ;; Among equals those that were woken go first, but not always, as in $pick: else two that wake each other all the time keep all others waiting.
+       (if (f64.eq (call $rank (i64.load 0 b)) (call $rank (i64.load 0 a)))
+           ((return (choose i (i32.and (global.get turns) (i 63)) (i ,wasm-woken) (i ,wasm-others)))))
        (return (choose i (f64.gt (call $rank (i64.load 0 b)) (call $rank (i64.load 0 a))) (i ,wasm-others) (i ,wasm-woken))))
      ($highest () "L" ((ring i))
        (set ring (call $best-ring))
        (if (i32.eqz ring) ((return (l 0))))
        (return (i64.load 0 (call $best-in ring))))
      ($pick-ranked () "L" ((ring i) (t L) (x L) (turns-left i))           ; the ring turns once, without it
+       (global.set turns (i32.add (global.get turns) (i 1)))
        (set ring (call $best-ring))
        (if (i32.eqz ring) ((return (l 0))))
        (set t (i64.load 0 (call $best-in ring)))

@@ -2,8 +2,57 @@
 
 A design of 28 December 2026: what we have, what a second IR would be for, which choices there are, what others chose, and what we suggest. The IR of today is in [IR.md](IR.md).
 
-**Built** (29 December): frames in which variables keep their place, and code that is shared unless a copy has a reason. Both work on the tree of today: see the next section.
-**Planned**: blocks as data, with a printed form, a checker and types of the machine; all else on this page.
+**Built** (29 December): the cut, which makes segments out of a procedure, as data, with a printed form and a checker; frames in which variables keep their place; code that is shared unless a copy has a reason.
+**Planned**: types of the machine.
+
+## The cut: segments as data
+
+C has no tail calls that we could rely on for everything, and its stack is not ours to look at. So a procedure becomes several C functions, its *segments*: one for its start, one for each place where a call returns to, and one for each loop or
+join that another segment goes to. `src/cut.scm` makes them, `src/segment-data.scm` prints and checks them, and a back end writes them. Look at them with `tower --to segments prog.scm`. For
+
+    (define (sum-of f l) (let loop ((l l) (sum 0)) (if (null? l) sum (loop (cdr l) (%fx+ sum (f (car l)))))))
+
+there are two (`tower --core --to segments`, with line breaks added):
+
+    (segments sum-of
+      ((start entry) (f.1 l.2) (frame) (space 0)
+        (loop loop.3 (l.4 sum.5) (l.2 '0)
+          (if (null? l.4) (return sum.5)
+            (let t.6 (cdr l.4)
+              (let t.7 (%car l.4)
+                (call v.8 f.1 (t.7) r1 (frame sum.5 t.6 f.1)))))
+          (no-test) ()))
+      ((r1 return) (v.8) (frame sum.5 t.6 f.1) (credit 1)
+        (let t.9 (%fx+ sum.5 v.8) (goto loop.3 t.6 t.9))
+        (copy loop.3 (l.4 sum.5) (no-test)
+          (if (null? l.4) (return sum.5)
+            (let t.6 (cdr l.4)
+              (let t.7 (%car l.4)
+                (call v.8 f.1 (t.7) r1 (frame sum.5 t.6 f.1))))))))
+
+A segment has a name and a kind, its parameters, the frame that it finds on the stack, its test, its code, and copies of labels that a `goto` in it reaches. The code is a tail expression as in the IR ([IR.md](IR.md)), but everything is decided:
+
+| Form | |
+|:--|:--|
+| `(call x F args SEGMENT (frame ...))` | where the call returns to, and what is saved: `-` for a place that nobody needs, `(closure x ...)` for variables that are taken out of the closure again |
+| `(jump SEGMENT a ...)` | to a join or loop in another segment. What that one has in its frame is pushed |
+| `(goto label a ...)` | only within the segment |
+| `(join j (p ...) after body)` | `after` may be a `jump`, or `(nowhere)`: only what comes behind a call gets there |
+| `(loop l (p ...) (a ...) body POLL HOME)` | POLL: with what each further turn begins, `((space n) SEGMENT)`, `((interrupts) SEGMENT)` or `(no-test)`. The segment is where the loop goes on after it had to wait; HOME, with `--small`, one that waits and comes back here |
+| `(do (%space n) T)` | the test of a procedure, only on the way that needs it |
+
+The test of a segment is `(space n)`: are there n words beyond the reserve, and has nobody interrupted? Or `(interrupts)`, only the second question; `(credit n)`: no test, as the frame that it pops, or a test before it, covers the n words that it takes; `(no-test)`: it takes none.
+
+In the example the loop has no segment of its own: it calls something in each turn, so what goes round is `r1`. It returns to itself, and finds `f` where it was: only `sum` and `t.6` are stored again. Each turn calls a procedure,
+and a procedure tests, so the loop need not.
+
+**This is no third language.** The IR is one tree for a procedure; segments are several, of the same nodes, which refer to each other. So all that knows the IR can read them. They are for back ends, and may change at any time: whoever writes a pass works on the stage `ir`.
+
+**The checker** runs in each compilation (its time is lost in the noise): a variable is known where it is used, whoever goes to a segment brings its frame and the right number of arguments, a `goto` stays in its segment, and there is no way around without a test for interrupts.
+
+**What it gave at once.** The C is byte for byte what it was (300 programs, tests and the compiler itself; one loop is now seen to be tiny, as another loop in it is only a jump). `backend-c.scm` went from 2,128 lines to 1,530: 300 are in `segments.scm`, the decisions in `cut.scm`. Both back ends write from the same segments.
+And the first look at the printed form showed segments that were there twice: two ways to the same call, with different credit, give two segments, but mostly the difference does not matter in the end. `share-variants` compares them, and keeps one: 3 to 10% of the segments' size in bench/real, 1.9% of all C,
+at no cost at run time. gcc had to find that out by itself.
 
 ## What is built: frames and sharing
 
@@ -36,7 +85,7 @@ The collector never sees these words alone. Only a test for space or interrupts 
 What follows a join, and the body of a loop, exist once as a segment that all others jump to. There are copies
 
 - **where a procedure starts, and inside of loops**: what follows a join is in its place. There a copy knows something, types above all, and gcc sees the usual way in one piece;
-- **of little code**: up to 15 operations behind a join, 30 for a loop (`little`, `little-loop` in src/backend-c.scm), since a jump, a test and the loads cost more;
+- **of little code**: up to 15 operations behind a join, 30 for a loop (`little` in src/segments.scm, `little-loop` in src/cut.scm), since a jump, a test and the loads cost more;
 - **of loops that call nothing**: they are always entered directly. To enter them by a jump made spectral-norm 10.6% and diff 9.0% slower;
 - **behind leaves** (docs/DIRECT.md), where the segment behind the usual call is rare and only jumps.
 
@@ -143,39 +192,21 @@ Instructions, against the version before all this. These were tried on the way, 
 | The direct function and the usual one share the segments behind calls that look the same | 2.6% of the lines are in segments that exist twice; this removed 175 lines of 618,000, so it went out again |
 | The variable on top of a frame moves into a hole | against the version without it: quicksort -0.2%, deriv +0.7%, matrix +0.8% |
 
+Counted, and not built, as there is too little to win (29 December):
+
+- **Allocate only on the ways that need it** (sinking; as in *partial dead code elimination*, J. Knoop, O. Rüthing, B. Steffen, 1994). An object that is made before an `if` and used in one arm only: 4 places in 92 programs.
+- **Dividing segments behind calls once more.** They are 35% of the compiler's C, some 16 lines each; entries of procedures 22%, descriptions and constants 20%, joins 8%, loops 4%, leaves 4%. There is no one large part left to halve.
+
 One detail did pay, 1.2% in the mean of 13 programs: a segment first pops its frame and then tests. Then `sp` is the same in this test and in that of a loop in the segment, and gcc needs one register less.
 
 ## What we have
 
-    source -> core, a tree -> [optimize] -> IR, a tree -> [types, places] -> C as text
-                                                                               `- segments, frames, tests for space, places of variables, copies
+    source -> core, a tree -> [optimize] -> IR, a tree -> [types, places] -> [cut] -> segments -> C
+                                                                                             `-> WebAssembly
+                                                                                             `-> machine code without gcc, for quick builds, if we ever want it
 
 The upper half is what one draws on a blackboard: a tree, facts about its nodes from a dataflow analysis, and rewriting by these facts. It stays.
-
-The lower half is one step. `src/backend-c.scm` decides how a procedure is cut at its calls, where space is tested, what is copied, and
-writes C while it does so. (What a frame holds is decided before: src/blocks.scm.) So these decisions cannot be printed, checked, or improved by another pass, and a second back end has to make them again.
-Before the frames and sharing above, 42% of the lines in the compiler's own segments were also in an earlier segment of the same procedure ([COMPILE-TIME.md](COMPILE-TIME.md)):
-what followed a call was written once for each way that leads there.
-
-## What it would be
-
-    IR, a tree -> [cut] -> blocks -> [share, clean] -> C
-                                                   `-> WebAssembly
-                                                   `-> machine code without gcc, for quick builds, if we ever want it
-
-A procedure is a list of **blocks**. A block has a name, parameters, simple operations, and one end: jump, branch, call, return. A small example, as it might be printed:
-
-    (procedure sum-list (frame 2)
-      (block start ((l word) (acc word))
-        (branch (pair? l) (more l acc) (done acc)))
-      (block more ((l word) (acc word))
-        (let x word (load l car))
-        (save 0 l) (save 1 acc)
-        (call f (x) next))                       ; `next' is where it returns to
-      (block next ((r word))
-        (let l word (restore 0)) ...
-
-What is explicit here and is not today: frames (`save`, `restore`), where a call returns to, tests for space, and what kind of machine word each value is.
+Until 29 December the lower half was one step: the back end decided how a procedure is cut at its calls, where space is tested and what is copied while it wrote the C. So these decisions could not be printed, checked, or improved by another pass, and a second back end had to make them again.
 
 ## The choices
 
@@ -187,8 +218,8 @@ which each variable is set once. Kelsey (1995) and Appel ("SSA is functional pro
 in tail position. Our `join` and `loop` are just that (GHC has them, too: Maurer and others, "Compiling without continuations", 2017).
 
 So there is no change of theory, only of form. A tree is good for following a path and for knowing what holds there: our type analysis. A graph is good for sharing: two ways may
-lead to the same block, and blocks can be compared, merged, and put in any order. **Suggestion: keep the tree above, blocks with parameters below.** Block parameters rather than SSA's phi functions; Cranelift,
-MLIR and Swift chose them as well, since they need no special cases.
+lead to the same block, and blocks can be compared, merged, and put in any order. We had planned a graph of blocks below the tree. **What we built is in between**: a graph of segments, whose code stays a tree. The segments are what is shared, compared and merged; inside of one, gcc and the
+engines for WebAssembly make their own graph anyway, and the tree already says which way leads where. Labels have parameters rather than SSA's phi functions; Cranelift, MLIR and Swift chose that as well, since it needs no special cases.
 
 Not suggested: a "sea of nodes" (Click and Paleczny, 1995), in which operations float freely between blocks. It finds more, but is hard to read and to debug; V8 has left it.
 
@@ -229,9 +260,21 @@ The upper one. Whoever compiles JavaScript or ML to Tower wants closures, tail c
 
 ## What two back ends do twice
 
-The WebAssembly back end of Drew Crampsie (a pull request, not merged) shows what belongs into the lower IR, as it had to write it again: walking the tail expressions; cutting into segments with the live variables as parameters;
+The WebAssembly back end of Drew Crampsie ([WASM.md](WASM.md)) shows what belongs into the lower IR, as it had to write it again: walking the tail expressions; cutting into segments with the live variables as parameters;
 frames; parallel assignment; loops that leave to a segment of their own; the kinds of calls; the tests and the meaning of some 150 operations; arithmetic with overflow; boxing of doubles; the layout of objects. What only the C back end has, it would get too: returns that need
 no test for space, counted loops, rare segments.
+
+### Done: what an operation tests
+
+What `vector-ref` tests before it reads stood in our sources four times, and a fifth time in the WebAssembly back end: as C, as types for the optimizer, as C for counted loops, and for the checker. If two of them disagree, the compiler relies on something that nobody has tested.
+Now it stands once, as data, in [src/checks.scm](../src/checks.scm):
+
+```scheme
+(vector-ref ((vector? 1) (%index-of? 2 1)) %vector-ref %element)
+```
+
+The first operand is a vector, and the second an index of it. `%vector-ref` is for a vector that is known to be one, `%element` for an index that is known to be good, too. The tests are operations that we have anyway, and some 12 more. From this line
+come the types that the optimizer knows afterwards, the variant that it takes, the C, and the WebAssembly. A back end says how to do each test, not each operation.
 
 ## Against a Rube Goldberg machine
 
@@ -240,28 +283,18 @@ no test for space, counted loops, rare segments.
 3. A pass that does not pay goes out again, with a note of what was measured. (Two or three possible procedures at a call: compared, called directly, measured, removed on 28 December.)
 4. The new step replaces code. If `backend-c.scm` is not shorter afterwards, it has failed.
 
-## Is step 1 worth it? Not now
-
-We looked at this again on 29 December, after frames and sharing had been built without it. This is a judgment from reading the code; nobody has built the other way to compare.
-
-- **The tree is already a graph of blocks.** `join` and `loop` are blocks with parameters, `goto` jumps to them, and `label-info` knows the frame of each. Segments are data as well: `request-segment!` puts name, kind, variables, body and frame into a queue, and `generate-segments!` takes them out.
-- **What is decided late is decided late for a reason.** Whether a loop is copied, needs a test, or can be entered by a `goto` depends on what this segment has written so far (`space-used`, `credit`, `entered`). To have it in the blocks, a pass would first do all that and note it, and
-  the writer would read the notes: the same procedures, plus constructors, a printer and a checker. Rule 4 above says what that means: `backend-c.scm` would not get shorter.
-- **What it is for is not here yet.** The one who needs it is a second back end. When there is one, the cut should go into a file of its own, between the queue and the C, with what both need as the measure, not our guess today.
-
-What a printed form would show can be had for less: a line for each segment with its kind, its frame, its test and what it contains. That is in the [ROADMAP](ROADMAP.md).
-
 ## Steps
 
 0. **Read back** *(done)*: `data->ir`, the inverse of what `--ir` prints, tested with the compiler itself.
-1. **Cut** *(put off until there is a second back end: see above)*: `backend-c.scm` first makes blocks and then writes them. The C stays the same, byte for byte, so this can be trusted. A checker, `--blocks` to print them.
+1. **Operations as data**: what they test *(done, src/checks.scm)*. What they *do* stays in a table of each back end (`op-templates`, `wasm-templates`): one line for each operation, in the words of the target. A common description would be a third language, which both would have to translate, for the same number of lines: decided against it.
+1. **Cut** *(done, src/cut.scm)*: first segments, then C. We had put this off, as we thought it needed all that the writer knows. It did not: what is decided late depends only on what comes earlier in the text (how much space has been used, what has been copied), and so on nothing that is C. One walk in the same order decides the same.
 2. **Frames** *(done)*: save once, load late.
-3. **Share and copy** *(done, before step 1)*: with the rule of choice 3. It was built without step 1, as both decisions could be made on the tree, and gave what counts at once: less C and faster programs.
-   Step 1 is still needed for all that comes after it: a printed form, a checker, a second back end, one test for space for several blocks.
-4. **WebAssembly** from the same blocks.
+3. **Share and copy** *(done)*: with the rule of choice 3, before the cut; and after it, equal segments become one.
+4. **WebAssembly** from the same segments *(done)*. It got what only C had: returns that need no test, frames that stay in place, loads only of what is used. Its files are 3 to 5% smaller, `fib`, `sha256`, `quicksort` and `word-count` take 10 to 15% less time in node with the start, others the same.
+   What it cannot have, for want of a `goto`: copies of loops behind a call.
 
 ## Which procedure is it?
 
 `src/places.scm` now knows for variables, fields and globals which procedures they may hold (Shivers' 0-CFA, 1988, with sets of four at most). If there is one, the call is that of a known procedure.
 That halves the number of unknown calls in the source of `conform`, but saves only 3% of its instructions, 2% in `matrix`, 0 to 1% in others: a known call saves some twenty instructions,
-while *inlining* it can save everything around it, and inlining has already happened when we find out. So the next step there is about order, not about a better analysis: the facts have to come before the inliner.
+while *inlining* it can save everything around it. So the facts have to come before the inliner, and now they do: src/inline.scm inlines in the same walk over the IR that uses them ([PIPELINE](PIPELINE.md), and what it gave in [PERFORMANCE](PERFORMANCE.md#inlining-in-the-ir)).
