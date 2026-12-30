@@ -453,6 +453,8 @@
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (set! optional-names (if evaluates? '() (defined-names (if (or lazy? (and with-eval? no-eval?)) (append theirs items) theirs))))
         (set! module-theirs theirs)
+        (when (and gambit-program? (not evaluates?))
+          (set! items (with-class-variables items (append library-items items))))
         (when wasm-side-module
           (set! module-items (split-clauses (at-run-time items))))
         (f (%with-static-types library)
@@ -462,6 +464,28 @@
                    (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
            (delete-duplicates (append (kept-for-others (append library theirs items))
                                       (cond ((or lazy? stubs? (null? eval-items)) '()) (else (append kept-names (standard-globals)))))))))))
+
+;; Gerbil's std/serde looks a class up by its name, computed: the global variable module#name::t, with ##global-var-ref. Without eval there
+;; is nothing to look in, so a program that reaches that tells (gambit), after each definition of such a variable, how to read it. In the file
+;; where the definition is, so that a file that comes later brings its classes. Only definitions of a top level: a class of a local definition,
+;; or one made at run time, has a type id and no variable, and is not to be found (std/serde takes names from outside).
+(define (with-class-variables items all)
+  (define (named suffix)
+    (let ((x (find (lambda (x) (and (eq? (car x) 'define) (string-suffix? suffix (symbol-name (cadr x))))) all)))
+      (and x (cadr x))))
+  (define (class-variable? name)
+    (let ((s (symbol-name name))) (and (string-suffix? "::t" s) (string-index s #\#))))
+  (define (written name)                  ; as the program has it, without the module's prefix
+    (let ((s (symbol-name name)))
+      (if (string-prefix? "main:" s) (string->symbol (substring s 5 (string-length s))) name)))
+  (define lookup (named "##global-var-ref"))
+  (define register (named "%gambit-class-variable!"))
+  (if (not (and lookup register (refers-to? (list lookup) (reached-items items all)))) items
+      (append-map (lambda (x)
+                    (if (and (eq? (car x) 'define) (class-variable? (cadr x)))
+                        (list x `(call (global ,register) (quote ,(written (cadr x))) (lambda ,(cadr x) () #f (global ,(cadr x)) (#f . #f))))
+                        (list x)))
+                  items)))
 
 ;; The names of --keep, all of which there must be: what is asked for and missing stops the build, not the program that runs.
 (define (kept-for-others items)
