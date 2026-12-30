@@ -3,9 +3,12 @@
 
 (define %eval-procedures #f)
 (define %eval-lock (new-mutex))
+;; The file is waited for without the lock: in a call from JavaScript, where that raises an error, a lock would stay taken. %eval-unit only
+;; returns the procedure that sets all up.
 (define (%eval-arrive n)
   (if (not %eval-procedures)
-      (%call-with-mutex %eval-lock (lambda () (if (not %eval-procedures) (set! %eval-procedures (apply %eval-unit '()))))))
+      (let ((set-up (apply %eval-unit '())))
+        (%call-with-mutex %eval-lock (lambda () (if (not %eval-procedures) (set! %eval-procedures (set-up)))))))
   (vector-ref %eval-procedures n))
 (define (r7:eval . arguments) (apply (%eval-arrive 0) arguments))
 (define (r7:load . arguments) (apply (%eval-arrive 1) arguments))

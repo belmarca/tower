@@ -181,4 +181,4 @@
          (source (cons #f #f)))
     (set! wasm-lazy-unit "%eval")
     (identity-set! gambit-unit-of source wasm-lazy-unit)
-    (list 'define '%eval-unit (list 'lambda '%eval-unit '() #f whole source))))
+    (list 'define '%eval-unit (list 'lambda '%eval-unit '() #f (list 'lambda '%eval-set-up '() #f whole (cons #f #f)) source))))
