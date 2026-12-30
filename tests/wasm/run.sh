@@ -434,6 +434,8 @@ command -v node >/dev/null && (
     build/tower-r7rs tests/wasm/page-files.scm --library lib/ --wasm -o "$d/one.wasm" 2>>"$d/log" || exit 1
     node "$loader" "$d/one.wasm" x >"$d/want" 2>&1; [ $? = 70 ] && grep -q fails-here "$d/want" || exit 1
     node "$loader" "$d/split.wasm" x >"$d/got" 2>&1; [ $? = 70 ] && cmp -s "$d/want" "$d/got" || { diff "$d/want" "$d/got" | head; exit 1; }
+    # no call keeps the five bytes that it had while it was assembled
+    node tests/wasm/short-calls.js "$d/split.wasm" "$d/split.x.wasm" "$d/both.wasm" "$d/both.cold.wasm" || exit 1
     rm "$d/split.y.wasm"
     timeout 60 node "$loader" "$d/split.wasm" >/dev/null 2>"$d/err"; [ $? = 70 ] && grep -q 'cannot be loaded' "$d/err" || exit 1
 ) && echo "tests/wasm/page-files.scm: ok" || { echo "tests/wasm/page-files.scm: FAILED"; tail -n 5 "$tmp/page-files/log"; : >"$tmp/failed"; }
