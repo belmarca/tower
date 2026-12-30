@@ -8,6 +8,7 @@ loader, work = sys.argv[1], sys.argv[2]
 browser = sys.argv[3] if len(sys.argv) > 3 else "chromium"
 here = os.path.dirname(os.path.abspath(__file__))
 FILES = {"/tower.js": (loader, "text/javascript"), "/drive.js": (here + "/drive.js", "text/javascript"), "/app.wasm": (work + "/app.wasm", "application/wasm"),
+         "/app.cold.wasm": (work + "/app.cold.wasm", "application/wasm"),
          "/app.js": (work + "/app.js", "text/javascript"), "/tips.json": (work + "/tips.json", "application/json"), "/": (here + "/index.html", "text/html")}
 finished, ok = threading.Event(), [False]
 last, policy = "done", None
