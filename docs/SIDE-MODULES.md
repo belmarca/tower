@@ -328,6 +328,7 @@ digest, and calls are inlined across the files as within one. The list has lines
 that unit. A procedure of a unit without a line, and everything outside units, stays in the first file. So do symbols, keywords, and what two files
 both refer to. A call into a file that is not there loads it at once if it can, else the thread waits; `(%wasm-load-file bytes)` asks for one by name.
 With `--cold` the cold procedures of a file go into NAME.cold.
+A limit: the loader has 8 bits for the number of a file that is waited for, so there should be no more than 255 files, cold ones counted.
 
 In a page a file's cold one is asked for in the same way as the program's (above): not with the files that are wanted, but after them. `tower.preload(["module id", ...])` asks for the
 files of an import before it is made, as when a pointer rests on a link: it reads PROGRAM.files.json, fetches, compiles and instantiates them, and runs

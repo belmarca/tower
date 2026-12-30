@@ -682,7 +682,7 @@ command -v node >/dev/null && (
         TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null && grep -v 'main:f1[34]' "$d/profile" >"$d/seen" &&
         build/tower-r7rs "$d/many.scm" --library lib/ --wasm --files "$d/files" --cold "$d/seen" -o "$d/both.wasm" 2>>"$d/log" &&
         for f in many both; do [ "$(timeout 60 node "$loader" "$d/$f.wasm")" = 9870 ] || exit 1; done
-) && echo "tests/wasm/many-files: ok" || { echo "tests/wasm/many-files: FAILED"; cat "$tmp/many-files/log"; failed=1; }
+) && echo "tests/wasm/many-files: ok" || { echo "tests/wasm/many-files: FAILED"; cat "$tmp/many-files/log"; : >"$tmp/failed"; }
 
 # Files of their own for units (--files): the same output as in one file, when they can be had at once and when waited for; with --cold, too, where
 # the second unit was not recorded; and without one of them an error

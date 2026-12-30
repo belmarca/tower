@@ -257,7 +257,8 @@
   (and (eq? (car i) 'define)
        (match (caddr i) (('quote v) (and (vector? v) (>= (vector-length v) wasm-table-length))) (_ #f))))
 ;; A line "-PREFIX/*" makes cold what of the names under PREFIX/ nothing else says: a list of "-name" lines alone, which has all
-;; else hot, can so leave out a library of which a program calls little, as "-std/*". What the top level calls by name, and what
+;; else hot, can so leave out a library of which a program calls little, as "-main:std/*" (a
+;; module of a program is main:NAME). What the top level calls by name, and what
 ;; that calls, stays hot: a start would wait for it.
 ;; With the "/": "cons*" and "string-append*" are names of procedures.
 (define (wasm-prefix-line? l)
@@ -451,6 +452,10 @@
   ;; A list of "-name" lines alone says what is cold, and all else is hot: for what a library knows of all programs.
   (if (and only-cold? (or (> names 0) (any wasm-prefix-line? all-lines)))
       (let ((prefixes (filter wasm-prefix-line? all-lines)))
+        (for-each (lambda (l)
+                    (if (not (any (lambda (name) (wasm-under-prefix? name (list l))) (table-keys candidates)))
+                        (write-string (string-append "warning: " wasm-cold-names ": nothing is under " l "\n") stderr)))
+                  prefixes)
         (for-each (lambda (name)
                     (if (not (or (table-ref forced name #f) (wasm-under-prefix? name prefixes) (wasm-of-unnamed-method? name)))
                         (table-set! hot name #t)))

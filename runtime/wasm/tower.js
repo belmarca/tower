@@ -1047,7 +1047,8 @@
     }
     // A stub waits (-5): 0, it is there; else the number of its promise; or -1, it cannot be had, -2, of another build. A failure is told once,
     // and the next call fetches again. reporting: wanted while the error that says so is reported: then we end here. cannotWait: during a call
-    // from JavaScript, only -2 or not. stub: the index of the file times 2^24, and the slot.
+    // from JavaScript, only -2 or not. stub: the index of the file times 2^24, and the slot. So 8 bits for the index: of more than 255 numbered
+    // files (--files, and --cold gives each a second number) one past that would be taken for another.
     let coldNested = 0;
     function fileWait(reporting, cannotWait, stub) {
         const f = part(stub >>> 24), slot = stub & 0xffffff;
