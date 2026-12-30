@@ -21,7 +21,7 @@ function phaseOf(name) {
 export function createGxc({ dir, std, cache }) {
     dir = path.resolve(dir);
     const out = path.join(cache, "out"), noted = path.join(cache, "modules.json");
-    const image = digest(String(fs.statSync(path.join(dir, "gxc.wasm")).size), fs.readFileSync(path.join(import.meta.dirname, "gxc-driver.ss")));
+    const image = digest(`${fs.statSync(path.join(dir, "gxc.wasm")).size} ${fs.statSync(path.join(dir, "gxc.wasm")).mtimeMs}`, fs.readFileSync(path.join(import.meta.dirname, "gxc-driver.ss")));
     fs.mkdirSync(out, { recursive: true });
     fs.mkdirSync(path.join(cache, "warm/out"), { recursive: true });
     fs.writeFileSync(path.join(cache, "warm/w.ss"), "(export)\n(def (w x) x)\n");

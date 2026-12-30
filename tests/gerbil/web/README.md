@@ -67,5 +67,6 @@ nothing native runs. `GERBIL=directory sh cli/pack.sh OUT` packs `gerbil-web` fo
 until gerbil-scheme ships them (`--runtime`, `--std` name others). `test-web.mjs`, `test-serve.mjs`, `test-serve-safety.mjs` and
 `test-serve-edits.mjs` start what it made in Chromium.
 
-A trial: `--gxc DIR` (or `GERBIL_WEB_GXC`) compiles the modules with gxc as WebAssembly (`gxc.mjs`, `gxc-driver.ss`) instead of gerbil-scheme's compiler in JavaScript. DIR has `gxc.wasm`, `gxc.js`, `tower.js`,
-`snapshot.mjs`, `std-test-locks.js` and `lib/gerbil` (the compiled core). Its image is not packaged yet. It gives the same code but for generated numbers and layout.
+A trial: `--gxc DIR` (or `GERBIL_WEB_GXC`) compiles the modules with gxc as WebAssembly (`gxc.mjs`, `gxc-driver.ss`) instead of gerbil-scheme's compiler in JavaScript: then gerbil-scheme,
+gambit-scheme and gerbil-loader are not loaded, and need not be installed. DIR is made by `../gxc/build.sh` from a built Gerbil; nothing of it is published. It gives the same code but for
+generated numbers and line layout. It does not yet build with a Gerbil that has `gerbil/compiler/js` (newer than 72a47718a): that reads Gambit's own library as std/js is compiled.
