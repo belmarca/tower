@@ -232,7 +232,8 @@
 (define (|##least-fixnum|) |##min-fixnum|)
 (define (|##cpxnum?| x) (and (number? x) (not (real? x))))
 (define (|##ratnum?| x) (and (number? x) (exact? x) (not (integer? x))))
-(define (|##mutable?| x) (not (or (symbol? x) (keyword? x) (number? x) (|##special?| x))))
+(define (|##mutable?| x) (or (bytevector? x) (string? x) (may-change? x)))      ; Gerbil asks before each store into those
+(define (may-change? x) (not (or (symbol? x) (keyword? x) (number? x) (|##special?| x))))
 (define (inexact->exact x) (exact x))
 (define (bitwise-and . l) (apply integer:and l))
 (define (bitwise-ior . l) (apply integer:ior l))
