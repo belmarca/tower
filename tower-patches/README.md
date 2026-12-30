@@ -29,6 +29,9 @@ Gerbil bootstraps from Gambit, always. Tower is a back end that one can choose, 
 | `--small`: a resumed loop loads the captured variables again that only the code behind it uses | `src/backend-c.scm`, `tests/compiler/resumed.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft; reported there on 2026-12-29 |
 | A loop's temporary variables are declared also where its parameters are declared already; gcc rejected `std/text/rx` | `src/backend-c.scm`, `tests/compiler/regressions.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft; reported there on 2026-12-29 |
 | Gambit mode under node: IPv4 addresses of a name come first, as in Gambit | `lib/gambit/gambit-js.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| Gambit's error messages and exceptions where ours differed, the writing of cycles, `##vector-index?` | `lib/gambit/`, `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| WebAssembly: no function takes more than 26 parameters (V8 on arm64 ends the process otherwise) | `src/wasm.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| `--backtraces full\|separate\|none`: where the descriptions of procedures are | `src/`, `lib/debug*.scm`, `runtime/wasm/tower.js` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 
 #1 shows all of it in one diff until the others are merged. What is left of it then will be split, too.
 
