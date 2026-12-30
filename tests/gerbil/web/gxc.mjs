@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
 const scheme = text => JSON.stringify(text);        // a file name as a Scheme string
 const digest = (...parts) => { const hash = crypto.createHash("sha256"); for (const p of parts) hash.update(p).update("\0"); return hash.digest("hex"); };
@@ -29,6 +30,7 @@ export function createGxc({ dir, std, cache }) {
     try { const note = JSON.parse(fs.readFileSync(noted, "utf8")); if (note.image === image) kept = note.modules; } catch (e) { /* none yet */ }
     kept ||= {};
     let child, waiting, talk = "", errors = "";
+    const textImports = import(pathToFileURL(path.join(dir, "pool.mjs")).href).then(pool => pool.imports);
 
     function start() {
         const warm = path.join(cache, "warm");
@@ -115,8 +117,17 @@ export function createGxc({ dir, std, cache }) {
         let key = old && await keyOf(imports);
         if (!old || key !== old.key || !made(id).length) {
             try {
-                // expanded anew: this process may have read it, as it was, for a module that imports it
-                ({ id, imports } = await info(file));
+                // what it imports is made before the expander reads it: else it reads that from its source, for good, and has no types of it. What the
+                // text says (pool.mjs reads it) comes first; what only the expander finds is made then, and the module read again.
+                let before = new Set((await textImports)(text.toString(), file, path.resolve(std), []));
+                for (;;) {
+                    await keyOf([...before]);
+                    // expanded anew: this process may have read it, as it was, for a module that imports it
+                    ({ id, imports } = await info(file));
+                    const missed = imports.filter(f => !before.has(f) && !seen.has(f));
+                    if (!missed.length) break;
+                    for (const f of missed) before.add(f);
+                }
                 key = await keyOf(imports);
                 await ask(`(compile ${scheme(file)} ${scheme(out)})`);
             } catch (e) { if (!e.named) { e.message = `${file}: ${e.message}`; e.named = true; } delete kept[file]; throw e; }
