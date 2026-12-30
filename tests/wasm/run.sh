@@ -39,15 +39,15 @@ check() {                               # check program argument engine ...
         timeout 60 $engine "$loader" $end "$out.wasm" $size >"$out.got" 2>&1; echo "status $?" >>"$out.got"
         case $engine in *jsc) sed -i '/^Exception: Error: the program ends with status /{s/.*status /status /;q}' "$out.got" ;; esac       # its own is always 3
         if cmp -s "$out.want" "$out.got"; then echo "$program, $engine: ok"
-        else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300; : >"$tmp/failed"; fi
+        else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300 | sed "s|^|FAILED $program: |"; : >"$tmp/failed"; fi
     done
 }
 
-# Is what comes in what the file says?
+# Is what comes in what the file says? Each line of a difference says FAILED too: a log that shows only such lines shows them.
 same() {
     [ -f "$1" ] || { echo "$1: no expected output"; return 1; }
     cat >"$tmp/said"
-    cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300; return 1; }
+    cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300 | sed "s|^|FAILED $1: |"; return 1; }
 }
 
 jobs=0
