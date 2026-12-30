@@ -10,15 +10,22 @@
         ((and (vector? x) (let any-source? ((i 0)) (and (< i (vector-length x)) (or (not (eq? (|##desourcify| (vector-ref x i)) (vector-ref x i))) (any-source? (+ i 1))))))
          (vector-map |##desourcify| x))
         (else x)))
-;; What `eval' gets: without places, but (this-source-file) is a macro of Gambit that asks for its own.
+;; What `eval' gets: without places, but (this-source-file) is a macro of Gambit that asks for its own. Each node looks at no more than its own head:
+;; to take the places off a whole tree at every node of it took a sixth of the start of Gerbil's compiler.
+(define (|##source-strip| x) (if (|##source?| x) (|##source-code| x) x))
+(define (|##deconstruct-call| source size f)      ; f gets the arguments of a form of `size' elements, or of at least -size
+  (let* ((code (|##source-strip| source)) (n (and (list? code) (length code))))
+    (if (or (not n) (if (> size 0) (not (= n size)) (< n (- size)))) (|##raise-expression-parsing-exception| 'ill-formed-special-form source) (apply f (cdr code)))))
 (define (code-of x)
   (define (file-of-call x)
-    (and (|##source?| x) (equal? (|##desourcify| (|##source-code| x)) '(this-source-file))
+    (and (|##source?| x) (let ((code (|##source-code| x))) (and (pair? code) (eq? (|##source-strip| (car code)) 'this-source-file) (null? (|##source-strip| (cdr code)))))
          (let ((locat (or (|##source-locat| x) (let ((f (car (|##source-code| x)))) (and (|##source?| f) (|##source-locat| f)))))) (and locat (|##container->path| (|##locat-container| locat))))))
   (cond ((file-of-call x))
         ((|##source?| x) (code-of (|##source-code| x)))
-        ((and (pair? x) (eq? (|##desourcify| (car x)) 'six.infix)) (six-expand-all (|##desourcify| x)))
-        ((and (pair? x) (not (eq? (|##desourcify| (car x)) 'quote))) (cons (code-of (car x)) (code-of (cdr x))))
+        ((pair? x) (let ((head (|##source-strip| (car x))))
+                     (cond ((eq? head 'six.infix) (six-expand-all (|##desourcify| x)))
+                           ((eq? head 'quote) (|##desourcify| x))
+                           (else (cons (code-of (car x)) (code-of (cdr x)))))))
         (else (|##desourcify| x))))
 (define expand-source #f)
 (define (|##expand-source-set!| f) (set! expand-source f))

@@ -327,6 +327,20 @@
 (let ((p (open-output-u8vector))) (write-u8 1 p) (get-output-u8vector p))
 ;; ---- Fixnums that wrap, even and odd
 (fxeven? 4) (fxeven? -3) (fxodd? -3) (fxeven? 1.5) (fxodd? 'a) (fxwraparithmetic-shift-left 5 3) (fxwraparithmetic-shift-left -1 5) (fxwraparithmetic-shift-left 1 61) (fxwraparithmetic-shift-left 1 -1) (fxwraparithmetic-shift-left 1.5 1) (log 0 2)
+;; ---- define-type, ##source-strip, ##deconstruct-call, ##print-aux
+(define-type dt x y) (define d1 (make-dt 1 2)) (dt? d1) (dt-x d1) (dt-x-set! d1 9) d1 (dt-y (dt-y-set d1 5)) (dt-copy d1) (dt-x 5) (dt-x-set! 5 1) (equal? (make-dt 1 2) (make-dt 1 2))
+(define-type du id: DU-ID (a read-only:) b) (define u1 (make-du 1 2)) (define-type du id: DU-ID (a read-only:) b) (du? u1) (du-b u1) du-a-set!
+(define-type dv prefix: pre- constructor: new-dv predicate: is-dv? copier: cp-dv a) (define v1 (new-dv 1)) (is-dv? v1) (pre-dv-a v1) (cp-dv v1) pre-dv?
+(define-type dw (a unprintable:) equality-skip: (b init: 5) c) (make-dw 1 2) (dw-b (make-dw 1 2)) (equal? (make-dw 1 2) (make-dw 1 2)) (##type-fields (##structure-type (make-dw 1 2)))
+(define-type dx (f get-f put-f!) (g printable:)) (define x1 (make-dx 1 2)) (put-f! x1 3) (get-f x1) x1 (dx-f x1)
+(define-type dy constructor: (mk-dy b) a b) (mk-dy 1)
+(define-type dz constructor: #f predicate: #f opaque: a) make-dz dz?
+(define-type de extender: define-type-of-de x) (define-type-of-de dl y) (de? (make-dl 1 2)) (dl? (make-de 1)) (de-x (make-dl 1 2)) (make-dl 1 2) (dl-y (make-de 1))
+(define-type dr type-exhibitor: the-dr a) (##type-name (the-dr))
+(##source-strip (##make-source 'a #f)) (##source-strip 'a)
+(##deconstruct-call (##make-source '(f 1 2) #f) 3 list) (##deconstruct-call '(f 1 2) -2 list) (with-exception-catcher expression-parsing-exception-kind (lambda () (##deconstruct-call '(f 1) 3 list))) (with-exception-catcher expression-parsing-exception-kind (lambda () (##deconstruct-call '(f . 1) -1 list)))
+(call-with-output-string (lambda (p) (##print-aux (list 1 (vector 2 "a" #\b) '() 'c #f 1.5 (cons 3 4) foo:) p))) (print (vector 1 "a") '((b) #(c)))
+
 ;; ---- define-structure, ##make-structure and the options of tables
 (define-structure cell a b) (define c1 (make-cell 1 2)) (cell-a-set! c1 7) c1 (cell-a c1) (cell-b c1) (cell? 5) (cell-b 5) (cell-a-set! 5 1) (##type-name (##structure-type c1)) (##structure-length c1) (##structure-ref (##make-structure (##structure-type c1) 3) 2 (##structure-type c1) #f) (table-length (make-table weak-keys: #t size: 3 min-load: .1 max-load: .9))
 ;; ---- Threads, mutexes, condition variables, timeouts, mailboxes, groups: only what does not depend on who runs first
