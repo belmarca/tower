@@ -143,6 +143,7 @@ For programs in the core language:
 
 - [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors; [LIBRARY](docs/LIBRARY.md): its procedures
 - [MODULES](docs/MODULES.md): programs in several files, compiled together or separately
+- [EXTENSIONS](docs/EXTENSIONS.md): machine code that a running program loads
 - [NUMBERS](docs/NUMBERS.md): integers of any size and ratios, which are an option there
 - [REGEXP](docs/REGEXP.md): regular expressions, in linear time, compiled if they are constants
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`

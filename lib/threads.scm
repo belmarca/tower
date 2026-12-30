@@ -236,11 +236,12 @@
 ;; Let others run until there is something to read from the file descriptor fd, or
 ;; room to write to it; or until so many seconds have passed: then the result is #f.
 ;; Rarely, it is #t in vain: be prepared to wait again. For host code; ports do this
-;; by themselves.
-(define (wait-for-input fd . seconds) (%wait-for fd #f (if (pair? seconds) (%from-now (car seconds)) #f)))
-(define (wait-for-output fd . seconds) (%wait-for fd #t (if (pair? seconds) (%from-now (car seconds)) #f)))
+;; by themselves. Best called after an operation that does not wait has failed: if something is there already, this takes longer than to try.
+(define (wait-for-input fd . seconds) (%wait-for fd 0 (if (pair? seconds) (%from-now (car seconds)) #f)))
+(define (wait-for-output fd . seconds) (%wait-for fd 1 (if (pair? seconds) (%from-now (car seconds)) #f)))
+;; write?: #f or #t; or 0 or 1, if that was just tried in vain.
 (define (%wait-for fd write? until)
-  (let ((woken (%wait fd (lambda (me) (or (%wait-for-fd fd write? me until) 'ready)))))
+  (let ((woken (%wait fd (lambda (me) (or (%wait-for-fd fd (if (eq? until 0) (or (eq? write? #t) (eq? write? 1)) write?) me until) 'ready)))))
     (if (eq? woken 'again)
         (%wait-for fd write? until)
         (or (eq? woken 'ready) (eq? woken fd)))))       ; else the time was over

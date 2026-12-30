@@ -163,7 +163,7 @@ build:
 # ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm
+CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm check-extensions
 MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
@@ -246,6 +246,9 @@ check-http: all                # the web server of bench/http, with good and bad
 
 check-low: all                 # procedures on words and memory
 	@tests/part low all
+
+check-extensions: all          # programs that load others in machine code
+	@tests/part extensions all
 
 check-projects: all            # projects of others: versions, hashes, vendor
 	@tests/part projects all

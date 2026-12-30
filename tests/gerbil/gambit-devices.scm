@@ -23,8 +23,12 @@
 (define (|##wait-for-io!| c limit)
   (let ((fd (io-fd c)))
     (cond ((not fd) #t)                  ; closed: what is tried next says so
-          ((and (number? limit) (<= limit (|##current-time-point|))) (wait-for-device c fd (list 0)))
-          (else (wait-for-device c fd (if (number? limit) (list (- limit (|##current-time-point|))) '()))))))
+          ((number? limit) (wait-for-device c fd (list (max 0 (- limit (seconds-ago))))))
+          (else (wait-for-device c fd '())))))
+;; What (current-time) was at the last tick of the system, some milliseconds ago at most: so we never stop waiting too early. To read the exact time
+;; can take longer than all the rest of this.
+(host-declare (c "#include <time.h>"))
+(define-host (seconds-ago) double (c "struct timespec t; clock_gettime(CLOCK_REALTIME_COARSE, &t); return t.tv_sec + t.tv_nsec / 1e9;"))
 (define (wait-for-device c fd limit)
   (let ((me (t:current-thread)))
     (set-io-threads! c (cons me (io-threads c)))

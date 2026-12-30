@@ -711,7 +711,7 @@
      (procedure (%wait-for-fd fd write? t until) ()
        ,(wasm-unless-ok (wasm-tag? 'fd 0) (wasm-trap '%wait-for-fd 'fd 'write?))
        (if (i64.lt_s fd (l 0)) (,(wasm-return-word '(l 5))))
-       (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) (i64.add (i64.shl fd (l 1)) (select (l 0) (l 8) (i64.eq write? (l 5)))) t)
+       (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) (i64.add (i64.shl fd (l 1)) (select (l 0) (l 8) (i32.or (i64.eq write? (l 5)) (i64.eqz write?)))) t)
        (if (i64.ne until (l 5)) ((call $sleep t until)))
        ,(wasm-return-word '(l #x15)))
      (procedure (%cancel-wait-for-fd fd t) ()
