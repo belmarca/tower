@@ -687,4 +687,7 @@ for engine; do
     rm -f "$tmp/again.wasm"
 done
 
+# Checkpoints (runtime/wasm/snapshot.mjs), and the list of what tower.js keeps
+if command -v node >/dev/null; then node tests/wasm/snapshot.mjs || : >"$tmp/failed"; fi
+
 [ ! -e "$tmp/failed" ]

@@ -15,7 +15,7 @@ const check = (ok, what, more) => { if (!ok) { failures++; console.error("FAILED
 
 // ---- what tower.js keeps: `holds' looks at the first list before a checkpoint is taken, a new process makes the others anew
 const held = "files functions incoming calls sources objects answers loaded fetched slots parts promises ids dropped held thrown".split(" ");
-const anew = ("memory allowed called frame running ended exports seen symbols keywords raws compiled referred lastAnswer lastObject stored frames free lastStored refs lastPromise checkpoint " +
+const anew = ("memory bridge allowed called frame running ended exports seen symbols keywords raws compiled referred lastAnswer lastObject stored frames free lastStored refs lastPromise checkpoint " +
     "channel queue began idle probing timer over copies given result answer program ours debugWanted debugThere colds partsComing asking done coldNested manifest name i instance total used v slow " +
     "clocks time ready ms pending heap s hostValues last pending types releases resume imported special typed gambitErrors names unknown at all out turns f system").split(" ");
 const declared = new Set();
