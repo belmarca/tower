@@ -39,6 +39,10 @@
 (cond-expand
   (,(compilation-target? js)
    (define js-foreign? host-value?)
+   ;; As with Gambit: of a name's addresses of both kinds, node gives IPv4 first (many programs listen there only, and who asks takes the first).
+   ;; Only in a program for Gambit, and nothing in a browser.
+   (define-host (js-ipv4-first) void (js "globalThis.process?.getBuiltinModule?.('node:dns')?.setDefaultResultOrder?.('ipv4first');"))
+   (js-ipv4-first)
    (define-host (js-take (n int)) (maybe js) (js "return globalThis.tower$text.taken(n);"))
    (define-host (js-give (object js)) int (js "return globalThis.tower$text.give(object);"))
    (define-host (js-dropped) int (js "return globalThis.tower$text.dropped();"))

@@ -100,4 +100,7 @@
 ;; The text of a function from a macro, which is compiled into prog.js as one written in place is
 (define-syntax add-one (syntax-rules () ((_ x) ((function '#&"((_1) => (_1 + 1))") x))))
 (show (add-one 41))
+;; As with Gambit, IPv4 comes first where a name has addresses of both kinds (localhost has, on most machines)
+(define first-family (function '#&"(async () => { const all = await process.getBuiltinModule('node:dns').promises.lookup('localhost', { all: true }); return all.some((a) => a.family === 4) ? all[0].family : 4; })"))
+(show (first-family))
 (exit 0)
