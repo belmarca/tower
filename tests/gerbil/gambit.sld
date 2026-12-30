@@ -52,6 +52,7 @@
     macro-raw-device-port? macro-raw-device-port-id macro-raw-device-port-type macro-raw-device-port-specific macro-raw-device-port-rdevice-condvar macro-raw-device-port-wdevice-condvar
     macro-port-name macro-direction-in macro-direction-out macro-direction-inout |##make-psettings| |##psettings->device-flags| |##fail-check-settings|
     |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!|
+    foreign? foreign-tags foreign-release! foreign-released? foreign-address |##foreign-tags| |##raise-os-exception| |##thread-abandoned-mutex-action!|
     strings->bytes random-integer reverse! subvector-move! thread-group? thread? |##c-code| |##call-with-current-continuation| |##char->integer| |##char<=?| |##char>=?| |##closure?|
     |##current-time-point| |##default-user-interrupt-handler| |##dynamic-wind| |##f64vector-ref| |##fleqv?-hash| |##force-out-of-line| |##fx*?| |##fx+?| |##fx-?|
     |##fxnot| |##fxpositive?| |##fxquotient| |##gc-hash-table-allocate| |##gc-hash-table-for-each| |##gc-hash-table-ref| |##gc-hash-table-rehash!|
@@ -128,7 +129,7 @@
                         mutex-unlock! mutex-state make-condition-variable condition-variable-signal! condition-variable-broadcast!) s18:)
           (rename (only (srfi 151) bitwise-not bit-set? first-set-bit integer-length) (bitwise-not integer:not) (bit-set? integer:bit-set?) (first-set-bit integer:first-set-bit) (integer-length integer:length)) (only (srfi 1) last-pair)
           (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock! current-thread thread-interrupt! wait-for-input wait-for-output) t:)
-          (only (tower host) define-host host-declare) (prefix (only (scheme eval) eval) r7:) (prefix (only (scheme load) load) r7:) (only (scheme repl) interaction-environment)
+          (only (tower host) define-host host-declare host-value? host-release! host-released? host-address) (prefix (only (scheme eval) eval) r7:) (prefix (only (scheme load) load) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
           (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %dynamic-binding %with-binding
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name

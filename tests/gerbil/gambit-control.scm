@@ -100,7 +100,12 @@
   (force-output (current-error-port))
   (exit 70))
 (define (|##primordial-exception-handler| x) (if primordial-hook (primordial-hook x (lambda (x) x)) (|##repl-exception-handler-hook| x #f)))
-(define (|##thread-end-with-uncaught-exception!| x) (|##primordial-exception-handler| x))
+(define (|##thread-end-with-uncaught-exception!| x)      ; only the first thread takes the program with it
+  (let ((t (current-thread)))
+    (if (eq? t |##primordial-thread|)
+        (|##primordial-exception-handler| x)
+        (begin (set-thread-thunk! t (new-failure x)) (s18:thread-terminate! (s18:current-thread))))))
+(define-record-type failure (new-failure reason) failure? (reason failure-reason))      ; in place of the procedure of such a thread
 (define (|##run-main| thunk)
   (with-exception-handler
    (lambda (x)
@@ -126,10 +131,13 @@
 (define (make-thread thunk . l) (new-thread thunk (if (pair? l) (car l) #f) (if (and (pair? l) (pair? (cdr l))) (cadr l) (quote primordial)) #f #f #f))
 (define (thread-init! t thunk . l) (set-thread-thunk! t thunk) (if (pair? l) (set-thread-name! t (car l))) t)
 (define (thread-start! t)
-  (set-thread-running! t (s18:make-thread (let ((thunk (in-group t (thread-thunk t)))) (lambda () (|##parameterize1| this-thread t thunk))) (thread-name t)))
+  (set-thread-running! t (s18:make-thread (let ((thunk (in-group t (thread-thunk t)))) (lambda () (|##parameterize1| this-thread t (lambda () (with-exception-handler |##thread-end-with-uncaught-exception!| thunk))))) (thread-name t)))
   (s18:thread-start! (thread-running t)) t)
 (define (thread thunk) (thread-start! (make-thread thunk)))
-(define (thread-join! t . l) (apply s18:thread-join! (thread-running t) l))
+(define (thread-join! t . l)
+  (with-exception-handler
+   (lambda (e) (raise (if (failure? (thread-thunk t)) (make-gambit-exception 'uncaught-exception 'procedure thread-join! 'arguments (cons t l) 'reason (failure-reason (thread-thunk t))) e)))
+   (lambda () (apply s18:thread-join! (thread-running t) l))))
 (define (thread-yield!) (s18:thread-yield!))
 (define (thread-sleep! t) (s18:thread-sleep! t))
 (define (thread-terminate! t) (if (thread-running t) (s18:thread-terminate! (thread-running t))))

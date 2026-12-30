@@ -23,7 +23,7 @@ SPECIAL = {"#!void": "(|##void|)", "#!eof": "(|##eof|)", "#!key": "|#!key|", "#!
 NARY = {"fx+": "0", "fx*": "1", "##fx+": "0", "##fx*": "1", "fxand": "-1", "##fxand": "-1", "fxior": "0", "##fxior": "0", "fxxor": "0", "##fxxor": "0", "fxmax": None}
 PLAIN = re.compile(r"[a-zA-Z_%!$&*/:<=>?^~][a-zA-Z0-9_%!$&*/:<=>?^~.@+-]*\Z")
 REAL = r"(\d+\.?\d*|\.\d+)(e[-+]?\d+)?"
-NUMBER = re.compile(r"[-+]?%s\Z|[-+]?\d+/\d+\Z|([-+]?%s)?[-+](%s)?i\Z" % (REAL, REAL, REAL))
+NUMBER = re.compile(r"[+-](?:inf|nan)\.0\Z|[-+]?%s\Z|[-+]?\d+/\d+\Z|([-+]?%s)?[-+](%s)?i\Z" % (REAL, REAL, REAL))
 LOCAL = re.compile(r"_%.*%_\Z|_g\d+_\Z|__[a-z!-]+\d{3,}\Z")
 CHARS = {"nul": "null", "page": "x0C", "linefeed": "newline", "vtab": "x0B", "esc": "escape"}
 
@@ -275,7 +275,7 @@ def c_type(t):                          # (type in C, function that releases it,
     if isinstance(t, list) and t[0] in ("pointer", "nonnull-pointer"):
         of = c_type(t[1])[0] if isinstance(t[1], list) or t[1] in c_types else c_text(t[1]) if t[1][0] == '"' else NUMBERS.get(t[1], ("", t[1]))[1]
         c_count += 1
-        ours = "|c-type %s%d|" % (module, c_count)
+        ours = "|c-type %s%d %s|" % (module, c_count, t[2][0] if len(t) > 2 and isinstance(t[2], list) else "pointer")      # foreign-tags looks at it
         release = c_text(t[3]) if len(t) > 3 else None
         c_code.append('(define-host-type %s (c "%s *")%s)' % (ours, of, ' (release (c "%s"))' % release if release else ""))
         return of + " *", release, ours
@@ -473,7 +473,8 @@ def main():
         if plain in exports | STANDARD | OTHERS:   # ##name is Gambit's `name' that checks nothing
             print("(define %s %s%s)" % (n, "gambit:" if plain in replaced else "", plain))
             continue
-        print("(define %s (not-there '%s))" % (n, n))
+        if n not in OTHERS:              # those are imported
+            print("(define %s (not-there '%s))" % (n, n))
     print("\n".join(constants))
     print("\n".join(out))
 

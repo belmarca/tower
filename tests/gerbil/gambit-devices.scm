@@ -42,3 +42,17 @@
                   (set-io-fd! c #f)
                   (for-each (lambda (t) (t:thread-interrupt! t (lambda () #f))) (io-threads c)))      ; it looks at the descriptor again, which is closed
                 (list (macro-raw-device-port-rdevice-condvar p) (macro-raw-device-port-wdevice-condvar p))))))
+
+;; ---- Pointers of C: values of (tower host). Their type is called "c-type N tag": convert.py.
+(define-same (foreign? host-value?) (foreign-release! host-release!) (foreign-released? host-released?) (foreign-address host-address))
+(define tags-of-types '())               ; ((type tag) ...)
+(define (foreign-tags x)
+  (let* ((type (|##vector-ref| x 0)) (known (assq type tags-of-types)))
+    (if known (cdr known)
+        (let* ((name (symbol->string (|##vector-ref| type 1))) (n (string-length name)) (at (let loop ((i (- n 1))) (if (char=? (string-ref name i) #\space) (+ i 1) (loop (- i 1)))))
+               (tags (list (string->symbol (substring name at n)))))
+          (set! tags-of-types (cons (cons type tags) tags-of-types))
+          tags))))
+(define-same (|##foreign-tags| foreign-tags))
+(define (|##raise-os-exception| message code procedure . arguments) (raise (make-gambit-exception 'os-exception 'procedure procedure 'arguments arguments 'message message 'code code)))
+(define (|##thread-abandoned-mutex-action!|) (raise (make-gambit-exception 'abandoned-mutex-exception)))
