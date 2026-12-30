@@ -131,7 +131,7 @@
           (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock! current-thread thread-interrupt! wait-for-input wait-for-output) t:)
           (only (tower host) define-host host-declare host-value? host-release! host-released? host-address) (prefix (only (scheme eval) eval) r7:) (prefix (only (scheme load) load) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
-          (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %dynamic-binding %with-binding
+          (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! %record-word-cas! fixnum? record? %record %make-record %convert %dynamic %dynamic-binding %with-binding
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
                         run-program %finish-program list-directory)

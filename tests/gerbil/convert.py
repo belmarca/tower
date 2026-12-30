@@ -348,7 +348,9 @@ def foreign(x):                         # the forms for C code: an expression, o
 
 def foreign_definition(x):              # is x one, for the top level?
     if x[0] == "c-declare":
-        c_code.append("(host-declare (c %s))" % c_literal(c_text(x[1]) + "\n"))
+        text = "(host-declare (c %s))" % c_literal(c_text(x[1]) + "\n")
+        if text not in c_code:           # in a whole program two modules may have the same, as std/format/writer and std/encoding/json/writer
+            c_code.append(text)
     elif x[0] == "c-define-type":
         c_types[x[1]] = c_type(x[2])
     elif x[0] == "c-initialize":
