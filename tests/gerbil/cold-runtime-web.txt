@@ -114,6 +114,7 @@
 -exact:atan
 -exact:=:clause1
 -exact:<:clause2
+-exact:<=:clause2
 -exact:=:clause2
 -exact:=:clause3
 -exact:denominator
@@ -188,6 +189,7 @@
 -%from-now
 -(gambit)all-fields
 -(gambit)a-port
+-(gambit)argument-text
 -(gambit)ascii-line!
 -(gambit)assoc
 -(gambit)assoc:clause1
@@ -224,6 +226,9 @@
 -(gambit)##default-display-exception
 -(gambit)##default-display-exception/lambda
 -(gambit)##default-display-exception/say
+-(gambit)diagnosis
+-(gambit)diagnosis/lambda 1/2 gambit-control.scm
+-(gambit)diagnosis/lambda 2/2 gambit-control.scm
 -(gambit)##direct-structure-ref
 -(gambit)##direct-structure-set!
 -(gambit)display-continuation-backtrace
@@ -264,6 +269,9 @@
 -(gambit)fixnum-overflow-exception-procedure
 -(gambit)force-output
 -(gambit)foreign-tags
+-(gambit)gambit-diagnosis
+-(gambit)gambit-diagnosis/refuse
+-(gambit)gambit-diagnosis/whole?
 -(gambit)get-output-u8vector
 -(gambit)grab!
 -(gambit)heap-overflow-exception?
@@ -284,7 +292,6 @@
 -(gambit)js-file-details/lambda 3/4 gambit-js.scm
 -(gambit)js-file-details/lambda 4/4 gambit-js.scm
 -(gambit)js-message
--(gambit)js-message/lambda
 -(gambit)js-procedure/lambda
 -(gambit)js-processes
 -(gambit)js-request/numbers
@@ -365,6 +372,10 @@
 -(gambit)port-kind
 -(gambit)##primordial-exception-handler
 -(gambit)public-field
+-(gambit)put-labelled
+-(gambit)put-labelled/body
+-(gambit)put-labelled/labelled?
+-(gambit)put-labelled/walk
 -(gambit)put/lambda 1/5 gambit-io.scm
 -(gambit)put/lambda 2/5 gambit-io.scm
 -(gambit)put/lambda 3/5 gambit-io.scm
@@ -452,6 +463,7 @@
 -(gambit)type-exception-procedure
 -(gambit)type-exception-type-id
 -(gambit)##type-name
+-(gambit)type-text
 -(gambit)unbound-global-exception?
 -(gambit)unbound-global-exception-variable
 -(gambit)unbound-os-environment-variable-exception?
