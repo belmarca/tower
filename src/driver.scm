@@ -79,6 +79,7 @@
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
                    (wasm? (wasm-generate program port))
+                   (js-target? (js-writer program port))
                    (else (generate-c program port)))
              (close-output-port port)))
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
@@ -90,6 +91,10 @@
            (if (string=? (car l) "--debug") (set! always-safe? #t))
            ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
           ((string=? (car l) "--wasm") (set! wasm? #t) (set! host-target 'wasm) (loop (cdr l) input output ir?))
+          ((and (string=? (car l) "--js") js-writer)
+           (set! js-target? #t)          ; these are in lib/low.scm for the other targets
+           (for-each (lambda (p) (apply add-runtime-procedure! p)) '((string=? 2) (string-hash 1) (string-copy! 5) (%find-byte 4)))
+           (loop (cdr l) input output ir?))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
           ((string=? (car l) "--steps") (set! steps? #t) (set! always-safe? #t) (for-each (lambda (p) (apply add-runtime-procedure! p)) step-procedures)
            (loop (cdr l) input output ir?))

@@ -1,6 +1,8 @@
 ;; From source files to C: puts all the passes together.
 
 (define library-directory "lib/")
+(define js-target? #f)                   ; --js: then there are no words in memory, and src/backend-js.scm writes
+(define js-writer #f)                    ; (js-writer program port), where there is that back end
 
 ;; ---- Reading files ---------------------------------------------------------------
 
@@ -192,7 +194,7 @@
                   (append (expand-part "all.scm")
                           (if steps? (expand-part "explore.scm") '())
                           (expand-part "eval.scm")
-                          (expand-part "low.scm")
+                          (if js-target? '() (expand-part "low.scm"))
                           (if wasm? (expand-part "collector.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
@@ -371,7 +373,7 @@
       (lambda (items)
         (stage 'lowered (lower-program (remove constant-item? items))
           (lambda (procs) (finished (statics items) (improve procs (if steps? #f items) roots)
-                                   (if wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!) '(%hash-bytes %find-symbol)))))))))      ; for system.c
+                                   (cond (js-target? '()) (wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!)) (else '(%hash-bytes %find-symbol))))))))))      ; for system.c
 (define (finished statics procs low)     ; low: names of low-level procedures that must be there
   (stage 'ir (cons 'program (cons statics procs))
     (lambda (program) (append program (low-procedures-used (cddr program) low)))))

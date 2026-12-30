@@ -1,0 +1,23 @@
+# The JavaScript back end: a prototype
+
+    build/tower-compiler prog.scm --library lib/ --js -o prog.js
+    node prog.js argument ...
+
+`src/backend-js.scm` writes a script; `tower.js`, without its comment lines, stands at the start of it. The compiler
+reads that file from beside its library.
+
+**Control.** A procedure is a JavaScript function without parameters that returns the next one to run. Arguments are
+in `a0`..`a7` and then in `X`; the value of a return in `$v`. `$S` is our stack: a call pushes what `src/live.scm`
+says it needs, then the function that takes them. So a function is written for each place a call returns to. A join or
+loop is a label, unless a `goto` reaches it from another function (one that a call returns to); then it is a function
+of its own, and the goto pushes what it needs.
+
+**Errors.** An operation that fails throws; `$run` calls `%trap` on top of the stack as it is.
+
+**Values.** A fixnum has 61 bits: a number up to 2^53 - 1 in size, a BigInt beyond, always the number if it can be.
+A flonum is a box; `flo-vars` is ignored. A string of the core language is a `Uint8Array`; a character an object, one
+for each code point.
+
+**Missing** (the program says so when it needs one): threads, exact numbers, R7RS, modules, host code, the REPL and
+`eval` of modules, the debugger's view of frames and names, `lib/low.scm` for anything but `string=?`, `string-hash`,
+`string-copy!` and `%find-byte`. Node only.
