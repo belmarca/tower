@@ -1,6 +1,6 @@
 #!/bin/sh
-# test.sh WORK: link.ss against modules.py, byte for byte. WORK: a folder that ../webapp/build.sh has filled. Needs GERBIL_HOME and python3.
-here=$(cd "$(dirname "$0")" && pwd); work=$(cd "$1" && pwd); : "${GERBIL_HOME:?set GERBIL_HOME}"; : "${GERBIL:=$(dirname "$GERBIL_HOME")}"
+# test.sh WORK [WASM]: link.ss against modules.py, byte for byte; with WASM, a folder that wasm.sh has filled, also link.wasm in node. WORK: a folder that ../webapp/build.sh has filled. Needs GERBIL_HOME and python3.
+here=$(cd "$(dirname "$0")" && pwd); work=$(cd "$1" && pwd); wasm=${2:+$(cd "$2" && pwd)}; : "${GERBIL_HOME:?set GERBIL_HOME}"; : "${GERBIL:=$(dirname "$GERBIL_HOME")}"
 tmp=$(mktemp -d) || exit 1; trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
 export GERBIL_PATH="$tmp/home"
 # compiled by gxc, without a C compiler: what it makes is loaded as it is
@@ -24,10 +24,20 @@ check() {               # name source module ...
             [ -f "$tmp/ref.$e" ] || continue
             cmp -s "$tmp/ref.$e" "$tmp/got.$e" || { echo "$name, merge '$merge', .$e: differs"; diff "$tmp/ref.$e" "$tmp/got.$e" | grep "^[<>]" | head -8 | cut -c1-300; head -3 "$tmp/err"; failed=1; }
         done
+        if [ -n "$wasm" ]; then
+            # the same arguments, with its files beside these under the name node
+            rm -f "$tmp"/node.*
+            node "$here/../../../runtime/wasm/tower.js" "$wasm/link.wasm" $(echo "$b" | sed "s|$tmp/got|$tmp/node|") \
+                "$work/out" "$work/std/lib" "$source" "$work" "$runtime" "$@" >"$tmp/node.scm" 2>"$tmp/err"
+            for e in scm files files.json; do
+                [ -f "$tmp/got.$e" ] || continue
+                cmp -s "$tmp/got.$e" "$tmp/node.$e" || { echo "$name, merge '$merge', .$e in WebAssembly: differs"; head -5 "$tmp/err" | cut -c1-300; diff "$tmp/got.$e" "$tmp/node.$e" | grep "^[<>]" | head -8 | cut -c1-300; failed=1; }
+            done
+        fi
         echo "$name ${merge:-default}: $(wc -c <"$tmp/ref.scm") bytes, $(grep -c '^unit ' "$tmp/ref.files" 2>/dev/null) units"
     done
 }
 check tutorial "$work/src" element counter todo sync
 check forms "$work/src" forms
 check two-page "$work/imports" app/main
-[ $failed = 0 ] && echo "link.ss gives modules.py's bytes" || { echo "link.ss: FAILED"; exit 1; }
+[ $failed = 0 ] && echo "link.ss gives modules.py's bytes${wasm:+, natively and as WebAssembly}" || { echo "link.ss: FAILED"; exit 1; }

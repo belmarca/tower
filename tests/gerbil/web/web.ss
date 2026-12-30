@@ -1,10 +1,15 @@
 ;;; `gerbil web link': link-program on folders, as modules.py is run; for now the first part of the command.
 ;;; web.ss [--files NAME] [--merge N] out std source program-directory runtime-directory module ...
-(import (only-in :std/misc/ports read-file-string write-file-string)
-        ./link)
+;;; web.ss --json directory module ...: the request of link() in JavaScript (npm/index.js). Each module that may be needed is directory/id.scm, also
+;;; those of Gerbil's runtime; the result of link-program is written as JSON.
+(import ./link)
 (export main)
 
-;; (of std only misc/ports, which the build that we test with has)
+;; (no std: this is compiled to WebAssembly with Gerbil's runtime alone)
+(def (read-file-string path)
+  (call-with-input-file path (lambda (port) (let (text (read-line port #f)) (if (eof-object? text) "" text)))))
+(def (write-file-string path text)
+  (call-with-output-file path (cut write-string text <>)))
 (def (starts? prefix s) (let (n (string-length prefix)) (and (<= n (string-length s)) (string=? prefix (substring s 0 n)))))
 (def (slashed l) (if (null? (cdr l)) (car l) (string-append (car l) "/" (slashed (cdr l)))))
 
@@ -26,9 +31,15 @@
   (def merge 30000)
   (let options ((args args))
     (match args
+      (["--json" directory . roots] (run-json directory roots))
       (["--files" name . rest] (set! files name) (options rest))
       (["--merge" n . rest] (set! merge (string->number n)) (options rest))
       ([out std source directory runtime . roots] (run out std source directory runtime roots files merge)))))
+
+(def (run-json directory roots)
+  (def (lookup id)
+    (let (path (string-append directory "/" id ".scm")) (and (file-exists? path) (read-file-string path))))
+  (write-string (link->json (link-program modules: lookup roots: roots std-roots: (if (lookup "std/js") '("std/js") []) files?: #t))))
 
 (def (run out std source directory runtime roots files merge)
   (def package
