@@ -262,8 +262,16 @@ it is loaded then; else the call raises an error that names the procedure. So th
 error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
 call that JavaScript is given, only the profile can tell.
 
-The report of a deadlock, which shows every thread and runs when nothing does, may be cold all the same, with what only it leads to
-(`wasm-may-wait` in src/wasm-cold.scm). The top level of the program is not a call that cannot wait either: what it calls may be cold.
+Two things may be cold all the same, with what only they lead to (`wasm-may-wait` in src/wasm-cold.scm):
+
+- The report of a deadlock, which shows every thread. It is written when nothing runs, so it waits for the file; if that cannot be had, the
+  program ends and says that the file cannot be loaded.
+- `condition->string`, the text of an error for JavaScript. If a sync function fails while the file is not there, the `Error` of JavaScript has a
+  short text made in the first file: the message, and of the irritants the strings, symbols, fixnums and booleans; others only by their type,
+  as `#<vector>`, and a character that is not ASCII in a string of an R7RS program as `?`. The full text is written to the console (standard error) once the file has come, at the next time that the program runs;
+  once for each short text. The condition itself is kept as always: a handler that gets it later prints it in full.
+
+The top level of the program is not a call that cannot wait either: what it calls may be cold.
 
 So `--cold-record` notes which procedures run during a call from JavaScript (`!name` in the profile): those are never cold, even against a `-name`.
 A handler runs only when something fails, so no recording sees it: with a `!` procedure the lambdas lexically in it stay too (not those of `%main`), and so does the

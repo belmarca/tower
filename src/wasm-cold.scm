@@ -39,9 +39,10 @@
 ;; what it is waiting for. And raising errors, what the compiler itself calls, and what the runtime calls, with what these call directly.
 (define wasm-raising '(%trap raise raise-continuable error))
 (define wasm-never-cold '(%detached %joined %on-error))
-;; This, and what only it leads to, may be cold though the rules above would keep it: the report of a deadlock shows every thread, with
-;; all that writing takes, and runs when nothing does.
-(define wasm-may-wait '("%report-deadlock"))
+;; These, and what only they lead to, may be cold though the rules above would keep them: the report of a deadlock shows every thread, with
+;; all that writing takes, and runs when nothing does; the text of an error for JavaScript needs the printer, and %js-text of lib/js.scm makes
+;; a short one while it is not there.
+(define wasm-may-wait '("%report-deadlock" "condition->string"))
 
 ;; A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once it is loaded then; else there is an error,
 ;; which the call raises as any other. That is also so for a call of a sync function when the program is not in a call (src/host-js.scm).

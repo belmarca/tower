@@ -558,6 +558,22 @@ command -v node >/dev/null && (
     { timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-fire.out || exit 1
     { TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial 2>"$d/err"; echo "status $?"; } | same tests/wasm/cold-fire.later.out && grep -q 'needs main:cold-one' "$d/err"
 ) && echo "tests/wasm/cold-fire.scm, split: ok" || { echo "tests/wasm/cold-fire.scm, split: FAILED"; : >"$tmp/failed"; }
+# The text of an error in a sync function before the printer is there: short at once, in full when the file has come. "bad" is put among
+# the hot: the run that records raises nothing.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-text; mkdir -p "$d" &&
+        build/tower-compiler tests/wasm/cold-text.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" r >/dev/null && echo bad >>"$d/profile" &&
+        build/tower-compiler tests/wasm/cold-text.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    { timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-text.out || exit 1
+    TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial >"$d/got" 2>&1 || exit 1
+    grep -q '^an error in a call from JavaScript, in full: no good: 8 "a text" name -12 #(1.5) 2.5$' "$d/got" || exit 1     # once, and when the
+    [ "$(grep -c '^an error in a call' "$d/got")" = 1 ] || exit 1                                                       # file has come
+    { grep -v '^an error in a call' "$d/got"; echo "status 0"; } | same tests/wasm/cold-text.later.out || exit 1
+    rm "$d/split.cold.wasm"
+    { TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-text.gone.out
+) && echo "tests/wasm/cold-text.scm, split: ok" || { echo "tests/wasm/cold-text.scm, split: FAILED"; : >"$tmp/failed"; }
 # (exit) inside a sync function, in a page: the program is not entered again
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
