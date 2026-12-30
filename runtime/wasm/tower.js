@@ -33,7 +33,7 @@
     // Most strings are short and ASCII: those are made here, which costs less than a call of the decoder
     const fromUtf8 = bytes => {
         const n = bytes.length;
-        if (n < 64 || !utf8Decoder) {
+        if (n < 16 || !utf8Decoder) {
             let s = "", i = 0;
             for (; i < n && bytes[i] < 128; i++) s += String.fromCharCode(bytes[i]);
             if (i === n) return s;
@@ -1115,7 +1115,7 @@
             wake();
             return promise;
         }; return self; };
-        const keyed = (address, kind) => address + ":" + kind;
+        const keyed = (address, kind) => kind * 4294967296 + address;       // a number: after each collection all are made again
         // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
         const objects = [null], types = [], free = [], slots = [], releases = [];
         // A Map takes -0 and 0 for one key
@@ -1216,7 +1216,7 @@
                         ids.set(f.key, id);
                     }
                 },
-                forget: address => { for (const [id, f] of functions) if (f.key.startsWith((address >>> 0) + ":")) { forget(id); return id; } return 0; },
+                forget: address => { for (const [id, f] of functions) if (f.key % 4294967296 === address >>> 0) { forget(id); return id; } return 0; },
                 dropped: () => dropped.pop() || 0,
                 frame: () => frame,
                 event: () => {
