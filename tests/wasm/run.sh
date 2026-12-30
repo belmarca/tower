@@ -740,6 +740,16 @@ command -v node >/dev/null && (
     { timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-sync.out || exit 1
     { TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-sync.later.out
 ) && echo "tests/wasm/cold-sync.scm, split: ok" || { echo "tests/wasm/cold-sync.scm, split: FAILED"; : >"$tmp/failed"; }
+# the same in a page that does not have the file yet: it is loaded then, while the request that is under way is held back (BROWSER)
+if command -v node >/dev/null && command -v "${BROWSER:-chromium}" >/dev/null; then (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-page; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/cold-page.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" r >/dev/null &&
+        build/tower-r7rs tests/wasm/cold-page.scm --library lib/ --wasm --files tests/wasm/cold-page.files --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    for c in held busy 404 cache; do python3 -I tests/wasm/cold-page.py "${BROWSER:-chromium}" "$d" tests/wasm/cold-page.out $c || exit 1; done
+) && echo "tests/wasm/cold-page.scm in ${BROWSER:-chromium}: ok" || { echo "tests/wasm/cold-page.scm in ${BROWSER:-chromium}: FAILED"; : >"$tmp/failed"; }
+else echo "skipped: no browser (tests/wasm/cold-page.py)"; fi
 
 # Sync functions that a timer calls while the second file may not be there: errors go to JavaScript. The record's "!" beats the list's "-".
 command -v node >/dev/null && (

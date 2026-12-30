@@ -521,7 +521,7 @@
             `((if (global.get depth)
                   ((drop (call path_readlink (i -5) (i32.wrap_i64 ,(wasm-unfix 'reporting)) (i 1) (i32.wrap_i64 ,(wasm-unfix 'what)) (i 0) (i 24)))
                    (set n (i32.load 0 (i 24)))
-                   (if (i32.eq n (i -2)) (,(wasm-return-word (wasm-fix '(i64.extend_i32_s n)))))
+                   (if (i32.or (i32.eqz n) (i32.eq n (i -2))) (,(wasm-return-word (wasm-fix '(i64.extend_i32_s n)))))
                    ,(wasm-space-for '(i 1040))
                    (drop (call path_readlink (i -6) (i32.wrap_i64 ,(wasm-unfix 'what)) (i 0) (i32.add hp (i 8)) (i 1023) (i 24)))
                    (set bytes (i32.load 0 (i 24)))
@@ -555,9 +555,11 @@
 ;; Has f its arguments in `more'? A signature does not tell: that of a procedure without parameters is the same.
 (define (wasm-general-function? f)
   (or (eq? f (table-ref wasm-named '$apply-many #f)) (string-suffix? " (any arguments)" (wasm-function-name f))))
+(define wasm-stubbed '())                ; the functions that got a stub, for the .slots file
 (define (wasm-make-stub! f file)
   (let* ((signature (wasm-function-signature f)) (slot (wasm-slot-of f)) (there (wasm-there-global file))
          (parameters (map (lambda (i) `(local.get ,i)) (iota (- (string-length signature) 1)))))
+    (set! wasm-stubbed (cons f wasm-stubbed))
     (wasm-define-function! f '() '()
       `((if (i32.eqz (global.get ,there))
             ((if (i32.eqz (call $wasm-cold-now (i ,file)))
@@ -842,7 +844,17 @@
                     (write-string bytes out)
                     (write-string (wasm-cold-section digest) out)
                     (close-output-port out)))
-                wasm-file-names others))))
+                wasm-file-names others)
+      (if (not wasm-function-names?) (wasm-write-slots!)))))
+
+;; Without the section "name" tower.js can only say the slot of a procedure that was needed where nothing can wait: name.slots, beside the
+;; program and not for its users, says which procedure that is, a line "SLOT NAME" for each that has a stub.
+(define (wasm-write-slots!)
+  (define stem (if (string-suffix? ".wasm" wasm-output-name) (substring wasm-output-name 0 (- (string-length wasm-output-name) 5)) wasm-output-name))
+  (let ((out (open-output-file (wasm-note-file! (string-append stem ".slots")))))
+    (for-each (lambda (f) (write-string (string-append (number->string (wasm-slot-of f)) " " (wasm-function-name f) "\n") out))
+              (reverse wasm-stubbed))
+    (close-output-port out)))
 
 (define (wasm-packed-run n) (and (< n (vector-length wasm-packed-runs)) (vector-ref wasm-packed-runs n)))
 ;; The start function of a file with a run: it calls $unpack, which is among wanted, the functions that the file imports from the first one.

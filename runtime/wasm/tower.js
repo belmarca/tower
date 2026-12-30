@@ -207,6 +207,21 @@
                 : options.compile(options.base ? new URL(path, options.base) : path, now ? {} : { priority: "low" }, options.retries)),
             // Side modules: from `files', else from the network, beside the program
             load: path => files.get(find(path)),
+            // For what cannot wait (fileWait): the network, while everything stands still. A page may not have it as bytes, so as text, a character each
+            // aside: a fetch of it is under way, which the browser's cache may make us wait for, while that waits for us to read it: so another address
+            now: (path, aside) => {
+                if (files.has(whole(path))) return files.get(whole(path));
+                const x = new G.XMLHttpRequest();
+                const url = String(options.base ? new URL(path, options.base) : path);
+                x.open("GET", aside ? url + (url.includes("?") ? "&" : "?") + "sync=1" : url, false);
+                if (G.document) x.overrideMimeType("text/plain; charset=x-user-defined"); else x.responseType = "arraybuffer";
+                x.send();
+                if (x.status !== 200) throw new Error(x.status + " " + x.statusText);
+                if (!G.document) return x.response;
+                const s = x.responseText, b = new Uint8Array(s.length);
+                for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);
+                return b;
+            },
             fetch: async path => {
                 if (files.has(whole(path))) return files.get(whole(path));
                 const url = options.base ? new URL(path, options.base) : path;
@@ -966,18 +981,22 @@
     const coldWanted = key => { colds.add(key); coldsSoon(); };
     const coldToo = f => { const c = f.name + ".cold"; if (host.compile && !host.coldLazy && parts.has(c)) coldWanted(c); };
     // At once: only where the file is here, and small enough for the engine (a page may refuse more than 8 MB); else it is waited for.
-    function fileNow(key) {
+    function fileNow(key, must) {
         const f = part(key);
         if (f.there) return 1;
-        if (coldLater || !f.after.every(fileNow)) return 0;
+        // must: somebody cannot wait. A file that has come and is compiled is only instantiated
+        const of = f.name.endsWith(".cold") && parts.get(f.name.slice(0, -5));
+        if (coldLater || !f.after.every(name => fileNow(name, must)) || of && !fileNow(of.name, must)) return 0;
         try {
-            const module = new WebAssembly.Module(host.load(filePath(f)));
+            const module = f.coming && f.coming.module || new WebAssembly.Module(must ? host.now(filePath(f), !!f.coming) : host.load(filePath(f)));
             new WebAssembly.Instance(module, fileImports(module));
         } catch (e) {
+            f.why = e;
             if (e === otherBuild) f.coming = { id: 0, error: e, done: Promise.resolve() };
             return 0;
         }
         f.there = true;
+        if (f.coming && f.coming.came) f.coming.came();           // who waits for it need not wait for the fetch
         coldToo(f);
         return 1;
     }
@@ -991,9 +1010,12 @@
         const of = f.name.endsWith(".cold") && parts.get(f.name.slice(0, -5));
         if (of && !of.there) first.push(fileLater(of.name, idle));
         const bytes = Promise.resolve()
-            .then(() => host.compile ? host.compile(path(), !idle) : Promise.resolve((host.fetch || host.load)(path())).then(b => WebAssembly.compile(b)));
-        c.done = Promise.all([bytes, ...first])
-            .then(([module]) => f.there || WebAssembly.instantiate(module, fileImports(module)))
+            .then(() => host.compile ? host.compile(path(), !idle) : Promise.resolve((host.fetch || host.load)(path())).then(b => WebAssembly.compile(b)))
+            .then(module => c.module = module);
+        // Instantiated here and at once: one that was under way could write the file's data again, over what the program has changed since it
+        // was loaded for somebody who could not wait (fileNow)
+        const whole = Promise.all([bytes, ...first]).then(([module]) => f.there || new WebAssembly.Instance(module, fileImports(module)));
+        c.done = Promise.race([new Promise(came => c.came = came), whole])
             .then(() => { f.there = true; if (host.coldTrace) host.coldTrace("ready", trace); coldToo(f); },
                   error => {
                       c.error = error; if (c.idle && f.coming === c) f.coming = undefined;
@@ -1042,8 +1064,17 @@
         }
         if (error && (!cannotWait || error === otherBuild)) { f.coming = undefined; return error === otherBuild ? -2 : -1; }
         if (cannotWait) {
-            host.write(2, utf8("tower: a call from JavaScript, which cannot wait, needs " + slotName(slot) + " of " +
-                (f.name === "cold" ? "the second file" : "the file " + f.name) + ", which is not there yet\n"));
+            // A page: better that it stands still while the file comes than that the program does not do what was asked of it
+            let name = slotName(slot);         // before its file fills the slot
+            if (!WebAssembly.Module.customSections(program.module, "name").length) name += " (the build's .slots file names it)";
+            if (host.now && fileNow(f.name, true)) {
+                console.warn("tower: a call from JavaScript needed " + name + " before " + what(f) + " was there, which was loaded " +
+                    "synchronously: record it in the list of --cold");
+                return 0;
+            }
+            if (f.coming && f.coming.error === otherBuild) return -2;
+            host.write(2, utf8("tower: a call from JavaScript, which cannot wait, needs " + name + " of " +
+                (f.name === "cold" ? "the second file" : "the file " + f.name) + ", which is not there yet" + (f.why ? ": " + messageOf(f.why) : "") + "\n"));
             return 1;
         }
         if (f.coming) f.coming.idle = false;                        // somebody waits for it now
