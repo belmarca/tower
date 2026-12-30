@@ -173,9 +173,10 @@ Tried without gain: a queue of 4 (records 11% slower than with 8), of 8 (records
 
 The next collection happens when twice as much has been allocated as was found alive, so the cost of collection is
 proportional to that of allocation. (With as much, not twice, 12 programs that allocate a lot take 20% more CPU time and 7% less memory at their
-peak, on average; the extremes in memory are nboyer, 25% less, and mperm, 25% more.) If less than 16 MB for each processor are alive, it waits for four times as much, up to these 16 MB,
-and at least for 4: copying a small heap often costs more than it saves, but a program that needs hardly any
-memory shall not take 16 MB more.
+peak, on average; the extremes in memory are nboyer, 25% less, and mperm, 25% more.) If less than 16 MB for each processor are alive, it waits for 64 times as much, up to these 16 MB,
+and at least for 4: a program that needs hardly any memory shall not take 16 MB more, and with 4 it stays in the cache of the processor. But copying a few hundred KB, which
+a program with some tables has alive, costs as much as allocating 4 MB. (It was 16 times until 29 December. Four benchmarks of Gerbil that carry its runtime along spent 37 to 55% of
+their time in the collector; with 64 they take 15 to 27% less, with 128 no less than that. Twelve of ecraven's programs take the same time and memory with both. At least 16 MB for all: slower, 12 MB more.)
 
 A program that needs too much memory gets an error of kind `memory` in the thread whose allocation led to
 the collection, at that place, like an interruption. There `try` can catch it, and the REPL

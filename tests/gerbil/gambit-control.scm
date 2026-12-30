@@ -5,8 +5,8 @@
   (let* ((convert (if (pair? converter) (car converter) (lambda (x) x))) (global (list (convert value))))
     (define p
       (case-lambda
-        (() (let ((b (assq p (%dynamic)))) (if b (cdr b) (car global))))
-        ((x) (let ((b (assq p (%dynamic))) (x (convert x))) (if b (set-cdr! b x) (set-car! global x))))
+        (() (let ((b (%dynamic-binding p))) (if b (cdr b) (car global))))
+        ((x) (let ((b (%dynamic-binding p)) (x (convert x))) (if b (set-cdr! b x) (set-car! global x))))
         ((mark x) (convert x))))
     p))
 (define (|##parameterize1| p x thunk) (%with-binding p (p %convert x) thunk))
@@ -16,9 +16,10 @@
   (r7:call/cc (lambda (k) (f (case-lambda ((x) (k x)) (l (k (apply values l))))))))
 (define (call-with-current-continuation f) (call/cc f))
 (define-record-type continuation (make-continuation go) continuation? (go continuation-go))
-(define (|##continuation-capture| f) ((r7:call/cc (lambda (k) (lambda () (f (make-continuation k)))))))
+(define-record-type graft (make-graft thunk) graft? (thunk graft-thunk))       ; as the value of a continuation: call this there
+(define (|##continuation-capture| f) (let ((x (r7:call/cc (lambda (k) (f (make-continuation k)))))) (if (graft? x) ((graft-thunk x)) x)))
 (define (continuation-capture f) (|##continuation-capture| f))
-(define (|##continuation-graft| k f . arguments) ((continuation-go k) (lambda () (apply f arguments))))
+(define (|##continuation-graft| k f . arguments) ((continuation-go k) (make-graft (lambda () (apply f arguments)))))
 (define (|##continuation-next| k) k)
 (define (|##continuation-last| k) k)
 (define (display-continuation-backtrace k . port) #f)

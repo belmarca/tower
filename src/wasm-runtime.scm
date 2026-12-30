@@ -339,6 +339,16 @@
                   (choose L (i64.eq ,(wasm-field-of 'self 1) (entry $continue)) ,(wasm-field-of (wasm-field-of 'self 2) 1) ,(wasm-field-of 'self 2)))
        (global.set argc (i 3))
        (return_call $call-other sp hp ,(wasm-field-of 'self 4)))
+     ;; The innermost pair with this key in the dynamic state, or #f. C has a table in front of this: DYNAMIC_BINDING in vm.h.
+     ($dynamic-binding ((key L)) "L" ((l L) (b L))
+       (set l (global.get dynamic))
+       (loop next
+         (if (i64.ne (i64.and l (l 7)) (l 1)) ((return (l 5))))
+         (set b (i64.load 0 (i32.sub (i32.wrap_i64 l) (i 1))))
+         (if (i64.eq (i64.load 0 (i32.sub (i32.wrap_i64 b) (i 1))) key) ((return b)))
+         (set l (i64.load 7 (i32.wrap_i64 l)))
+         (br next))
+       (l 5))
      ;; Is there no dynamic-wind between these dynamic states? It has the key #t. This only looks at the usual case, a few bindings; the library finds out.
      ($only-bindings ((from L) (to L)) "i" ((n i) (binding L))
        (block done (loop again

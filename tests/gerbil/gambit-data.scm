@@ -21,7 +21,7 @@
 (define (|##memq| x l) (memq x l))
 (define (|##eqv?| a b) (eqv? a b))
 (define-same (|##list| list) (|##append| append) (|##vector| vector))
-(define (|##make-vector| n x) (make-vector n x))
+(define |##make-vector| (case-lambda ((n) (make-vector n 0)) ((n x) (make-vector n x))))
 (define (no-vector? x) #f)                ; s8vector? and other types that Tower does not have
 (define (u8vector? x) (bytevector? x))
 (define (u8vector-length x) (bytevector-length x))
@@ -94,7 +94,12 @@
 (define (gensym . prefix)
   (set! gensym-count (+ gensym-count 1))
   (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string gensym-count))))
-(define (symbol-hash s) (hash-of-bytes (symbol-name s)))
+;; Gerbil's tables ask for it again and again; so the last symbol with this hash of ours is kept, and its hash in Gambit. One pair, so that threads see both.
+(define known-hashes (make-vector 4096 '(#f . #f)))
+(define (symbol-hash s)
+  (let* ((i (|##fxand| (tower:symbol-hash s) 4095)) (known (vector-ref known-hashes i)))
+    (if (eq? (|##car| known) s) (|##cdr| known)
+        (let ((h (hash-of-bytes (symbol-name s)))) (vector-set! known-hashes i (cons s h)) h))))
 (define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))
 (define (equal?-hash x) (hash x))

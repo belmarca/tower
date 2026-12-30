@@ -21,7 +21,8 @@ SPECIAL = {"#!void": "(|##void|)", "#!eof": "(|##eof|)", "#!key": "|#!key|", "#!
            "#!unbound2": "|#!unbound2|", "#!missing-argument": "missing-argument"}
 NARY = {"fx+": "0", "fx*": "1", "##fx+": "0", "##fx*": "1", "fxand": "-1", "##fxand": "-1", "fxior": "0", "##fxior": "0", "fxxor": "0", "##fxxor": "0", "fxmax": None}
 PLAIN = re.compile(r"[a-zA-Z_%!$&*/:<=>?^~][a-zA-Z0-9_%!$&*/:<=>?^~.@+-]*\Z")
-NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\Z|[-+]?\d+/\d+\Z")
+REAL = r"(\d+\.?\d*|\.\d+)(e[-+]?\d+)?"
+NUMBER = re.compile(r"[-+]?%s\Z|[-+]?\d+/\d+\Z|([-+]?%s)?[-+](%s)?i\Z" % (REAL, REAL, REAL))
 LOCAL = re.compile(r"_%.*%_\Z|_g\d+_\Z|__[a-z!-]+\d{3,}\Z")
 CHARS = {"nul": "null", "page": "x0C", "linefeed": "newline", "vtab": "x0B", "esc": "escape"}
 

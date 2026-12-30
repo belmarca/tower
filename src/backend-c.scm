@@ -408,7 +408,7 @@
         (%record-set-flonum! n "SET_RECORD_DOUBLE($1, UNFIX($2), #3)")
         (%record-cas! t "RECORD_CAS($1, UNFIX($2), $3, $4)") (%record-word-cas! t "RECORD_CAS($1, UNFIX($2), $3, $4)")
         (%hold! n "HOLD()") (%let-go! n "LET_GO(HELD)") (%in-order! n "IN_ORDER()")
-        (%dynamic w "vm.dynamic") (%set-dynamic! n "vm.dynamic = $1")
+        (%dynamic w "vm.dynamic") (%set-dynamic! n "vm.dynamic = $1") (%dynamic-binding w "DYNAMIC_BINDING($1)")
         (%note-caller! n "NOTE_CALLER($1)")
         (cell-ref w "CELL_VALUE($1)") (cell-set! n "STORE(CELL_VALUE($1), $2)")
         (self w "self")

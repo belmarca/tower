@@ -274,6 +274,7 @@
 ;; ---- Dynamic state: one word, saved and restored by continuations ------------------
 (define dynamic '())
 (define (u#%dynamic) dynamic)
+(define (u#%dynamic-binding key) (assq key dynamic))
 (define (u#%thread) #f)
 (define (u#%terminal? fd) #f)
 (define (u#%edit-terminal fd on?) #f)

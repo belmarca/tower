@@ -72,7 +72,10 @@
     s8vector? s8vector-length s16vector? s16vector-length u16vector? u16vector-length s32vector? s32vector-length u32vector? u32vector-length s64vector? s64vector-length u64vector? u64vector-length f32vector? f32vector-length
     any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second
     vector-any vector-every vector-fold vector-fold-right promise?
-    |##box?| |##unbox| |##bignum?| time? condition-variable? with-input-from-port with-output-to-port with-input-from-string with-input-from-file read-file-string)
+    |##box?| |##unbox| |##bignum?| time? condition-variable? with-input-from-port with-output-to-port with-input-from-string with-input-from-file read-file-string
+    |##read| |##call-with-values| |##fl+| |##fl-| |##fl*| |##fl/| |##fl<| |##flmin| |##flmax| |##flzero?| |##flnegative?| |##flsqrt| |##fixnum->flonum| |##fxeven?|
+    |##f64vector-length| |##f64vector-set!| |##vector-copy| |##u8vector-copy| |##make-u8vector| |##set-box!| u8vector->list |##continuation-return| continuation?
+    f64vector-ref f64vector-set! make-f64vector f64vector-swap! current-jiffy jiffies-per-second sin real-part imag-part make-rectangular last-pair)
   (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (number->string r7:number->string)
                   (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
@@ -80,11 +83,11 @@
           (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (rename (except (scheme file) open-input-file call-with-input-file call-with-output-file delete-file) (open-output-file r7:open-output-file)) (scheme inexact) (scheme time)
           (scheme case-lambda) (prefix (only (scheme write) write display) r7:) (scheme process-context)
           (only (srfi 1) any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second) (only (srfi 133) vector-any vector-every vector-fold vector-fold-right)
-          (srfi 69) (only (srfi 160 f64) f64vector f64vector? f64vector-length f64vector-ref list->f64vector)
+          (srfi 69) (only (srfi 160 f64) f64vector f64vector? f64vector-length f64vector-ref list->f64vector f64vector-set! make-f64vector f64vector-swap!) (only (scheme time) current-jiffy jiffies-per-second) (only (scheme inexact) sin sqrt) (only (srfi 1) last-pair)
           (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock!) t:)
           (only (tower host) define-host host-declare) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
-          (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %with-binding
+          (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %dynamic-binding %with-binding
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
                         run-program)
@@ -97,4 +100,5 @@
   (include "gambit-control.scm")
   (include "gambit-io.scm")
   (include "gambit-read.scm")
-  (include "gambit-eval.scm"))
+  (include "gambit-eval.scm")
+  (include "gambit-more.scm"))

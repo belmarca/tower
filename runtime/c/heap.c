@@ -959,6 +959,7 @@ static void collect(struct processor *P, int nobody_helps)
     for (int i = 0; i < processor_count; i++) {
         forward_place(&stacks[i]);
         forward_place(&processors[i]->dynamic);
+        memset(processors[i]->found, 0, sizeof processors[i]->found);
         forward_place(&processors[i]->thread);
     }
     for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
@@ -991,11 +992,15 @@ static void collect(struct processor *P, int nobody_helps)
 
     /* Free what was not reached. */
     int dead = 0;                                           /* is the large object we are in? */
+    size_t alive = 0;                                       /* words, what is large by whole blocks */
     for (size_t b = 0; b < blocks_top; b++) {
         if (block[b].use == FREE) continue;
         if (block[b].use != MORE) dead = fate[b] == MOVES || (fate[b] == MARKS && !block[b].marked);
         if (dead) free_block(b);
-        else if (GENERATIONS) block[b].old = 1;             /* now it points to nothing new */
+        else {
+            alive += block[b].use == SMALL ? (size_t)(block[b].end - BLOCK_START(b)) : BLOCK_WORDS;
+            if (GENERATIONS) block[b].old = 1;              /* now it points to nothing new */
+        }
         fate[b] = STAYS;
     }
 
@@ -1006,10 +1011,10 @@ static void collect(struct processor *P, int nobody_helps)
     }
     check_heap("after");
     free(stacks);
-    /* Collect again when twice as much has been allocated as is alive now; or if that is not much, up to
-    ** four times as much: more will have died, so less is copied. Programs that hardly need
-    ** any memory still get the minimum. */
-    size_t space = 4 * live, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
+    /* Collect again when twice as much has been allocated as is alive now; or if that is not much, up to 64 times as much, but not more than
+    ** the usual. If hardly anything is alive, a collection costs nothing, and it is best to stay in the cache of the processor, with the
+    ** least. But a few hundred KB, which a program with tables or a large library soon has, cost as much as allocating 4 MB. */
+    size_t space = 64 * alive / BLOCK_WORDS + 1, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
     if (space > usual) space = usual;
     if (space < least) space = least;
 #ifdef GENERATIONAL

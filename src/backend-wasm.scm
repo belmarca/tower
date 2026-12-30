@@ -421,7 +421,7 @@
      (%record-set! n (i64.store 6 ,word-at $3)) (%set-record-word! n (i64.store 6 ,word-at $3))
      (%record-ref-flonum d (f64.load 6 ,word-at)) (%record-set-flonum! n (f64.store 6 ,word-at %3))
      (void w (l #x35)) (eof-object w (l #x45))
-     (%dynamic w (global.get dynamic)) (%set-dynamic! n (global.set dynamic $1))
+     (%dynamic w (global.get dynamic)) (%set-dynamic! n (global.set dynamic $1)) (%dynamic-binding w (call $dynamic-binding $1))
      (%thread w (global.get thread)) (%set-thread! n (global.set thread $1))
      (%hold! n (global.set leaving (i32.add (global.get leaving) (i 2)))) (%let-go! n (call $let-go (i 2))) (%unchecked n (seq)) (%inlining n (seq))
      (%in-order! n (seq))              ; one thread of the engine: it is

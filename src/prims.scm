@@ -100,7 +100,7 @@
     ;; Raw doubles in records; only src/places.scm makes the first and the last. (%record-with-flonums 'n type word ... flonum ...)
     (%record-with-flonums #f record pure alloc) (%record-ref-flonum 2 flo pure alloc) (%record-set-flonum! 3 none)
     (void 0 any pure) (eof-object 0 any pure)
-    (%dynamic 0 any fails) (%set-dynamic! 1 none)
+    (%dynamic 0 any fails) (%set-dynamic! 1 none) (%dynamic-binding 1 any fails)     ; the innermost pair with this key in (%dynamic), or #f
     (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
     (%line 1 none)                       ; the call that follows is here: see src/expand.scm
     (%unchecked 0 none) (%inlining 1 none)       ; marks: see src/declare.scm
