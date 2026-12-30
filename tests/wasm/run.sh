@@ -431,6 +431,10 @@ END
     try 70 "the cold part of the program cannot be loaded: 503 Not Now" 6 TOWER_FAIL_FETCH=9 TOWER_FAIL_STATUS=503
     try 70 "the cold part of the program cannot be loaded" 2 TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=404
     try 70 "the cold part of the program cannot be loaded" 2 TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=garbage
+    # the program's own file, when the page gives its address
+    main='/b\.wasm$'
+    try 0 '(2 3)' 2 TOWER_ADDRESS=1 TOWER_FAIL_WHAT="$main" TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=503
+    try 70 "404 Not Now" 1 TOWER_ADDRESS=1 TOWER_FAIL_WHAT="$main" TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=404
 ) && echo "tests/wasm: a failed fetch while the program starts is told: ok" || { echo "tests/wasm: a failed fetch while the program starts is told: FAILED"; : >"$tmp/failed"; }
 # A list of --cold on another build of the program: its names are without numbers, so other numbers of gxc lose nothing; where the program has
 # another number of procedures of one name than the list, all of them stay in the first file, and it says so.

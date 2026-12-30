@@ -17,7 +17,7 @@
 // A split program (--cold) is two, program.wasm and program.cold.wasm. A page asks for the second one at low priority once the program has started
 // and the page has had a turn to paint, at once if a procedure of it is called; { coldLazy: true } only then. { coldTrace: (what, name) => ... } is told "fetch",
 // "wait", with the name of the procedure that made the program wait for it, and "ready".
-// Such a file, and one of a page or a module, is asked for again, twice, if the network fails or the server answers 408, 429, 500, 502, 503 or 504;
+// The program's file, when tower() gets its address, and such a file, or one of a page or a module, is asked for again, twice, if the network fails or the server answers 408, 429, 500, 502, 503 or 504;
 // { retries: n } says how often, 0 for never. So that the first file comes while this script does,
 // a page puts <link rel="preload" href="program.wasm" as="fetch" crossorigin> in its head; the same for the second, with fetchpriority="low",
 // where the server sends the more important one first.
@@ -304,7 +304,7 @@
     }
 
     const isGjs = typeof imports === "object" && !!imports.gi, isNode = typeof process === "object" && !!process.getBuiltinModule;
-    // In a page, a file that the program asks for later, a cold one, one of a page or a module, is asked for again if the network fails or the server
+    // In a page, the program's file, and one that it asks for later, a cold one, one of a page or a module, is asked for again if the network fails or the server
     // says it cannot just now: twice, after 0.3 and 1 s (the option retries). Not after 404 and the like, nor if what came does not compile.
     // Who waits for the file shares the promise, and so the attempts.
     const passing = e => { const error = e && typeof e === "object" ? e : new Error(String(e)); error.passing = true; throw error; };
@@ -337,7 +337,7 @@
         const later = preload => { ahead.push(preload); for (const [ids, done] of asked.splice(0)) done(preload(ids)); };
         G.tower = async (program, options = {}) => {
             const module = program instanceof WebAssembly.Module ? program
-                : address(program) ? await compile(program, undefined, 0) : await WebAssembly.compile(program);
+                : address(program) ? await compile(program, undefined, options.retries) : await WebAssembly.compile(program);
             // Where its modules are: beside it, if we have its address
             const base = options.base || address(program) && G.location && new URL(program, G.location.href);
             // The other files of a split program are beside it: with a base (its address), the last part of its name is enough
