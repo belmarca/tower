@@ -1074,7 +1074,7 @@
     (if clash?
         (begin
           (emit "    {")
-          (for-each (lambda (m) (emit " " (declare-c (car m)) "_new = "
+          (for-each (lambda (m) (emit " " (type-c (car m)) " " (var-c (car m)) "_new = "       ; a new one, with its type, also if (car m) is declared
                                       (as-variable (car m) (cadr m)) ";")) moves)
           (for-each (lambda (m) (emit " " (var-c (car m)) " = " (var-c (car m)) "_new;")) moves)
           (emit " }\n"))
