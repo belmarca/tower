@@ -93,6 +93,7 @@ tests/wasm/numbers.scm
 tests/wasm/host.scm
 tests/wasm/eval.scm
 tests/wasm/no-eval.scm
+tests/wasm/apply-limit.scm
 tests/wasm/small.scm
 tests/wasm/small-c.scm
 tests/r7rs/4.3-macros.scm
