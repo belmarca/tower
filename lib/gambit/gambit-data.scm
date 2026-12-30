@@ -284,7 +284,9 @@
 ;; ---- Equality: structures, too, by their fields, unless their type says that they are only equal to themselves. Bit 0 of the flags: opaque;
 ;; bit 2 of those of a field: it does not count. Structures refer to each other in circles, and share parts. So, as Tower's own `equal?' does, we count
 ;; steps, and when they are used up, remember what has been compared: a table of sets of objects taken as equal (Adams and Dybvig, "Efficient
-;; Nondestructive Equality Checking for Trees and Graphs", 2008).
+;; Nondestructive Equality Checking for Trees and Graphs", 2008). As there, we do not go on remembering: after some steps with the table we count
+;; steps without it again, so large data without circles is mostly compared as it is. What the table knows already keeps us with it, so shared parts
+;; are not gone through again and again.
 (define (equal? a b)
   (cond ((eq? a b) #t)
         ((or (fixnum? a) (symbol? a)) #f)     ; the usual keys: only eq? ones are equal
@@ -296,12 +298,16 @@
         (else (r7:equal? a b))))
 (define (same-numbers? a b) (and (number-vector? b) (= (number-vector-kind a) (number-vector-kind b)) (r7:equal? (number-vector-elements a) (number-vector-elements b))))
 (define (same-graph? a b)
-  (let ((steps 1000) (sets #f))
+  (let ((steps 1000) (sets #f))         ; above 0: without the table; down to -40: with it
     (define (root x) (let ((up (hash-table-ref/default sets x #f))) (if up (let ((r (root up))) (if (not (eq? r up)) (hash-table-set! sets x r)) r) x)))
     (define (seen? a b)                    ; are they being compared already? From now on, they are
       (cond ((> steps 0) (set! steps (- steps 1)) #f)
             (else (if (not sets) (set! sets (make-hash-table eq?)))
-                  (let ((a (root a)) (b (root b))) (or (eq? a b) (begin (hash-table-set! sets a b) #f))))))
+                  (let ((a (root a)) (b (root b)))
+                    (cond ((eq? a b) (set! steps 0) #t)
+                          (else (hash-table-set! sets a b)
+                                (set! steps (if (< steps -40) 400 (- steps 1)))
+                                #f))))))
     (define (same? a b)
       (cond ((eq? a b) #t)
             ((pair? a) (and (pair? b) (or (seen? a b) (and (same? (car a) (car b)) (same? (cdr a) (cdr b))))))
