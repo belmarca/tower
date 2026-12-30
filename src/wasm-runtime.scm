@@ -307,7 +307,10 @@
                    ((set sp (global.get checkpoint-sp)) (set hp (global.get kept)) (global.set checkpoint-sp (i 0))
                     ,(wasm-return-word (wasm-fix '(l 1)))))))
        ,@(if (not (js-bridged?)) '()
+             ;; `wish': a poll has asked that we leave for JavaScript (see $schedule). We have left, by that way or another, a breath. Kept, the
+             ;; next $schedule would leave again without a look at who waits for what, and nobody might ever wake us.
              '((global.set breathed (l 0))
+               (global.set wish (i 0))
                (if (i64.ne (global.get aside) (l 5)) ((return_call $go-on (global.get kept))))))
        (return_call $schedule (global.get kept)))
      (segment $end () (return))
