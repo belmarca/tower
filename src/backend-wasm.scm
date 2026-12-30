@@ -799,7 +799,7 @@
   (set! wasm-threaded? (any (lambda (p) (memq (cadr p) '(%new-thread %new-thread/start-1))) procs))
   (reset-backend!)
   (set! gotos? #f)
-  (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
+  (set! c-image (new-image (cadr program) #t #t))          ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
   (forget-inlined!)
   (set! wasm-info (new-array 'info 0)) (set! wasm-debug-entries '()) (set! wasm-descriptions (make-table)) (set! wasm-restarts (make-table))

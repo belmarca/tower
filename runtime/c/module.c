@@ -52,16 +52,26 @@ static void number_host_objects(struct module *m)
     *m->first_host_export = exports;
 }
 
-/* Is w a symbol in the static data of m? */
+/* Is w one of the symbols of m itself? */
 static int own_symbol(struct module *m, word w)
 {
     if (!HAS_TAG(w, TAG_OBJECT)) return 0;
     word *p = UNTAG_PTR(w, TAG_OBJECT);
-    return p >= m->data && p < m->data + m->data_size && KIND_OF(w) == KIND_SYMBOL;
+    return p >= m->own && p < m->own + m->own_size;
 }
 
 /* Static symbols have a procedure as their value, or none; after `link_module', perhaps another symbol. */
 static int own_symbol_replaced(word s) { return HAS_KIND(SYMBOL_VALUE(s), KIND_SYMBOL); }
+
+static void link_words(struct module *m, word *p, word *end)
+{
+    while (p < end)
+        if (HEADER_IS_RAW(*p)) p += OBJECT_WORDS(*p);
+        else {
+            if (own_symbol(m, *p) && own_symbol_replaced(*p)) *p = SYMBOL_VALUE(*p);
+            p++;
+        }
+}
 
 static void link_module(struct module *m)
 {
@@ -72,12 +82,8 @@ static void link_module(struct module *m)
         SYMBOL_VALUE(own) = s;                          /* so that the next loop finds it */
         m->symbols[i] = s;
     }
-    for (word *p = m->data, *end = p + m->data_size; p < end; )
-        if (HEADER_IS_RAW(*p)) p += OBJECT_WORDS(*p);
-        else {
-            if (own_symbol(m, *p) && own_symbol_replaced(*p)) *p = SYMBOL_VALUE(*p);
-            p++;
-        }
+    link_words(m, m->data, m->data + m->data_size);
+    link_words(m, m->info, m->info + m->info_size);
     number_host_objects(m);
     m->next = modules;
     __atomic_store_n(&modules, m, __ATOMIC_RELEASE);
@@ -89,11 +95,13 @@ static int linked(struct module *wanted)
     return 0;
 }
 
-/* For the collector. */
+/* For the collector: what can refer to the heap. Not the strings and the descriptions of procedures: they were most of what it went through here
+** in each collection, 12 MB in a large program. */
 void visit_modules(void (*visit)(word *start, word *end))
 {
     for (struct module *m = modules; m; m = m->next) {
         visit(m->data, m->data + m->data_size);
+        visit(m->own, m->own + m->own_size);
         visit(m->symbols, m->symbols + m->symbols_size);
     }
 }

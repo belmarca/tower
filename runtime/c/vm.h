@@ -946,19 +946,25 @@ struct code_info {
 };
 
 /*
-** Static data, divided by what the collector has to look at. A module has all in `data0`. A program has four
-** arrays, and the library, which is divided into pieces so that the linker can drop what a program does not
+** Static data, divided by what the collector has to look at. A program has four arrays, a module has them with the
+** number 0, and the library, which is divided into pieces so that the linker can drop what a program does not
 ** need, has them for each piece n. See docs/RUNTIME.md, "What gets into an executable".
 */
+#ifdef FOR_MODULE
+# define FIXED                      /* module.c puts symbols there before anybody looks */
+#else
+# define FIXED  const
+#endif
 #define PIECE_DATA(n)                                                     \
     extern word data##n[];         /* pairs and vectors from the program: it can change them, so all of them */ \
     extern word symbols##n[];      /* only the values, the global variables */ \
     extern word names##n[];        /* strings and numbers: nothing */    \
-    extern const word info##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
+    extern FIXED word info##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
 
 /* Pointers to them */
 #define PAIR(n, i)       ((word)(uintptr_t)&data##n[i] + TAG_PAIR)
 #define OBJECT_AT(n, i)  ((word)(uintptr_t)&data##n[i] + TAG_OBJECT)
+#define SYMBOL_AT(n, i)  ((word)(uintptr_t)&symbols##n[i] + TAG_OBJECT)      /* of a module itself: see SHARED_SYM */
 #define NAME_AT(n, i)    ((word)(uintptr_t)&names##n[i] + TAG_OBJECT)
 #define INFO_PAIR(n, i)  ((word)(uintptr_t)&info##n[i] + TAG_PAIR)
 #define INFO_AT(n, i)    ((word)(uintptr_t)&info##n[i] + TAG_OBJECT)
@@ -974,14 +980,15 @@ struct code_info {
 #else
 # define IN_TABLE(name, n)  __attribute__((aligned(8), section(name)))
 #endif
-#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols##n[]
 #define NAMES(n)         word names##n[]
-#define INFO(n)          const word info##n[]
+#define INFO(n)          FIXED word info##n[]
 #ifdef FOR_MODULE                   /* module.c knows where they are */
 # define DATA(n)         word data##n[]
+# define SYMBOLS(n)      word symbols##n[]
 # define ROWS(n)         const struct code_info rows##n[]
 #else
 # define DATA(n)         IN_TABLE("tower_data", n) word data##n[]
+# define SYMBOLS(n)      IN_TABLE("tower_symbols", n) word symbols##n[]
 # define ROWS(n)         REFER_TO(".Lrows" #n); \
     static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
@@ -1047,8 +1054,10 @@ DECLARE(f__main);
 
 /* The same for a module: see module.c. */
 struct module {
-    word *data;     long data_size;
-    word *symbols;  long symbols_size;
+    word *data;     long data_size;         /* pairs and vectors */
+    word *own;      long own_size;          /* its own symbols */
+    word *info;     long info_size;
+    word *symbols;  long symbols_size;      /* those that it mentions */
     const struct code_info *code;  long code_size;
     segment main;
     int *first_host_type, host_types;       /* see number_host_objects */
@@ -1057,7 +1066,7 @@ struct module {
 };
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
-        data0, sizeof data0 / sizeof data0[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
+        data0, sizeof data0 / sizeof data0[0], symbols0, sizeof symbols0 / sizeof symbols0[0] - 1, info0, sizeof info0 / sizeof info0[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
         rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
 
 /* A program and the modules it uses, in the order in which they run. The name says for which collector they are: module.c looks for it, and
