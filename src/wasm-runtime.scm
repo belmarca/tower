@@ -23,7 +23,7 @@
 (define wasm-more-base 4096)
 (define wasm-max-more 1048576)                ; arguments. Memory that nobody touches costs nothing
 (define wasm-base (+ wasm-more-base (* 8 wasm-max-more)))
-(define wasm-first-space #x800000)            ; bytes; spaces grow with what is alive
+(define wasm-first-space #x200000)            ; bytes; spaces grow with what is alive. A page has two, and most keep little
 (define wasm-held-back (quotient wasm-first-space 32))       ; of a space: for the handler of the error that memory is full
 (define wasm-roots 1024)                      ; where $collect puts the values of globals
 
