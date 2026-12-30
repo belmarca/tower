@@ -395,6 +395,7 @@
          (runtime '%js-adopt 'w `(call $js-adopt (i32.wrap_i64 ,(wasm-unfix '$1)) $2) '(l 5))
          (runtime '%js-release 'n '(call $js-release $1) '(seq))
          (runtime '%js-hold! 'n '(global.set held (global.get thread)) '(seq))        ; see $breath-due
+         (runtime '%js-lingers! 'n '(global.set lingers (i 1)) '(seq))            ; see %js-linger
          (runtime '%js-done 'n '(global.set inside (i32.sub (global.get inside) (i 1))) '(seq))
          (runtime '%js-procedure 'w `(call $js-procedure $1 $2 (i32.wrap_i64 ,(wasm-unfix '$3))) '(l 5))
          (runtime '%js-held 'w `(call $js-entry (i32.wrap_i64 ,(wasm-unfix '$1)) (i 0)) '(l 5))
@@ -423,6 +424,7 @@
 (add-primitive! '%js-carries? 1 'bool)
 (add-primitive! '%js-done 0 'none)
 (add-primitive! '%js-hold! 0 'none)
+(add-primitive! '%js-lingers! 0 'none)
 (add-primitive! '%js-procedure 3 'fix)
 (add-primitive! '%js-held 1 'any)
 (add-primitive! '%js-invoker 1 'any)
@@ -436,11 +438,13 @@
 (add-primitive! '%js-dropped 0 'fix)
 
 ;; A procedure of ours that runs for JavaScript, during a call: it must come back the way it was called. So it must not wait; and a continuation
-;; from outside of it must not be called inside, where `base' says how deep its frame is from the top of the stack.
+;; from outside of it must not be called inside.
 (define (js-error-operation text . self) (wasm-trap text (if (pair? self) (car self) 'self) '(l 5)))
 (define (js-no-waiting . self) `((if (global.get depth) (,(apply js-error-operation "would block in a synchronous call" self)))))
-(define (js-staying to) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i32.lt_u (i32.sub (global.get high) ,to) (global.get base)))
-                           (,(js-error-operation "a callback cannot be left by a continuation")))))
+;; An exit inside a callback must not leave it. A capture moves the top of the stack, so the height of a frame says nothing: $cut looks for the
+;; frame of $back-end on its way to the mark, and answers 1 if it comes to it first.
+(define (js-staying) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i64.eq (i64.load 0 p) (code $back-end))) ((return (i 1))))))
+(define (js-left to) `((if (i32.eq ,to (i 1)) (,(js-error-operation "a callback cannot be left by a continuation")))))
 (define (js-no-continuing) `((if (global.get depth) (,(js-error-operation "a continuation cannot be called inside a callback")))))
 ;; The export _back: JavaScript calls the procedure of this number, during a call. $back-end returns to it.
 ;; The export _sync: it calls a sync function while the program has returned from _start or _resume. All threads are saved then, and the stack is
@@ -453,13 +457,11 @@
     (_back ((id i)) "" ((sp i) (hp i))
       (set sp (global.get back-sp)) (set hp (global.get back-hp))
       (global.set depth (i32.add (global.get depth) (i 1)))
-      ,(wasm-push-frame '$back-end '(i64.extend_i32_u (global.get base)))
-      (global.set base (i32.sub (global.get high) sp))
+      ,(wasm-push-frame '$back-end)
       (return_call $call-1 sp hp (call $js-entry (i 0) (i 0)) ,(wasm-fix '(i64.extend_i32_u id))))
     (segment $back-end ()
       (if (i32.eqz (global.get depth)) (,(wasm-trap 'callback-over '(l 5) '(l 5))))
-      (global.set base (i32.wrap_i64 ,(wasm-saved 1)))
-      ,(wasm-pop-frame 1)
+      ,(wasm-pop-frame 0)
       (global.set depth (i32.sub (global.get depth) (i 1)))
       (global.set back-sp sp) (global.set back-hp hp)
       (if (i32.and (global.get idle) (i32.eqz (global.get depth)))       ; back to what $schedule has left

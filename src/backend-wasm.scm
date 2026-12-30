@@ -1099,6 +1099,8 @@
                                              (if (js-bridged?)
                                                  (map (lambda (g) (list (symbol->string g) 3 (wasm-global-index g))) '(held long-breath))
                                                  '())
+                                             ;; for the loader: has the program come to its end? see %js-linger
+                                             (if (js-bridged?) (list (list "lingers" 3 (wasm-global-index 'lingers))) '())
                                              (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())
                                              (if wasm-snapshot?
                                                  (map (lambda (g) (list (string-append "=" (symbol->string (car g))) 3 (wasm-global-index (car g))))
