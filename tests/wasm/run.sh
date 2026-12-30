@@ -512,6 +512,23 @@ command -v node >/dev/null && (
         done
     done
 ) && echo "tests/wasm/cold-data.scm: ok" || { echo "tests/wasm/cold-data.scm: FAILED"; tail -n 5 "$tmp/cold-data/log"; : >"$tmp/failed"; }
+# Big constant tables, which are in the second file unless a start reads them
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-tables; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/cold-tables.scm --library lib/ --wasm --no-eval -o "$d/one.wasm" 2>"$d/log" &&
+        build/tower-r7rs tests/wasm/cold-tables.scm --library lib/ --wasm --no-eval --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" 123456789 >/dev/null &&
+        build/tower-r7rs tests/wasm/cold-tables.scm --library lib/ --wasm --no-eval --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    for use in 1 2 3 4 5 6 7; do
+        for arg in $(printf '%0*d' $use 0) $(printf '%0*d' $((use + 10)) 0); do
+            timeout 60 node "$loader" "$d/one.wasm" "$arg" >"$d/want" 2>&1 &&
+                timeout 60 node "$loader" "$d/split.wasm" "$arg" >"$d/got" 2>&1 && cmp -s "$d/want" "$d/got" || { echo "$arg"; cat "$d/got"; exit 1; }
+        done
+        # as part of the program it may also wait for the file
+        TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" "$arg" >"$d/got" 2>&1 && cmp -s "$d/want" "$d/got" || { echo "waiting: $arg"; cat "$d/got"; exit 1; }
+    done
+) >"$tmp/cold-tables.said" 2>&1 && echo "tests/wasm/cold-tables.scm, split: ok" || { echo "tests/wasm/cold-tables.scm, split: FAILED"; cat "$tmp/cold-tables.said"; tail -n 5 "$tmp/cold-tables/log"; : >"$tmp/failed"; }
 # Static strings and symbols, which a loop writes when a file is loaded: in one file and in two, the same as made by way of C
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

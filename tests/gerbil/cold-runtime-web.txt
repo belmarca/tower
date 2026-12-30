@@ -1,3 +1,4 @@
+-%2/pi
 -%abandon!
 -%abandon-all!
 -%abbreviation
@@ -24,6 +25,7 @@
 -%ascii-downcase
 -assv
 -atan
+-%atan-table
 -%big
 -%big*+
 -%big+
@@ -144,6 +146,7 @@
 -exp
 -%exp-sum
 -expt
+-%exp-table
 -expt/power
 -%f64vector->list
 -f64vector-set!
@@ -169,6 +172,7 @@
 -%flonum-into!
 -%flonum-power
 -%flonum->string
+-%folded-expansions
 -%fold-text
 -for-each:clause3
 -%forget-port!
@@ -241,6 +245,10 @@
 -(gambit)exact-root
 -(gambit)exception-field
 -(gambit)exception-kind?
+-(gambit)expression-parsing-exception?
+-(gambit)expression-parsing-exception-kind
+-(gambit)expression-parsing-exception-parameters
+-(gambit)expression-parsing-exception-source
 -(gambit)expt
 -(gambit)f64-bytes
 -(gambit)file-exists-exception?
@@ -561,6 +569,7 @@
 -%lock-or-enter!
 -log
 -%log-of-parts
+-%log-table
 -%low-bits
 -%magnitude
 -%magnitude-of
@@ -633,6 +642,10 @@
 -main:Error:::init!::specialize/lambda 1/2
 -main:Error:::init!::specialize/lambda 2/2
 -%main/error-object?
+-%main/expression-parsing-exception?
+-%main/expression-parsing-exception-kind
+-%main/expression-parsing-exception-parameters
+-%main/expression-parsing-exception-source
 -%main/file-exists-exception?
 -%main/file-exists-exception-arguments
 -%main/file-exists-exception-procedure
@@ -1122,6 +1135,7 @@
 -show-frames
 -%show-thread
 -show-threads
+-%sincos-table
 -%skip!
 -spawn/lambda
 -(srfi 1)car+cdr
@@ -1163,7 +1177,9 @@
 -%text->integer/convert
 -thread-frames
 -%threads-ready
+-%to-folded
 -%to-integer
+-%to-lower
 -%trailing-zeros
 -%transform!
 -%transform-back!

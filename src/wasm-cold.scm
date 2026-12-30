@@ -185,6 +185,60 @@
 ;; one at its place in their order. Where the list and the program do not have the same number of them, which is which cannot be told: all of them
 ;; are hot. What a list names that the program does not have goes into the second file unless something else keeps it: say how many of either,
 ;; loudly. None at all of them: it is the list of another program.
+;; With --cold, a big constant vector of the top level that nothing assigns, say a table of unicode.scm, becomes a procedure that is not inlined,
+;; and what reads it calls that: so the data go to the second file with it, also when the readers are in the first file and do not come to the
+;; table at a start. A table that the list says is read at a start stays as it is: nothing is gained there, and a call costs. Without a split,
+;; and in C, nothing changes.
+(define wasm-table-length 48)           ; shorter ones are not worth a call
+(define wasm-kept-tables '())           ; names of those left as they are, which a list of what ran may have
+(define (wasm-table-item? i)
+  (and (eq? (car i) 'define)
+       (match (caddr i) (('quote v) (and (vector? v) (>= (vector-length v) wasm-table-length))) (_ #f))))
+;; Is the procedure of this name hot by the list? As `wasm-read-profile' and `wasm-cold-procedures' take it.
+(define (wasm-hot-by-list)
+  (if wasm-cold-record?
+      (lambda (name) #f)
+      (let* ((lines (filter (lambda (l) (not (string=? l ""))) (map string-trim (string-split (read-file wasm-cold-names) #\newline))))
+             (only-cold? (every (lambda (l) (char=? (string-ref l 0) #\-)) lines))
+             (said (make-table)))
+        (for-each (lambda (l) (table-set! said l #t)) lines)
+        (lambda (name)
+          (if only-cold?
+              (not (table-ref said (string-append "-" name) #f))
+              (or (table-ref said name #f) (table-ref said (string-append "!" name) #f)))))))
+;; kept: names that must stay variables. The value is (library . program).
+(define (wasm-defer-tables library program kept)
+  (define items (append library program))
+  (define tables (make-table))          ; name -> #t
+  (define (assignments! x)
+    (when (pair? x)
+      (if (eq? (car x) 'set-global!) (table-set! tables (cadr x) #f))
+      (for-each-core assignments! x)))
+  (define (reads x)
+    (cond ((not (pair? x)) x)
+          ((eq? (car x) 'quote) x)
+          ((and (memq (car x) '(global %global)) (table-ref tables (cadr x) #f)) (list 'call x))
+          ((and (eq? (car x) 'lambda) (= (length x) 6))         ; the last part is the source
+           (list 'lambda (cadr x) (caddr x) (list-ref x 3) (reads (list-ref x 4)) (list-ref x 5)))
+          (else (let loop ((l x)) (if (pair? l) (cons (reads (car l)) (loop (cdr l))) l)))))
+  (set! wasm-kept-tables '())
+  (let ((hot? (wasm-hot-by-list)) (defined (make-table)))
+    (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! defined (cadr i) (+ 1 (table-ref defined (cadr i) 0))))) items)
+    (for-each (lambda (i)
+                (if (and (wasm-table-item? i) (= (table-ref defined (cadr i) 0) 1) (not (memq (cadr i) kept)))
+                    (if (hot? (symbol->string (cadr i)))
+                        (set! wasm-kept-tables (cons (symbol->string (cadr i)) wasm-kept-tables))
+                        (table-set! tables (cadr i) #t))))
+              items)
+    (for-each assignments! items))
+  (let ()
+    (define (item i)
+      (if (and (eq? (car i) 'define) (table-ref tables (cadr i) #f))
+          (list 'define (cadr i)
+                (list 'lambda (cadr i) '() #f (list 'begin '(prim %inlining '0) (caddr i)) (cons #f #f)))
+          (reads i)))
+    (cons (map item library) (map item program))))
+
 (define (wasm-read-profile candidates)
   (define hot (make-table))
   (define forced (make-table))
@@ -207,6 +261,8 @@
     (let read ((l (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '())) (later '()))
       (cond ((null? l) (reverse later))
             ((string=? (car l) "") (read (cdr l) later))
+            ((member (let ((l (car l))) (if (memv (string-ref l 0) '(#\- #\!)) (substring l 1 (string-length l)) l)) wasm-kept-tables)
+             (read (cdr l) later))
             (else
              (let* ((line (car l)) (first (string-ref line 0))
                     (mark (and (or (char=? first #\-) (char=? first #\!)) first))
