@@ -75,6 +75,11 @@
   "                    case 3: return s.st_mtim.tv_sec; default: return s.st_mtim.tv_nsec; }"
   "}"))
 (define-host (file-stat (path string) (follow int) (what int)) long (c "file_stat"))
+;; All of it with one question to the system: five numbers
+(define-host (file-stat-all (path string) (follow int) (all any)) long
+  (c "struct stat s; if ((follow ? stat(path, &s) : lstat(path, &s)) != 0) return -1;
+  long l[5] = { s.st_mode & S_IFMT, s.st_mode & 07777, s.st_size, s.st_mtim.tv_sec, s.st_mtim.tv_nsec }; memcpy((word *)(all - 2) + 1, l, sizeof l); return l[0];"))
+(define-host (long-at (all any) (i int)) long (c "((long *)(all - 2))[1 + i]"))
 (define-host (make-directory (path string) (mode int)) int (c "mkdir(path, mode) == 0 ? 0 : errno"))
 (define-host (rename-path (from string) (to string)) int (c "rename(from, to) == 0 ? 0 : errno"))
 (define-host (link-path (from string) (to string)) int (c "symlink(from, to) == 0 ? 0 : errno"))
@@ -109,7 +114,7 @@
     (else (raise (make-gambit-exception 'os-exception 'procedure procedure 'arguments arguments 'message (error-text code) 'code code)))))
 (define-record-type file-status (new-file-info type mode size time) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time))
 (define (file-info path . chase?)
-  (let* ((follow (if (or (null? chase?) (car chase?)) 1 0)) (full (path-of path)) (get (lambda (what) (file-stat full follow what))) (kind (get 0)))
+  (let* ((all (make-bytevector 40)) (get (lambda (what) (long-at all what))) (kind (file-stat-all (path-of path) (if (or (null? chase?) (car chase?)) 1 0) all)))
     (check-file (not (= kind -1)) 'file-info path)
     (new-file-info (case kind ((#x8000) 'regular) ((#x4000) 'directory) ((#xa000) 'symbolic-link) ((#x2000) 'character-special) ((#x6000) 'block-special) ((#x1000) 'fifo) (else 'socket))
                    (get 1) (get 2) (seconds->time (+ (get 3) (/ (get 4) 1e9))))))
