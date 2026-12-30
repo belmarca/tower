@@ -57,14 +57,15 @@ export function imports(text, file, std, included = []) {
 }
 
 // ---- one worker
-function worker({ dir, std, cache, staging, driver }) {
+function worker({ dir, std, cache, driver }) {
     let child, waiting, talk = "", errors = "";
-    const warm = path.join(staging, "warm"), out = path.join(cache, "out");
+    const warm = path.join(cache, "warm"), out = path.join(cache, "out");      // the checkpoint reads warm.ss: the same place each time
     const start = () => {
         fs.mkdirSync(path.join(warm, "out"), { recursive: true });
-        fs.writeFileSync(path.join(warm, "w.ss"), "(export)\n(def (w x) x)\n");
+        const write = (name, text) => { const file = path.join(warm, name), temporary = file + "." + process.pid; if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== text) { fs.writeFileSync(temporary, text); place(temporary, file); } };
+        write("w.ss", "(export)\n(def (w x) x)\n");
         const names = "gxc#compile-module gx#import-module gx#current-compilation-target gx#current-expander-compiling?";
-        fs.writeFileSync(path.join(warm, "warm.ss"), `(extern namespace: #f ${names})\n` +
+        write("warm.ss", `(extern namespace: #f ${names})\n` +
             `(parameterize ((gx#current-compilation-target 'js) (gx#current-expander-compiling? #t)) (gx#import-module ${scheme(path.join(warm, "w.ss"))} #t)\n` +
             `  (gxc#compile-module ${scheme(path.join(warm, "w.ss"))} [output-dir: ${scheme(path.join(warm, "out"))} target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f optimize: #t]))\n`);
         const env = { ...process.env, GERBIL_PATH: path.join(cache, "home"), GERBIL_HOME: dir, GERBIL_GSC: "true", TOWER_GXC_WARM: path.join(warm, "warm.ss"),
@@ -194,7 +195,7 @@ export async function compile(files, { dir, cache, std, jobs, driver, log = () =
             // the first worker makes the checkpoint before the others start from it
             const now = snapshot() || compiled ? jobs : 1;
             while (ready.length && running < now) {
-                const m = ready.shift(), w = idle.pop() || (workers.push(worker({ dir, std, cache, staging: path.join(staging, "w" + spawned++), driver })), workers.at(-1));
+                const m = ready.shift(), w = idle.pop() || (spawned++, workers.push(worker({ dir, std, cache, driver })), workers.at(-1));
                 const staged = path.join(staging, "job" + compiled + "-" + running + "-" + m.tries);
                 fs.mkdirSync(staged, { recursive: true });
                 m.state = "running"; running++;
