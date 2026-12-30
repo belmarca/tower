@@ -118,6 +118,18 @@ function appOf(project) {
     return { page, tag: tag[0], script, entries, others };
 }
 
+// The compiler of a module to Gerbil's Scheme: gerbil-scheme's, through gerbil-loader; or with --gxc DIR, gxc as WebAssembly (gxc.mjs)
+const gxcs = new Map();
+async function compilerOf(project, loader, options) {
+    if (!options.gxc) return file => loader.module.compile(file, { target: "wasm" });
+    if (!gxcs.has(project)) {
+        const { createGxc } = await import("./gxc.mjs");
+        gxcs.set(project, createGxc({ dir: options.gxc, std: options.std, cache: path.join(project, "node_modules/.cache/gerbil-web/gxc") }));
+    }
+    const gxc = gxcs.get(project);
+    return file => gxc.compile(file);
+}
+
 // What it read is added to read, which keeps it when the build fails, too. serving: no sizes, and nothing is noted.
 async function build(project, dist, options, read = new Set(), serving = false, open = undefined) {
     const times = {};
@@ -133,7 +145,7 @@ async function build(project, dist, options, read = new Set(), serving = false, 
         console.log("gerbil web: compiling; the first build of a project takes some tens of seconds");
     const took = name => { const now = performance.now(); times[name] = (times[name] || 0) + now - last; last = now; };
     const loader = await load(project, "gerbil-loader", "dist/compile.js"), tower = await load(project, "@mighty-gerbils/tower", "index.js");
-    const compile = file => loader.module.compile(file, { target: "wasm" });
+    const compile = await compilerOf(project, loader, options);
     took("start");
 
     // The app's modules, and those that they import
@@ -147,7 +159,7 @@ async function build(project, dist, options, read = new Set(), serving = false, 
         for (const source of [file, ...compiled.dependencies]) read.add(source);
         Object.assign(modules, compiled.scheme);
         names.set(compiled.id, file);
-        for (const other of compiled.dependencies) if (other.endsWith(".ss") && fs.existsSync(other)) queue.push(other);
+        for (const other of compiled.dependencies) if (other.endsWith(".ss") && fs.existsSync(other) && !(options.gxc && inside(options.std, other))) queue.push(other);
     }
     const entries = app.entries.map(file => Array.from(names).find(([, f]) => f === file)[0]);
     took("compile the modules");
@@ -340,7 +352,8 @@ async function serve(project, options, port, host) {
             const loader = await load(project, "gerbil-loader", "dist/compile.js"), dir = path.join(made, "../warm");
             fs.mkdirSync(dir, { recursive: true });
             fs.writeFileSync(path.join(dir, "warm.ss"), `(import :std/js)\n(export)\n(def (warm) (js-call (js-global "window") 'focus))\n`);
-            await loader.module.compile(path.join(dir, "warm.ss"), { target: "wasm", cache: false });
+            if (options.gxc) { await compilerOf(project, loader, options); await gxcs.get(project).warm(); }
+            else await loader.module.compile(path.join(dir, "warm.ss"), { target: "wasm", cache: false });
         } catch (e) { console.error(`gerbil web: the compiler is loaded at the first change: ${e.message}`); }
         console.log("ready for a change");
     };
@@ -412,6 +425,7 @@ for (let i = 0; i < args.length; i++) {
     else if (args[i] === "--port") port = Number(args[++i]);
     else if (args[i] === "--host") host = args[++i];
     else if (args[i] === "--sealed") options.sealed = true;
+    else if (args[i] === "--gxc") options.gxc = path.resolve(args[++i]);
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
     else project = args[i];
@@ -432,6 +446,8 @@ if (command === "preview") {
 for (const name of ["runtime", "std"])
     if (!options[name] && fs.existsSync(path.join(import.meta.dirname, name, name === "std" ? "js.ss" : "mop~0.scm")))
         options[name] = path.join(import.meta.dirname, name);
+// a trial: GERBIL_WEB_GXC is --gxc for the tests
+if (!options.gxc && process.env.GERBIL_WEB_GXC) options.gxc = path.resolve(process.env.GERBIL_WEB_GXC);
 if (command !== "build" && command !== "serve" || !options.runtime || !options.std) usage();
 project = path.resolve(project);
 if (!fs.existsSync(path.join(project, "index.html"))) { console.error(`gerbil web: there is no index.html in ${project}`); process.exit(1); }

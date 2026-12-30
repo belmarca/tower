@@ -66,3 +66,6 @@ other machines in (by default only this one). If you use Vite already, stay with
 nothing native runs. `GERBIL=directory sh cli/pack.sh OUT` packs `gerbil-web` for a try; it carries the Scheme sources of Gerbil's runtime and std
 until gerbil-scheme ships them (`--runtime`, `--std` name others). `test-web.mjs`, `test-serve.mjs`, `test-serve-safety.mjs` and
 `test-serve-edits.mjs` start what it made in Chromium.
+
+A trial: `--gxc DIR` (or `GERBIL_WEB_GXC`) compiles the modules with gxc as WebAssembly (`gxc.mjs`, `gxc-driver.ss`) instead of gerbil-scheme's compiler in JavaScript. DIR has `gxc.wasm`, `gxc.js`, `tower.js`,
+`snapshot.mjs`, `std-test-locks.js` and `lib/gerbil` (the compiled core). Its image is not packaged yet. It gives the same code but for generated numbers and layout.
