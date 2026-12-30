@@ -5,7 +5,7 @@
 (define %eval-lock (new-mutex))
 (define (%eval-arrive n)
   (if (not %eval-procedures)
-      (%call-with-mutex %eval-lock (lambda () (if (not %eval-procedures) (set! %eval-procedures (%eval-unit))))))
+      (%call-with-mutex %eval-lock (lambda () (if (not %eval-procedures) (set! %eval-procedures (apply %eval-unit '()))))))
   (vector-ref %eval-procedures n))
 (define (r7:eval . arguments) (apply (%eval-arrive 0) arguments))
 (define (r7:load . arguments) (apply (%eval-arrive 1) arguments))
