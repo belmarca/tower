@@ -17,7 +17,9 @@ cp "$here"/gambit*.s* "$tmp"; cd "$tmp" || exit 1
     echo "(##run-main (lambda () (gerbil-runtime-init! '(\"gerbil/runtime\")) (displayln \"hello\")))"
 } > two.scm
 options="--gambit two.scm --library $root/lib/ --wasm --no-eval --short-backtraces --small --backtraces separate"
-"$root/build/tower-r7rs" $options --no-function-names --cold-record -o record.wasm 2> log || { grep -v ': warning' log | head; exit 1; }
+# cold-keep.txt: procedures of (gambit) that this program does not mention. Without --keep the record would not have them, and they could not be
+# named cold, so that a program with `eval' would have them in its first file.
+"$root/build/tower-r7rs" $options --no-function-names --cold-record --keep "$here/cold-keep.txt" -o record.wasm 2> log || { grep -v ': warning' log | head; exit 1; }
 TOWER_PROFILE=$tmp/profile node "$root/runtime/wasm/tower.js" record.wasm > out || { cat out; exit 1; }
 # Every procedure as a list names it: the record file's section "profile", of which the run wrote those that ran.
 node -e 'const fs = require("node:fs"), m = new WebAssembly.Module(fs.readFileSync("record.wasm"));

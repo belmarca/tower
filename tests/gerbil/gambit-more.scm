@@ -70,6 +70,7 @@
 (define (|##flonum?| x) (flonum? x))
 (define (continuation-graft k f . arguments) (apply |##continuation-graft| k f arguments))
 (define (continuation-return k . l) (|##continuation-graft| k (lambda () (apply values l))))
+(define-same (|##continuation-return| continuation-return) (|##read| read))
 (define (between l separator) (if (or (null? l) (null? (cdr l))) l (cons (car l) (cons separator (between (cdr l) separator)))))
 (define (string-concatenate l . separator) (apply string-append (if (pair? separator) (between l (car separator)) l)))
 (define |##string-shrink!| string-shrink!)
@@ -110,6 +111,7 @@
 (define (r7-port port) (if (pair? port) (car port) (current-input-port)))
 (define (read-subu8vector v start end . port)         ; -> how many
   (let ((n (if (= start end) 0 (read-bytevector! v (r7-port port) start end)))) (if (eof-object? n) 0 n)))
+(define |##read-subu8vector| read-subu8vector)
 (define (write-subu8vector v start end . port) (write-bytevector v (if (pair? port) (car port) (current-output-port)) start end) (- end start))
 (define |##write-subu8vector| write-subu8vector)
 (define (read-substring s start end . port)         ; [port [need]]: does not wait for more than it needs
