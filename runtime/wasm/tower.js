@@ -52,6 +52,7 @@
             read: (fd, bytes) => { if (input === null) input = openInput(); return fs.readSync(input, bytes, 0, bytes.length, null); },
             write: (fd, bytes) => fs.writeSync(fd, bytes, 0, bytes.length),
             terminal: fd => process.getBuiltinModule("node:tty").isatty(fd),
+            idle: f => process.on("beforeExit", f),             // when nothing is left that could happen
         };
     }
 
@@ -705,6 +706,14 @@
             .then(all => WebAssembly.instantiate(host.module, all)).then(begin).catch(host.failed);
         return;
     }
+    // Nothing is left that could happen. A program that only waits for calls of procedures that JavaScript holds ends then; one that waits for anything else is stuck
+    if (host.idle) host.idle(() => {
+        if (!turns.again) return;
+        // Only the program's end may wait like this: before it, somebody waits for what cannot come any more, and 0 would hide that
+        if (functions.size && exports.lingers.value && !awaited()) exit(0);
+        host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n"));
+        exit(70);
+    });
     const module = new WebAssembly.Module(host.load(host.args[0])), later = importsFor(module);
     const instantiate = all => begin(new WebAssembly.Instance(module, all));
     if (!later) instantiate({ wasi_snapshot_preview1: system });

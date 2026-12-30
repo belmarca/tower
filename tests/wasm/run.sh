@@ -131,6 +131,13 @@ for engine; do
     if build/tower-compiler tests/wasm/js-events.scm --library lib/ --wasm -o "$tmp/events.wasm" && { timeout 60 node --expose-gc "$loader" "$tmp/events.wasm" 2>&1; echo "status $?"; } | same tests/wasm/js-events.out
     then echo "tests/wasm/js-events.scm, node: ok"; else echo "tests/wasm/js-events.scm, node: FAILED"; : >"$tmp/failed"; fi
 done
+# A program that waits for what cannot come is no good end, also while JavaScript holds one of its procedures
+for engine; do
+    [ "$engine" = node ] || continue
+    build/tower-compiler tests/wasm/js-stuck.scm --library lib/ --wasm -o "$tmp/stuck.wasm" || { echo "tests/wasm/js-stuck.scm: does not compile"; : >"$tmp/failed"; continue; }
+    got=$(timeout 60 node "$loader" "$tmp/stuck.wasm" 2>&1; echo "status $?")
+    case $got in "waiting"*"which has nothing left to do"*"status 70") echo "tests/wasm/js-stuck.scm, node: ok" ;; *) echo "tests/wasm/js-stuck.scm, node: FAILED"; echo "$got"; : >"$tmp/failed" ;; esac
+done
 # cond-expand (compilation-target ...): one program, both targets
 for engine; do
     [ "$engine" = node ] || continue

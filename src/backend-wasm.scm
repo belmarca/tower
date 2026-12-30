@@ -863,4 +863,6 @@
         (let* ((table (+ wasm-info-place (* 8 (array-size wasm-info)))) (functions (wasm-code-table data)))
           (set! wasm-globals (wasm-runtime-globals (+ table (* 8 functions)) end n wasm-info-place table functions))))
       (wasm-write port wasm-base data (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)) (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
+                                                                        ;; for the loader: has the program come to its end? see %js-linger
+                                                                        (if (pair? js-functions) (list (list "lingers" 3 (wasm-global-index 'lingers))) '())
                                                                         (if back (list (list "_back" 0 (wasm-function-index back))) '()))))))
