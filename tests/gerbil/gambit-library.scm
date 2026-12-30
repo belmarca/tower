@@ -36,7 +36,18 @@
 (define (subu8vector-move! from start end to at) (bytevector-copy! to at from start end))
 (define (|##subu8vector-move!| from start end to at) (bytevector-copy! to at from start end))
 (define (subu8vector-fill! v start end x) (bytevector-fill! v x start end))
-(define (u8vector-shrink! v n) (bytevector-copy v 0 n))        ; callers use the result: see string-shrink!
+
+;; Shorter in place: many callers go on with the object, and not with the result. The words that are left over become an object
+;; without pointers, as the runtime itself does it with the end of its regions (runtime/c/heap.c); the padding of bytes stays zero.
+(define-host (shrink-object! (x any) (n int)) any
+  (c "word *o = (word *)(x - 2), h = o[0]; long bytes = ((h >> 8) & 31) == 16, before = bytes ? ((h >> 16) + 7) / 8 : h >> 16, after = bytes ? (n + 7) / 8 : n;
+  if (bytes && n % 8) memset((char *)(o + 1) + n, 0, 8 - n % 8);
+  if (after < before) o[1 + after] = (word)((before - after - 1) * 8) << 16 | 16 << 8 | 0x0D;
+  o[0] = (h & 0xFFFF) | (word)n << 16; return x;"))
+(define (shrink! who v n length)
+  (if (not (and (exact-integer? n) (<= 0 n length))) (error (string-append who ": the length must be from 0 to the present one:") n))
+  (if (< n length) (shrink-object! v n) v))
+(define (u8vector-shrink! v n) (shrink! "u8vector-shrink!" v n (bytevector-length v)))
 (define (bytevector-fill! v x . range) (let ((end (if (and (pair? range) (pair? (cdr range))) (cadr range) (bytevector-length v)))) (let loop ((i (if (pair? range) (car range) 0))) (if (< i end) (begin (bytevector-u8-set! v i x) (loop (+ i 1)))))))
 (define-same (|##u8vector-shrink!| u8vector-shrink!) (|##string-shrink!| string-shrink!) (|##u8vector-append| bytevector-append) (u8vector-append bytevector-append)
   (u8vector-copy bytevector-copy) (u8vector-fill! bytevector-fill!))
@@ -49,7 +60,7 @@
 (define (vector-swap! v i j) (let ((x (vector-ref v i))) (vector-set! v i (vector-ref v j)) (vector-set! v j x)))
 (define (subvector v start end) (vector-copy v start end))
 (define (|##subvector-move!| from start end to at) (vector-copy! to at from start end))
-(define (vector-shrink! v n) (vector-copy v 0 n))
+(define (vector-shrink! v n) (shrink! "vector-shrink!" v n (vector-length v)))
 (define (substring-move! from start end to at) (string-copy! to at from start end))
 (define (string-contains s x . l) (|##string-contains| s x))
 (define (common-prefix same? a b n at) (let loop ((i 0)) (if (and (< i n) (same? (string-ref a (at a i)) (string-ref b (at b i)))) (loop (+ i 1)) i)))

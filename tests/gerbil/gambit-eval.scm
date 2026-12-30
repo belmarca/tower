@@ -97,7 +97,8 @@
   (let* ((relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
          (path (absolute (path-expand path origin))))
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
-(define current-directory (let ((start (path-append (getenv "PWD" "/") ""))) (make-parameter start (lambda (path) (if (eq? path start) path (path-normalize path))))))
+;; $PWD keeps the names of links, but it is that of the parent, if this has changed the directory only for us.
+(define current-directory (let ((start (let ((here (real-path ".")) (told (getenv "PWD" ""))) (path-append (if (and (> (string-length told) 0) (equal? (real-path told) here)) told here) "")))) (make-parameter start (lambda (path) (if (eq? path start) path (path-normalize path))))))
 (define (check-file ok? procedure path) (if (not ok?) (no-such-file procedure path)))
 (define-host (error-text (code int)) string (c "strerror(code)"))
 (define (check-system code procedure . arguments)          ; code: that of the system, 0 if all is well

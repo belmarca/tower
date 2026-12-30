@@ -24,7 +24,9 @@
 (define (|##char>=?| a b) (char>=? a b))
 (define (|##substring-move!| from start end to at) (string-copy! to at from start end))
 (define (subvector-move! from start end to at) (vector-copy! to at from start end))
-(define (string-shrink! s n) (substring s 0 n))     ; callers use the result
+(define (string-shrink! s n)        ; in place. A string of Tower is a record, whose field 1 has the characters: those of a copy
+  (if (< n (string-length s)) (|##vector-set!| s 1 (|##vector-ref| (string-copy s 0 n) 1)))
+  s)
 (define (number->string x . radix)       ; inexact ones as Gambit has them: .5 and 100. and 1e10
   (cond ((exact? x) (apply r7:number->string x radix))
         ((not (real? x))
