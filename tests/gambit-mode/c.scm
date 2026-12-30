@@ -38,3 +38,12 @@
 ;; As std/ffi asks for constants: without arguments, while the module is loaded.
 (define size (##c-code "___RESULT = ___FIX(sizeof(int));"))
 (show 8 (list size ((lambda () (##c-code "___RESULT = ___FIX(3);")))))
+;; The macros for f64vectors that std/number/flonum writes: the index is a fixnum object, the value a double.
+(define floats (f64vector 1. 2. 3.))
+(define (float-ref v i) (##c-code "___RESULT = ___F64BOX(___F64VECTORREF(___ARG1, ___ARG2));" v i))
+(define (float-set! v i x) (##c-code "___F64VECTORSET(___ARG1, ___ARG2, ___F64UNBOX(___ARG3));" v i x))
+(define (double-all! v n)
+  (##c-code "___WORD k = 0; while (k < ___INT(___ARG2)) { ___F64VECTORSET(___ARG1, ___FIX(k), ___F64VECTORREF(___ARG1, ___FIX(k)) * 2); ++k; } ___RESULT = ___FIX(k);" v n))
+(show 9 (float-ref floats 2))
+(show 10 (begin (float-set! floats 0 2.5) (f64vector-ref floats 0)))
+(show 11 (list (double-all! floats 3) floats))
