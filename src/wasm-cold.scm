@@ -382,6 +382,30 @@
     (wasm-run-todo!)
     (list bodies file-of needs-stub (cdr reach))))
 
+;; Which file has what of the data is decided before the data are complete. What is made or given a value later must not point where it may not:
+;; the first file's data and functions only into the first file's data, another file's only into those and into its own, which are there when it
+;; is. Else something is read before it is there, or never. Stops the build. words: of the data; others: words of the first file that are not among
+;; them; functions: all. split: of wasm-make-stubs!.
+(define (wasm-check-pointers! split words size others functions)
+  (define file-of (cadr split))
+  (define needs-stub (caddr split))
+  (define owner (make-vector size 0))
+  (define (check! from to what)
+    (if (and (< to size) (not (= (vector-ref owner to) 0)) (not (= (vector-ref owner to) from)))
+        (error "--cold or --files: something of one file points into the data of another" what from (vector-ref owner to))))
+  (define (word! w from)
+    (match w
+      (('pointer index tag array) (if (eq? array (image-data c-image)) (check! from index 'data)))
+      (_ #f)))
+  (for-each (lambda (r) (let loop ((i (car r))) (when (< i (cadr r)) (vector-set! owner i (cddr r)) (loop (+ i 1))))) (cadddr split))
+  (let loop ((i 0)) (when (< i size) (word! (vector-ref words i) (vector-ref owner i)) (loop (+ i 1))))
+  (for-each (lambda (w) (word! w 0)) others)
+  (for-each (lambda (f)
+              (let* ((i (wasm-function-index f)) (from (if (table-ref needs-stub i #f) 0 (table-ref file-of i 0))))    ; a stub is the first's
+                (for-each (lambda (r) (if (and (>= r wasm-base) (< r (+ wasm-base (* 8 size)))) (check! from (quotient (- r wasm-base) 8) (wasm-function-name f))))
+                          (table-ref wasm-refs-of i '()))))
+            functions))
+
 ;; (name kind index) ...: the first of each name.
 (define (wasm-distinct-exports l)
   (define seen (make-table))

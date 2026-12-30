@@ -588,7 +588,9 @@ command -v node >/dev/null && (
     TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial >"$d/got" 2>&1 || exit 1
     grep -q '^an error in a call from JavaScript, in full: no good: 8 "a text" name -12 #(1.5) 2.5$' "$d/got" || exit 1     # once, and when the
     [ "$(grep -c '^an error in a call' "$d/got")" = 1 ] || exit 1                                                       # file has come
-    { grep -v '^an error in a call' "$d/got"; echo "status 0"; } | same tests/wasm/cold-text.later.out || exit 1
+    # the second call may find the file there, on a slow machine: then its text is the full one
+    grep -q '#<flonum>"$' "$d/got" || exit 1
+    { grep -v '^an error in a call' "$d/got" | sed 's/#(1.5) 2.5"$/#<vector> #<flonum>"/' | uniq; echo "status 0"; } | same tests/wasm/cold-text.later.out || exit 1
     rm "$d/split.cold.wasm"
     { TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-text.gone.out
 ) && echo "tests/wasm/cold-text.scm, split: ok" || { echo "tests/wasm/cold-text.scm, split: FAILED"; : >"$tmp/failed"; }

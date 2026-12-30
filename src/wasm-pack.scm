@@ -73,9 +73,7 @@
   (for-each (lambda (w)
               (let ((record (* 8 (cadr w))))
                 (if (and (= (word record) #x3040D) (= (word (+ record 8)) #x55) (= (word (+ record 24)) 0) (= (bitwise-and (word (+ record 16)) 7) 2))
-                    (begin
-                      (if (not (= (file record) (file (pointer (+ record 16))))) (error "a symbol and its name are in different files"))
-                      (add! 2 record (pointer (+ record 16)))))))
+                    (add! 2 record (pointer (+ record 16))))))
             symbols)
   (set! wasm-packed-runs (make-vector files #f))
   (if (every null? (vector->list entries)) 0

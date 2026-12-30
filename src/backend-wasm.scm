@@ -1024,6 +1024,10 @@
           (('raw high low slot) (wasm-put-word! data high low))
           (n (wasm-put-word! data 0 n))))
       (for-each put-tree! trees)
+      (if split
+          (wasm-check-pointers! split (array-words array) (array-size array)
+                                (append all-symbols (map (lambda (i) (vector-ref (array-words wasm-info) i)) (iota (array-size wasm-info))))
+                                wasm-functions))
       (let ((end (+ wasm-base (* 8 (length trees)))) (n (length all-symbols)))
         (for-each (lambda (w) (put-tree! (wasm-word-tree w))) all-symbols)
         (set! wasm-info-place (+ end (* 8 n)))
