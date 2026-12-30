@@ -29,6 +29,8 @@ cat > "$work/src/compile.ss" <<END
           '("element.ss" "counter.ss" "todo.ss" "forms.ss" "sync.ss"))
 END
 (cd "$work/src" && unset GERBIL_BUILD_PREFIX && GERBIL_HOME="$work/js-home" GERBIL_LOADPATH="$work/out" "$GERBIL/build/bin/gxi" compile.ss)
+# std/js compiled for C makes each (js ...) of the app an error, and the app stops at its start (see the options in ../std.ss)
+! grep -q 'JavaScript is only in the js target' "$work/out/static/element.scm" || { echo "build.sh: FAILED, std/js was not compiled for the target js"; exit 1; }
 # A second app, of the package app: what js-import and import-js ask of it (imports/)
 rm -rf "$work/imports"; cp -r "$here/imports" "$work/imports"
 cat > "$work/imports/compile.ss" <<END

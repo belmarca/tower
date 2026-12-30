@@ -83,8 +83,9 @@ for-each:clause2
 (gambit)javascript-text*
 (gambit)join-group!
 (gambit)js-adapter
-(gambit)js-adapter/lambda 1/3 gambit-js.scm
-(gambit)js-adapter/lambda 3/3 gambit-js.scm
+(gambit)js-adapter/lambda 1/5 gambit-js.scm
+(gambit)js-adapter/lambda 2/5 gambit-js.scm
+(gambit)js-adapter/lambda 3/5 gambit-js.scm
 (gambit)%js:apply-foreign
 (gambit)js-apply-now
 (gambit)js-box-result
@@ -193,6 +194,7 @@ for-each:clause2
 (gambit)with-exception-catcher
 (gambit)with-exception-catcher/lambda 1/2 gambit-kernel.scm
 get-output-string
+%guarded
 %has-ended!
 %hash
 host-value?

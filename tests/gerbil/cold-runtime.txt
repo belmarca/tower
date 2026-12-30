@@ -359,9 +359,11 @@
 -(gambit)join-timeout-exception-arguments
 -(gambit)join-timeout-exception-procedure
 -(gambit)js-adapter
--(gambit)js-adapter/lambda 1/3 gambit-js.scm
--(gambit)js-adapter/lambda 2/3 gambit-js.scm
--(gambit)js-adapter/lambda 3/3 gambit-js.scm
+-(gambit)js-adapter/lambda 1/5 gambit-js.scm
+-(gambit)js-adapter/lambda 2/5 gambit-js.scm
+-(gambit)js-adapter/lambda 3/5 gambit-js.scm
+-(gambit)js-adapter/lambda 4/5 gambit-js.scm
+-(gambit)js-adapter/lambda 5/5 gambit-js.scm
 -(gambit)js-apply-now
 -(gambit)js-box-error
 -(gambit)js-box-failed
@@ -369,6 +371,7 @@
 -(gambit)js-call-function
 -(gambit)js-chain-length
 -(gambit)js-code
+-(gambit)js-field
 -(gambit)js-file-details
 -(gambit)js-file-details/lambda 1/4 gambit-js.scm
 -(gambit)js-file-details/lambda 2/4 gambit-js.scm
@@ -377,6 +380,7 @@
 -(gambit)js-function-of
 -(gambit)js-function-under
 -(gambit)js-message
+-(gambit)js-message/error-text
 -(gambit)js-number
 -(gambit)js-procedure
 -(gambit)js-procedure/lambda

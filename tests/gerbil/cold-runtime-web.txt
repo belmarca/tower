@@ -341,16 +341,19 @@
 -(gambit)join-timeout-exception?
 -(gambit)join-timeout-exception-arguments
 -(gambit)join-timeout-exception-procedure
--(gambit)js-adapter/lambda 2/3 gambit-js.scm
+-(gambit)js-adapter/lambda 4/5 gambit-js.scm
+-(gambit)js-adapter/lambda 5/5 gambit-js.scm
 -(gambit)js-box-error
 -(gambit)js-box-failed
 -(gambit)js-code
+-(gambit)js-field
 -(gambit)js-file-details
 -(gambit)js-file-details/lambda 1/4 gambit-js.scm
 -(gambit)js-file-details/lambda 2/4 gambit-js.scm
 -(gambit)js-file-details/lambda 3/4 gambit-js.scm
 -(gambit)js-file-details/lambda 4/4 gambit-js.scm
 -(gambit)js-message
+-(gambit)js-message/error-text
 -(gambit)js-processes
 -(gambit)js-request/numbers
 -(gambit)js-send/lambda 1/2 gambit-js.scm
@@ -659,7 +662,6 @@
 -%generate-digits
 -%go-to
 -%go-to/lambda
--%guarded
 -%guarded/lambda 1/5 control.scm
 -%guarded/lambda 2/5 control.scm
 -%guarded/lambda 3/5 control.scm

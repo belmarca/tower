@@ -55,7 +55,7 @@
 (define wasm-snapshot-saved
   '(argc who high dynamic thread gambit-beat open-end limit quiet alarms leaving turns polls ranked here root kept checkpoint-sp
     space spare size wanted collections live table slots known-symbols free-place free-place-end data-end symbols symbol-count
-    crowded back-sp back-hp inside depth base idle aside held descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
+    crowded back-sp back-hp inside depth base idle aside held lingers descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
 (define wasm-snapshot-reset '(wish since gambit-beat-at breathed long-breath))
 (define (wasm-packed-globals at) `((wasm-packed-at i ,at #f)))     ; the run of the static data that is not unpacked yet: see wasm-pack.scm
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
@@ -107,7 +107,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (not (js-bridged?)) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L 5) (long-breath L 0)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L 5) (long-breath L 0) (lingers i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
     (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 
@@ -1197,11 +1197,13 @@
      ;; Where the stack is after cutting it above the mark of k, or 0 if there is none.
      ($cut ((sp i) (k L)) "i" ((p i) (end i) (object L) (image i))
        (set p (i32.sub (global.get high) ,(wasm-address (wasm-field-of 'k 5))))
-       (if ,(wasm-both '(i32.ge_u p sp) '(i64.eq (i64.load 0 p) (code $mark)) '(i64.eq (i64.load 8 p) k)) ((return p)))
+       (if ,(wasm-both (if (js-bridged?) '(i32.eqz (global.get depth)) '(i 1)) '(i32.ge_u p sp) '(i64.eq (i64.load 0 p) (code $mark)) '(i64.eq (i64.load 8 p) k))
+           ((return p)))        ; inside a callback we look at every frame, for where it began
        (set p sp) (set end (global.get high))
        (loop search
          (block done (loop again
            (if (i32.ge_u (i32.add p (i 8)) end) ((br done)))
+           ,@(if (not (js-bridged?)) '() (js-staying))
            (if ,(wasm-both '(i64.eq (i64.load 0 p) (code $mark)) '(i64.eq (i64.load 8 p) k))
                ((if (i64.eqz object) ((return p)))
                 (set sp (global.get high))
@@ -1222,7 +1224,7 @@
             (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
        (set to (call $cut sp self))
        (if (i32.eqz to) (,(wasm-trap 'exit-over 'self '(l 5))))
-       ,@(if (not (js-bridged?)) '() (js-staying 'to))
+       ,@(if (not (js-bridged?)) '() (js-left 'to))
        (set sp to)
        (global.set dynamic ,(wasm-field-of 'self 2))
        ,(wasm-return-word 'x))
@@ -1230,7 +1232,7 @@
        (if (i64.eq ,(wasm-field-of 'k 1) (entry $continue)) (,@(if (not (js-bridged?)) '() (js-no-continuing)) (set to (call $install ,(wasm-field-of 'k 2))))
            ((set to (call $cut sp k))
             (if (i32.eqz to) (,(wasm-trap 'exit-over 'k '(l 5))))
-            ,@(if (not (js-bridged?)) '() (js-staying 'to))
+            ,@(if (not (js-bridged?)) '() (js-left 'to))
             (global.set dynamic ,(wasm-field-of 'k 2))))
        (global.set argc (i 0))
        (return_call $call-other to hp f))

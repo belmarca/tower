@@ -52,23 +52,39 @@
    (define-host (js-box-error (box js) (message string) (n int)) void
      (js "const t = globalThis.tower$text; box.failed = true; box.error = Object.defineProperty(new Error(message.trim()), 'scheme', { value: t.ref(n), writable: true, configurable: true });"))
    (define-host (js-apply-now (h int)) int calls-back (js "return globalThis.tower$text.apply(h);"))
+   ;; An exception of the procedure goes to JavaScript. guard, not with-exception-catcher: what leaves a dynamic-wind through that is a continuation,
+   ;; which a call from JavaScript cannot call; a guard only exits.
    (define (js-adapter procedure)
      (lambda (box)
-       (with-exception-catcher
-        (lambda (e)
-          (if (js-foreign? e)
-              (js-box-failed box (js-send (vector #t 0 e)))
-              (let ((n (hold e))) (js-box-error box (js-message e) n) (unpin n)))
-          #t)
-        (lambda ()
-          (let ((arguments (vector->list (js-send (vector #t 1 (js-box-arguments box))))))
-            (js-box-result box (js-send (vector #t 0 (apply procedure arguments))))
-            #t)))))
+       (guard (e (#t (if (js-foreign? e)
+                         (js-box-failed box (js-send (vector #t 0 e)))
+                         (let ((n (hold e))) (js-box-error box (js-message e) n) (unpin n)))
+                     #t))
+         (let ((arguments (vector->list (js-send (vector #t 1 (js-box-arguments box))))))
+           (js-box-result box (js-send (vector #t 0 (apply procedure arguments))))
+           #t))))
+   ;; A field of a structure by its name, or #f: so are message and irritants found in an error of Gerbil, which is an object of its class Error
+   (define (js-field x name)
+     (and (|##structure?| x)
+          (let up ((type (|##structure-type| x)) (all '()))       ; all: the fields of each type, the super type's first
+            (if type
+                (up (|##type-super| type) (cons (|##type-fields| type) all))
+                (let find ((all all) (before 1))
+                  (and (pair? all)
+                       (let ((fields (car all)))
+                         (let loop ((i 0))
+                           (cond ((= (* 3 i) (vector-length fields)) (find (cdr all) (+ before i)))
+                                 ((eq? (vector-ref fields (* 3 i)) name) (list (|##vector-ref| x (+ before i))))
+                                 (else (loop (+ i 1))))))))))))
+   ;; As Gerbil's std/js says it on Gambit's JavaScript: the message and the irritants of an error
    (define (js-message e)
      (let ((port (open-output-string)))
-       (if (error-object? e)
-           (begin (display (error-object-message e) port) (for-each (lambda (x) (write-char #\space port) (write x port)) (error-object-irritants e)))
-           (begin (display "raised: " port) (write e port)))
+       (define (error-text message irritants)
+         (display message port) (for-each (lambda (x) (write-char #\space port) (write x port)) irritants))
+       (let ((message (js-field e 'message)) (irritants (js-field e 'irritants)))
+         (cond ((error-object? e) (error-text (error-object-message e) (error-object-irritants e)))
+               ((and message irritants) (error-text (car message) (if (list? (car irritants)) (car irritants) '())))
+               (else (display "raised: " port) (write e port))))
        (get-output-string port)))
    ;; The same procedure gives the same function, as long as JavaScript holds it
    (define (js-function-of procedure)
