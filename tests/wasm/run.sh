@@ -377,6 +377,25 @@ command -v node >/dev/null && (
         timeout 60 $how "$d/split.wasm" x | same tests/gerbil/static-literals.out || exit 1
     done
 ) && echo "tests/gerbil/static-literals.scm: ok" || { echo "tests/gerbil/static-literals.scm: FAILED"; tail -n 5 "$tmp/static-literals/log"; : >"$tmp/failed"; }
+# Files of their own for units (--files): the same output as in one file, when they can be had at once and when waited for; with --cold, too, where
+# the second unit was not recorded; and without one of them an error
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/page-files; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/page-files.scm --library lib/ --wasm --files tests/wasm/page-files.files -o "$d/split.wasm" 2>"$d/log" &&
+        [ -s "$d/split.x.wasm" ] && [ -s "$d/split.y.wasm" ] &&
+        build/tower-r7rs tests/wasm/page-files.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" >/dev/null && grep -v 'main:two\|main:loop2' "$d/profile" >"$d/seen" &&
+        build/tower-r7rs tests/wasm/page-files.scm --library lib/ --wasm --files tests/wasm/page-files.files --cold "$d/seen" -o "$d/both.wasm" 2>>"$d/log" &&
+        [ -s "$d/both.y.cold.wasm" ] || exit 1
+    for f in split both; do
+        for how in "node $loader" "env TOWER_COLD_ASYNC=1 node $loader"; do
+            timeout 60 $how "$d/$f.wasm" | same tests/wasm/page-files.out || exit 1
+        done
+    done
+    rm "$d/split.y.wasm"
+    timeout 60 node "$loader" "$d/split.wasm" >/dev/null 2>"$d/err"; [ $? = 70 ] && grep -q 'cannot be loaded' "$d/err" || exit 1
+) && echo "tests/wasm/page-files.scm: ok" || { echo "tests/wasm/page-files.scm: FAILED"; tail -n 5 "$tmp/page-files/log"; : >"$tmp/failed"; }
 # A fetch of the second file that fails once: an error, and the next call fetches again. A page fetches it at once: a failure that nobody waits for is no error. With TOWER_LAZY it fetches when needed.
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

@@ -262,7 +262,8 @@ error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57
 call that JavaScript is given, only the profile can tell.
 
 So `--cold-record` notes which procedures run during a call from JavaScript (`!name` in the profile): those are never cold, even against a `-name`.
-Record the clicks and other events whose handlers are `sync`. One that was not recorded and finds the second file not there raises an error in its
+A handler runs only when something fails, so no recording sees it: with a `!` procedure the lambdas lexically in it stay too (not those of `%main`), and so does the
+error path as a whole, `raise`, `with-exception-catcher` and the handlers, what they call and the lambdas in all of these. Record the clicks and other events whose handlers are `sync`. One that was not recorded and finds the second file not there raises an error in its
 caller, so the event's own action still happens, and the console says which procedure was needed; the program goes on. What raises and reports
 errors is never cold.
 
@@ -283,6 +284,15 @@ round trip and the stubs' bytes behind one file, so record what every page does 
 The measurements below were made with the second file fetched at idle. The benchmark as a page, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7: one file 1,053,240
 bytes to the first render, 1,182 ms, second visit 448 ms; split 854,554 bytes, 1,100 ms, 440 ms; the first action that needs the second file 168 ms
 without the idle fetch and 4 ms with it (3 ms in one file). The corpus is synthetic.
+
+## Files by use (--files)
+
+`--files list` puts what only some modules need into files of their own beside the program: program.NAME.wasm. It is still one program with one
+digest, and calls are inlined across the files as within one. The list has lines `file NAME [after NAME ...]` and `unit ID NAME`. In the source,
+`(%gambit-unit "ID" form)` says which module `form` belongs to (tests/gerbil/modules.py will write it); every procedure made lexically in it is of
+that unit. A procedure of a unit without a line, and everything outside units, stays in the first file. So do symbols, keywords, and what two files
+both refer to. A call into a file that is not there loads it at once if it can, else the thread waits; `(%wasm-load-file bytes)` asks for one by name.
+With `--cold` the cold procedures of a file go into NAME.cold.
 
 ## What the JavaScript bridge needs (with step 3)
 
