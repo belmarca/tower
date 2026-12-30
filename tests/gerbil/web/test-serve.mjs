@@ -3,12 +3,17 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const [project, runtime, std, browser = "chromium"] = process.argv.slice(2);
 const source = path.join(project, "src/todo.ss"), original = fs.readFileSync(source, "utf8");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "serve."));
 const children = [];
+// ends a program with all that it started
+const stop = child => {
+    if (process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore" });
+    else try { process.kill(-child.pid, "SIGKILL"); } catch (e) { /* it has ended */ }
+};
 const start = (command, args) => {
     const child = spawn(command, args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
     children.push(child);
@@ -68,7 +73,7 @@ try { await run(); }
 catch (e) { console.log("FAILED: " + e.message); status = 1; }
 finally {
     fs.writeFileSync(source, original);
-    for (const child of children) try { process.kill(-child.pid, "SIGKILL"); } catch (e) { /* it has ended */ }
+    for (const child of children) stop(child);
     await pause(200);
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 });
 }

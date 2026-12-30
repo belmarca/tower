@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const [dist, browser = "chromium"] = process.argv.slice(2);
 // drive.js without the lines that start the program there: here main.js of dist does
@@ -13,10 +13,15 @@ const drive = fs.readFileSync(path.join(import.meta.dirname, "../webapp/drive.js
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json" };
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "web."));
 let child, over = false;
+// ends a program with all that it started
+const stop = child => {
+    if (process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore" });
+    else try { process.kill(-child.pid, "SIGKILL"); } catch (e) { /* it has ended */ }
+};
 const end = ok => {
     if (over) return;
     over = true;
-    try { process.kill(-child.pid, "SIGKILL"); } catch (e) { /* it has ended */ }
+    stop(child);
     setTimeout(() => { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 }); process.exit(ok ? 0 : 1); }, 200);
 };
 const server = http.createServer((request, response) => {
