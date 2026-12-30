@@ -114,11 +114,15 @@
 -%exact=
 -%exact>
 -%exact>=
+-exact:+
 -exact:=
 -exact:abs
+-%exact-and
 -exact:arithmetic-shift
 -exact:atan
+-exact:+:clause1
 -exact:=:clause1
+-exact:+:clause2
 -exact:<:clause2
 -exact:<=:clause2
 -exact:=:clause2
@@ -143,8 +147,10 @@
 -%exact-negative?
 -exact:number->string
 -exact:numerator
+-%exact-or
 -%exact-positive?
 -exact:remainder
+-exact:round
 -exact:sin
 -exact:sqrt
 -%exact-zero?
@@ -180,6 +186,7 @@
 -%flonum-power
 -%flonum->string
 -%folded-expansions
+-fold-left
 -%fold-text
 -for-each:clause1
 -for-each:clause3
@@ -194,7 +201,9 @@
 -%frames->string/lambda 1/2 errors.scm
 -%frames->string/lambda 2/2 errors.scm
 -%from-now
+-(gambit)all-bits-set?
 -(gambit)all-fields
+-(gambit)any-bits-set?
 -(gambit)a-port
 -(gambit)argument-text
 -(gambit)ascii-line!
@@ -202,6 +211,8 @@
 -(gambit)assoc:clause1
 -(gambit)assoc:clause2
 -(gambit)at
+-(gambit)between
+-(gambit)bitwise-merge
 -(gambit)brackets
 -(gambit)byte-at
 -(gambit)byte-port?
@@ -218,6 +229,7 @@
 -(gambit)condition-variable?
 -(gambit)condition-variable-broadcast!
 -(gambit)condition-variable-name
+-(gambit)cons*
 -(gambit)content-hash
 -(gambit)content-hash/mix
 -(gambit)content-hash/of
@@ -227,6 +239,9 @@
 -(gambit)##continuation-capture/lambda 3/3 gambit-control.scm
 -(gambit)##continuation-graft
 -(gambit)##continuation-graft/lambda
+-(gambit)copy-bit-field
+-(gambit)copy-bit-field/natural
+-(gambit)cpu-time
 -(gambit)current-thread-group
 -(gambit)datum-parsing-exception?
 -(gambit)datum-parsing-exception-kind
@@ -267,7 +282,23 @@
 -(gambit)expression-parsing-exception-parameters
 -(gambit)expression-parsing-exception-source
 -(gambit)expt
+-(gambit)f32vector-append
+-(gambit)f32vector-concatenate
+-(gambit)f32vector-copy
+-(gambit)f32vector-copy!
+-(gambit)f32vector-fill!
+-(gambit)f32vector-set
+-(gambit)f32vector-shrink!
+-(gambit)f32vector-swap!
 -(gambit)f64-bytes
+-(gambit)f64vector-append
+-(gambit)f64vector-concatenate
+-(gambit)f64vector-copy
+-(gambit)f64vector-copy!
+-(gambit)f64vector-fill!
+-(gambit)f64vector-set
+-(gambit)f64vector-shrink!
+-(gambit)f64vector-swap!
 -(gambit)file-exists-exception?
 -(gambit)file-exists-exception-arguments
 -(gambit)file-exists-exception-procedure
@@ -289,6 +320,38 @@
 -(gambit)heap-overflow-exception?
 -(gambit)hold
 -(gambit)host-problem?
+-(gambit)hv-append
+-(gambit)hv-check
+-(gambit)hv-concatenate
+-(gambit)hv-copy
+-(gambit)hv-copy!
+-(gambit)hv-copy!/lambda
+-(gambit)hv-copy/lambda
+-(gambit)hv-element
+-(gambit)hv-element/within
+-(gambit)hv-fill!
+-(gambit)hv-fill!/lambda
+-(gambit)hv-fill-range!
+-(gambit)hv-is?
+-(gambit)hv-join
+-(gambit)hv-length
+-(gambit)hv-make
+-(gambit)hv-move!
+-(gambit)hv-part
+-(gambit)hv-range
+-(gambit)hv-ref
+-(gambit)hv-ref!
+-(gambit)hv-set
+-(gambit)hv-shrink!
+-(gambit)hv-sub
+-(gambit)hv-sub-fill!
+-(gambit)hv-sub-fill!/lambda
+-(gambit)hv-sub/lambda
+-(gambit)hv-sub-move!
+-(gambit)hv-sub-move!/lambda
+-(gambit)hv-swap!
+-(gambit)hv-type
+-(gambit)hv-within
 -(gambit)identity
 -(gambit)integer-length
 -(gambit)integer-nth-root
@@ -357,6 +420,7 @@
 -(gambit)macro-readenv-script-line-set!
 -(gambit)macro-thread-end-condvar
 -(gambit)##make-delay-promise/lambda
+-(gambit)make-elements
 -(gambit)make-gambit-exception
 -(gambit)member
 -(gambit)member:clause1
@@ -398,6 +462,7 @@
 -(gambit)os-exception-procedure
 -(gambit)os:file-stat
 -(gambit)os:real-path
+-(gambit)out-of-range
 -(gambit)own-holder!
 -(gambit)##parameterize1
 -(gambit)path-directory
@@ -413,8 +478,11 @@
 -(gambit)plain-name
 -(gambit)port-instance-of?
 -(gambit)port-kind
+-(gambit)port-of
 -(gambit)primordial!
 -(gambit)##primordial-exception-handler
+-(gambit)##process-statistics
+-(gambit)process-times
 -(gambit)public-field
 -(gambit)put-labelled
 -(gambit)put-labelled/body
@@ -434,6 +502,7 @@
 -(gambit)range-exception-arg-id
 -(gambit)range-exception-arguments
 -(gambit)range-exception-procedure
+-(gambit)read-bytevector!
 -(gambit)read-char:clause1
 -(gambit)##read-datum-or-label
 -(gambit)##read-datum-or-label-or-none
@@ -441,11 +510,45 @@
 -(gambit)##read-line:clause5
 -(gambit)read-line-from
 -(gambit)##read-sharp-bang
+-(gambit)read-subu8vector
 -(gambit)read-text
 -(gambit)read-text/digits
 -(gambit)read-token
 -(gambit)read-token-by-character
+-(gambit)real-time
 -(gambit)##repl-exception-handler-hook
+-(gambit)s16vector-append
+-(gambit)s16vector-concatenate
+-(gambit)s16vector-copy
+-(gambit)s16vector-copy!
+-(gambit)s16vector-fill!
+-(gambit)s16vector-set
+-(gambit)s16vector-shrink!
+-(gambit)s16vector-swap!
+-(gambit)s32vector-append
+-(gambit)s32vector-concatenate
+-(gambit)s32vector-copy
+-(gambit)s32vector-copy!
+-(gambit)s32vector-fill!
+-(gambit)s32vector-set
+-(gambit)s32vector-shrink!
+-(gambit)s32vector-swap!
+-(gambit)s64vector-append
+-(gambit)s64vector-concatenate
+-(gambit)s64vector-copy
+-(gambit)s64vector-copy!
+-(gambit)s64vector-fill!
+-(gambit)s64vector-set
+-(gambit)s64vector-shrink!
+-(gambit)s64vector-swap!
+-(gambit)s8vector-append
+-(gambit)s8vector-concatenate
+-(gambit)s8vector-copy
+-(gambit)s8vector-copy!
+-(gambit)s8vector-fill!
+-(gambit)s8vector-set
+-(gambit)s8vector-shrink!
+-(gambit)s8vector-swap!
 -(gambit)same-graph?
 -(gambit)same-graph?/root
 -(gambit)same-graph?/same?
@@ -455,6 +558,8 @@
 -(gambit)send-to-process
 -(gambit)set-readenv-fold!
 -(gambit)set-thread-condvar!
+-(gambit)shrink!
+-(gambit)single
 -(gambit)##string=?
 -(gambit)##string-contains
 -(gambit)##string=?-hash
@@ -462,6 +567,7 @@
 -(gambit)string-suffix-by/lambda 1/3 gambit-more.scm
 -(gambit)string-suffix-by/lambda 2/3 gambit-more.scm
 -(gambit)string-suffix-by/lambda 3/3 gambit-more.scm
+-(gambit)string-swap!
 -(gambit)##string->utf8-length
 -(gambit)##structure
 -(gambit)##structure:clause1
@@ -475,6 +581,33 @@
 -(gambit)##structure:clause8
 -(gambit)##structure:clause9
 -(gambit)##structure-set!
+-(gambit)subf32vector
+-(gambit)subf32vector-fill!
+-(gambit)subf32vector-move!
+-(gambit)subf64vector
+-(gambit)subf64vector-fill!
+-(gambit)subf64vector-move!
+-(gambit)subs16vector
+-(gambit)subs16vector-fill!
+-(gambit)subs16vector-move!
+-(gambit)subs32vector
+-(gambit)subs32vector-fill!
+-(gambit)subs32vector-move!
+-(gambit)subs64vector
+-(gambit)subs64vector-fill!
+-(gambit)subs64vector-move!
+-(gambit)subs8vector
+-(gambit)subs8vector-fill!
+-(gambit)subs8vector-move!
+-(gambit)subu16vector
+-(gambit)subu16vector-fill!
+-(gambit)subu16vector-move!
+-(gambit)subu32vector
+-(gambit)subu32vector-fill!
+-(gambit)subu32vector-move!
+-(gambit)subu64vector
+-(gambit)subu64vector-fill!
+-(gambit)subu64vector-move!
 -(gambit)##symbol-hash
 -(gambit)table-by/lambda
 -(gambit)table-copy
@@ -506,6 +639,32 @@
 -(gambit)type-exception-type-id
 -(gambit)##type-name
 -(gambit)type-text
+-(gambit)u16vector-append
+-(gambit)u16vector-concatenate
+-(gambit)u16vector-copy
+-(gambit)u16vector-copy!
+-(gambit)u16vector-fill!
+-(gambit)u16vector-set
+-(gambit)u16vector-shrink!
+-(gambit)u16vector-swap!
+-(gambit)u32vector-append
+-(gambit)u32vector-concatenate
+-(gambit)u32vector-copy
+-(gambit)u32vector-copy!
+-(gambit)u32vector-fill!
+-(gambit)u32vector-set
+-(gambit)u32vector-shrink!
+-(gambit)u32vector-swap!
+-(gambit)u64vector-append
+-(gambit)u64vector-concatenate
+-(gambit)u64vector-copy
+-(gambit)u64vector-copy!
+-(gambit)u64vector-fill!
+-(gambit)u64vector-set
+-(gambit)u64vector-shrink!
+-(gambit)u64vector-swap!
+-(gambit)u8vector-set
+-(gambit)u8vector-shrink!
 -(gambit)unbound-global-exception?
 -(gambit)unbound-global-exception-variable
 -(gambit)unbound-os-environment-variable-exception?
@@ -526,6 +685,9 @@
 -(gambit)values:clause2
 -(gambit)values:clause3
 -(gambit)values:clause4
+-(gambit)vector-inc!
+-(gambit)##vector->list
+-(gambit)vector-set
 -(gambit)void
 -(gambit)wait-in!
 -(gambit)wait-in!/enter
@@ -535,6 +697,7 @@
 -(gambit)with-exception-catcher/lambda 2/2 gambit-kernel.scm
 -(gambit)with-returns
 -(gambit)word-run!
+-(gambit)wrapped
 -(gambit)write
 -(gambit)write-char
 -(gambit)write-char:clause1
@@ -575,6 +738,7 @@
 -%inexact-root
 -%input
 -%integer-
+-%integer-bits
 -%integer-divide
 -%integer-floor-divide
 -%integer-gcd
@@ -1089,6 +1253,7 @@
 -%queue-without
 -%queue-without/others
 -%quotient-part
+-r7:+
 -r7:=
 -r7:angle
 -r7:apply:clause2
@@ -1101,8 +1266,11 @@
 -r7:char-ci=?
 -r7:char-foldcase
 -r7:char-whitespace?
+-r7:+:clause1
 -r7:=:clause1
+-r7:+:clause2
 -r7:=:clause2
+-r7:+:clause3
 -r7:=:clause3
 -r7:close-port
 -r7:denominator
@@ -1163,6 +1331,7 @@
 -r7:uncaught/lambda 1/2 control.scm
 -r7:uncaught/lambda 2/2 control.scm
 -r7:utf8->string
+-r7:values
 -r7:vector-copy
 -r7:vector-copy!
 -r7:vector-fill!
@@ -1187,6 +1356,7 @@
 -%record-name
 -%rectangular
 -%rectangular-of
+-%reduce
 -%reduced-product
 -%reduce-large
 -%reduce-pair
@@ -1205,6 +1375,7 @@
 -%report-error/lambda
 -%report-failure
 -%report-thread-error
+-round
 -%same-class?
 -%same-class?/root
 -%same-number?
@@ -1232,6 +1403,15 @@
 -%skip!
 -spawn
 -spawn/lambda
+-(srfi 151)bitwise-and
+-(srfi 151)bitwise-and:clause1
+-(srfi 151)bitwise-and:clause2
+-(srfi 151)bitwise-and:clause3
+-(srfi 151)bitwise-ior
+-(srfi 151)bitwise-ior:clause1
+-(srfi 151)bitwise-ior:clause2
+-(srfi 151)bitwise-ior:clause3
+-(srfi 160 f64)list->f64vector
 -(srfi 1)car+cdr
 -(srfi 1)check-end
 -(srfi 1)drop

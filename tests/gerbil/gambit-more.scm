@@ -71,12 +71,6 @@
 (define (continuation-graft k f . arguments) (apply |##continuation-graft| k f arguments))
 (define (continuation-return k . l) (|##continuation-graft| k (lambda () (apply values l))))
 (define-same (|##continuation-return| continuation-return) (|##read| read))
-(define (f64vector-swap! v i j)
-  (let ((args (list v i j)))
-    (if (not (f64vector? v)) (raise-type-error 'F64VECTOR 'f64vector-swap! args 1))
-    (exact-integer 'f64vector-swap! i args 2) (if (not (< -1 i (f64vector-length v))) (apply out-of-range 2 'f64vector-swap! args))
-    (exact-integer 'f64vector-swap! j args 3) (if (not (< -1 j (f64vector-length v))) (apply out-of-range 3 'f64vector-swap! args))
-    (let ((x (f64vector-ref v i))) (f64vector-set! v i (f64vector-ref v j)) (f64vector-set! v j x))))
 (define (between l separator) (if (or (null? l) (null? (cdr l))) l (cons (car l) (cons separator (between (cdr l) separator)))))
 (define (string-concatenate l . separator) (apply string-append (if (pair? separator) (between l (car separator)) l)))
 (define |##string-shrink!| string-shrink!)
@@ -117,6 +111,7 @@
 (define (r7-port port) (if (pair? port) (car port) (current-input-port)))
 (define (read-subu8vector v start end . port)         ; -> how many
   (let ((n (if (= start end) 0 (read-bytevector! v (r7-port port) start end)))) (if (eof-object? n) 0 n)))
+(define |##read-subu8vector| read-subu8vector)
 (define (write-subu8vector v start end . port) (write-bytevector v (if (pair? port) (car port) (current-output-port)) start end) (- end start))
 (define |##write-subu8vector| write-subu8vector)
 (define (read-substring s start end . port)         ; [port [need]]: does not wait for more than it needs
