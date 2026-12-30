@@ -253,21 +253,6 @@ PROG
 ) >"$tmp/paths.said" 2>&1 && echo "tests/wasm: no directories of the build in the files: ok" ||
     { echo "tests/wasm: no directories of the build in the files: FAILED"; cat "$tmp/paths.said"; tail -n 5 "$tmp/paths.log"; : >"$tmp/failed"; }
 
-# --hashed-names: the files of a build are named by one digest, find each other, and NAME.json says what they are
-command -v node >/dev/null && (
-    unset TOWER_LANGUAGE
-    d=$tmp/hashed; mkdir -p "$d" &&
-        build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --backtraces separate --cold "$tmp/cold/profile" --hashed-names -o "$d/p.wasm" 2>"$tmp/hashed.log" || exit 1
-    main=$(sed -n 's/^{"program": "\([^"]*\)".*/\1/p' "$d/p.json"); h=${main%.wasm}
-    [ ! -e "$d/p.wasm" ] && [ -f "$d/$main" ] && [ -f "$d/$h.cold.wasm" ] && [ -f "$d/$h.debug" ] || { ls "$d"; exit 1; }
-    node "$loader" "$tmp/cold/one.wasm" all >"$d/want" 2>&1; want=$?
-    timeout 60 node "$loader" "$d/$main" all >"$d/got" 2>&1
-    [ $? = $want ] && cmp -s "$d/want" "$d/got" || { diff "$d/want" "$d/got"; exit 1; }
-    build/tower-r7rs tests/wasm/js-r7rs.scm --library lib/ --wasm --hashed-names -o "$d/js.wasm" 2>>"$tmp/hashed.log" || exit 1
-    main=$(sed -n 's/^{"program": "\([^"]*\)".*/\1/p' "$d/js.json")
-    [ -f "$d/${main%.wasm}.js" ] && { timeout 60 node "$loader" "$d/$main" 2>&1; echo "status $?"; } >"$d/got" && cmp -s "$d/got" tests/wasm/js-r7rs.out || { ls "$d"; head "$d/got"; exit 1; }
-) >"$tmp/hashed.said" 2>&1 && echo "tests/wasm: --hashed-names: ok" || { echo "tests/wasm: --hashed-names: FAILED"; cat "$tmp/hashed.said"; tail -n 5 "$tmp/hashed.log"; : >"$tmp/failed"; }
-
 # --level small: the same output, also with little memory; eval is left out if the program does not evaluate; later options override it
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
@@ -284,6 +269,18 @@ command -v node >/dev/null && (
     build tests/wasm/debug-file.scm --level small -o "$d/eval.wasm" && grep -q 'level small: eval stays' "$d/said" || { cat "$d/said"; exit 1; }
     { timeout 60 node "$loader" "$d/eval.wasm" 2>&1; echo "status $?"; } | sed 's/#-\{0,1\}[0-9]\{1,\}/#N/g' | same tests/wasm/debug-file.full.out || exit 1
     build tests/wasm/level-small.scm --level small --backtraces full -o "$d/full.wasm" && [ ! -e "$d/full.debug" ] || { echo "--backtraces full does not override"; exit 1; }
+    # a program for Gambit: every file that it includes counts, not only its own, and what none names is an error that says why
+    mkdir -p "$d/g/lib" && cp tests/gerbil/gambit*.s* "$d/g/" || exit 1
+    echo '(define (mod-run x) (eval x))' >"$d/g/lib/std__calc.scm"
+    printf '(include "lib/std__calc.scm")\n(display (mod-run (quote (+ 40 2))))(newline)\n' >"$d/g/uses.scm"
+    printf '(display ((##global-var-ref (string->symbol (string-append "ev" "al"))) 1))(newline)\n' >"$d/g/hidden.scm"
+    printf '(display "no eval")(newline)\n' >"$d/g/none.scm"
+    for p in uses hidden none; do
+        build/tower-r7rs --gambit "$d/g/$p.scm" --library lib/ --wasm --level small -o "$d/g/$p.wasm" 2>"$d/g/$p.said" || { grep -v ': warning' "$d/g/$p.said" | head; exit 1; }
+    done
+    grep -q 'eval stays in the program, which names it in std/calc (`eval' "$d/g/uses.said" && [ "$(timeout 60 node "$loader" "$d/g/uses.wasm" 2>&1)" = 42 ] || { grep -v ': warning' "$d/g/uses.said"; exit 1; }
+    ! grep -q 'level small' "$d/g/none.said" && [ $(wc -c <"$d/g/none.wasm") -lt $(wc -c <"$d/g/uses.wasm") ] && [ "$(timeout 60 node "$loader" "$d/g/none.wasm" 2>&1)" = "no eval" ] || exit 1
+    timeout 60 node "$loader" "$d/g/hidden.wasm" >"$d/g/hidden.out" 2>&1; [ $? != 0 ] && grep -q 'compiled with --no-eval, it cannot evaluate' "$d/g/hidden.out" || { cat "$d/g/hidden.out"; exit 1; }
     ! build/tower-r7rs tests/wasm/level-small.scm --level small --library lib/ -o "$d/native.c" 2>"$d/said" && grep -q 'is for --wasm' "$d/said" || { cat "$d/said"; exit 1; }
 ) >"$tmp/level.said" 2>&1 && echo "tests/wasm: --level small: ok" || { echo "tests/wasm: --level small: FAILED"; cat "$tmp/level.said"; : >"$tmp/failed"; }
 
@@ -400,6 +397,21 @@ command -v node >/dev/null && (
     timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
     [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
 ) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+# --hashed-names: the files of a build are named by one digest, find each other, and NAME.json says what they are
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/hashed; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --backtraces separate --cold "$tmp/cold/profile" --hashed-names -o "$d/p.wasm" 2>"$tmp/hashed.log" || exit 1
+    main=$(sed -n 's/^{"program": "\([^"]*\)".*/\1/p' "$d/p.json"); h=${main%.wasm}
+    [ ! -e "$d/p.wasm" ] && [ -f "$d/$main" ] && [ -f "$d/$h.cold.wasm" ] && [ -f "$d/$h.debug" ] || { ls "$d"; exit 1; }
+    node "$loader" "$tmp/cold/one.wasm" all >"$d/want" 2>&1; want=$?
+    timeout 60 node "$loader" "$d/$main" all >"$d/got" 2>&1
+    [ $? = $want ] && cmp -s "$d/want" "$d/got" || { diff "$d/want" "$d/got"; exit 1; }
+    build/tower-r7rs tests/wasm/js-r7rs.scm --library lib/ --wasm --hashed-names -o "$d/js.wasm" 2>>"$tmp/hashed.log" || exit 1
+    main=$(sed -n 's/^{"program": "\([^"]*\)".*/\1/p' "$d/js.json")
+    [ -f "$d/${main%.wasm}.js" ] && { timeout 60 node "$loader" "$d/$main" 2>&1; echo "status $?"; } >"$d/got" && cmp -s "$d/got" tests/wasm/js-r7rs.out || { ls "$d"; head "$d/got"; exit 1; }
+) >"$tmp/hashed.said" 2>&1 && echo "tests/wasm: --hashed-names: ok" || { echo "tests/wasm: --hashed-names: FAILED"; cat "$tmp/hashed.said"; tail -n 5 "$tmp/hashed.log"; : >"$tmp/failed"; }
+
 # The two files say what build they are: a second file of another build is refused, though it would link. With the digest in its name too.
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

@@ -20,6 +20,7 @@
 #     tower prog.scm -o prog --short-backtraces  backtraces show no variables: smaller
 #     tower prog.scm -o prog.wasm --wasm --backtraces full|separate|none
 #     tower prog.scm -o prog.wasm --wasm --hashed-names  prog.DIGEST.wasm and so on, named in prog.json
+#     tower prog.scm -o prog.wasm --wasm --level small  smaller for a browser: --small, names and eval left out (docs/BACKENDS.md)
 #     tower prog.scm -o prog.wasm --wasm --path-map OLD=NEW   files whose names start with OLD are named NEW... in what is made
 #                                      WebAssembly: what backtraces and the names of procedures need is in the program (full, the
 #                                      default), in prog.debug, fetched when first needed (separate, the default with --small), or nowhere

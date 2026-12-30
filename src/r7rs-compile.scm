@@ -515,8 +515,8 @@
       ;; --level small, a program for Gambit: whether to leave out eval must be known before anything is expanded, and Gerbil's runtime
       ;; mentions eval without needing it. So we look for the names in the program's own files.
       (if (and no-eval-if-unused? gambit-program? with-eval? (not wasm-eval-file) (not wasm-side-module))
-          (let ((found (mentions-eval path forms)))
-            (if found (say-eval-stays (car found) (cdr found))
+          (let ((found (files-that-evaluate path forms)))
+            (if (pair? found) (say-eval-stays found)
                 (begin (set! no-eval? #t)
                        (if (not (member "no-eval" %features)) (set! %features (cons "no-eval" %features)))))))
       ;; Without any import, everything is there.
@@ -528,7 +528,7 @@
       (let* ((items (expand-program forms main)) (evaluates? (and (or (not wasm-side-module) with-eval?) (uses-eval? items)))
              ;; --level small, a program in Scheme: here we know what it reaches.
              (decided (if (and no-eval-if-unused? (not gambit-program?) with-eval? (not wasm-eval-file) (not wasm-side-module))
-                          (if evaluates? (say-eval-stays "eval" path) (set! no-eval? #t))))
+                          (if evaluates? (say-eval-stays (list (cons "the program" "eval"))) (set! no-eval? #t))))
              (stubs? (and with-eval? no-eval? evaluates?))
              (later? (and wasm-eval-file evaluates?))                          ; --eval-on-demand: the program gets stubs
              ;; For that we need to know what eval.scm assigns, and in the second file we need only it.
@@ -622,22 +622,39 @@
     (replace-globals items new)))
 
 ;; Does the program refer to a procedure of lib/r7rs/eval.scm, itself or by a procedure of a library that it uses?
-;; (name . file) of the first mention of eval or load in the files of a program for Gambit, without those of Gerbil's runtime; or #f.
-(define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "load-module" "__load-module" "__eval")))
-(define (mentions-eval path forms)
-  (let file ((path path) (forms forms))
-    (let walk ((x forms))
-      (cond ((symbol? x) (and (memq x evaluating-names) (cons (symbol->string x) path)))
+;; The files of a program for Gambit that name eval or load, or ask for eval by its name: (module . name) of each. Every file that is included
+;; counts, those of libraries and packages, too, except the modules of Gerbil's runtime: they name these without needing them.
+(define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "eval-syntax" "load-module" "__load-module" "__eval")))
+(define (files-that-evaluate path forms)
+  (define found '())                     ; the last one first
+  (define (module-of file)               ; static/std__sugar.scm, gerbil/x~0.scm -> std/sugar, x
+    (let* ((name (substring file (string-length (directory-of file)) (string-length file)))
+           (end (or (string-search name "~0.scm") (string-search name ".scm") (string-length name))))
+      (let loop ((s (substring name 0 end)))
+        (let ((at (string-search s "__" 1)))
+          (if at (loop (string-append (substring s 0 at) "/" (substring s (+ at 2) (string-length s)))) s)))))
+  (define (file! path forms)
+    (define mention #f)
+    (define (mention! name) (if (not mention) (set! mention (symbol->string name))))
+    (define (walk x)
+      (cond ((symbol? x) (if (memq x evaluating-names) (mention! x)))
             ((not (pair? x)) #f)
-            ((eq? (car x) 'quote) #f)
-            ((and (memq (car x) '(include |##include|)) (pair? (cdr x)) (string? (cadr x)))
-             (let ((other (if (string-prefix? "/" (cadr x)) (cadr x) (string-append (directory-of path) (cadr x)))))
-               (and (not (string-search other "/gerbil/runtime/")) (file-exists? other)
-                    (file other (read-source-file other #f #t)))))
-            (else (or (walk (car x)) (walk (cdr x))))))))
-(define (say-eval-stays name file)
-  (write-string (string-append "level small: eval stays in the program, as " (mapped-path file) " names `" name
-                               "'; it is much larger with it (--no-eval leaves it out, and to evaluate is then an error)\n")
+            ;; a name that is data: what (##global-var-ref 'eval) is asked with
+            ((eq? (car x) 'quote) (if (and (pair? (cdr x)) (memq (cadr x) (list 'eval (string->symbol "##eval")))) (mention! (cadr x))))
+            ((and (memq (car x) (list 'include (string->symbol "##include"))) (pair? (cdr x)) (or (string? (cadr x)) (text? (cadr x))))
+             (let* ((name (if (text? (cadr x)) (text->utf8 (cadr x)) (cadr x)))
+                    (other (if (string-prefix? "/" name) name (string-append (directory-of path) name))))
+               (if (and (not (string-search other "/gerbil/runtime/")) (file-exists? other)) (file! other (read-source-file other #f #t)))))
+            (else (walk (car x)) (walk (cdr x)))))
+    (walk forms)
+    (if mention (set! found (cons (cons (module-of path) mention) found))))
+  (file! path forms)
+  (reverse found))
+(define (say-eval-stays files)           ; ((module . name) ...)
+  (define (first l n) (if (or (null? l) (= n 0)) "" (string-append (if (< n 5) ", " "") (car (car l)) " (`" (cdr (car l)) "')" (first (cdr l) (- n 1)))))
+  (write-string (string-append "level small: eval stays in the program, which names it in " (first files 5)
+                               (if (> (length files) 5) (string-append " and " (number->string (- (length files) 5)) " more") "")
+                               "; it is much larger with it (--no-eval leaves it out, and to evaluate is then an error)\n")
                 stderr))
 
 (define (uses-eval? items)
