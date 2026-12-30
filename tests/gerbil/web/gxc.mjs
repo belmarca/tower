@@ -24,7 +24,7 @@ function phaseOf(name) {
 export function createGxc({ dir, std, cache }) {
     dir = path.resolve(dir);
     const out = path.join(cache, "out"), noted = path.join(cache, "modules.json");
-    const image = digest(`${fs.statSync(path.join(dir, "gxc.wasm")).size} ${fs.statSync(path.join(dir, "gxc.wasm")).mtimeMs}`, fs.readFileSync(path.join(import.meta.dirname, "gxc-driver.ss")));
+    const image = digest(`${fs.statSync(path.join(dir, "gxc.wasm")).size} ${fs.statSync(path.join(dir, "gxc.wasm")).mtimeMs}`, ...["gxc-driver.ss", "gxc-paths.cjs"].map(name => fs.readFileSync(path.join(import.meta.dirname, name))));
     fs.mkdirSync(out, { recursive: true });
     fs.mkdirSync(path.join(cache, "warm/out"), { recursive: true });
     fs.writeFileSync(path.join(cache, "warm/w.ss"), "(export)\n(def (w x) x)\n");
@@ -99,8 +99,9 @@ export function createGxc({ dir, std, cache }) {
     const names = new Map();
     const oneName = file => {
         if (!fs.existsSync(file)) return file;
-        const true_ = fs.realpathSync(file);
-        if (!names.has(true_)) names.set(true_, file);
+        const true_ = fs.realpathSync(file), first = names.get(true_);
+        // (a first name that was a link may since lead elsewhere)
+        if (first === undefined || !fs.existsSync(first) || fs.realpathSync(first) !== true_) names.set(true_, file);
         return names.get(true_);
     };
     const info = async file => {
@@ -127,6 +128,7 @@ export function createGxc({ dir, std, cache }) {
         };
         const old = kept[file];
         let { id, imports } = old || {};
+        imports = imports?.map(oneName);
         let key = old && await keyOf(imports);
         if (!old || key !== old.key || !made(id).length) {
             try {

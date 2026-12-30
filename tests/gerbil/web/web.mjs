@@ -94,7 +94,7 @@ function digestOf(project, options, files) {
     if (options.gxc) {
         const stat = fs.statSync(path.join(options.gxc, "gxc.wasm"));
         add("gxc.wasm", `${stat.size} ${stat.mtimeMs}`);
-        for (const name of ["gxc.mjs", "gxc-driver.ss"]) add(name, read(path.join(import.meta.dirname, name)));
+        for (const name of ["gxc.mjs", "gxc-driver.ss", "gxc-paths.cjs"]) add(name, read(path.join(import.meta.dirname, name)));
     }
     for (const [name, file] of publicFiles(project)) add("public/" + name, read(file));
     for (const file of files) add(file, read(file));
@@ -180,7 +180,7 @@ async function build(project, dist, options, read = new Set(), serving = false, 
     took("start");
 
     // The app's modules, and those that they import
-    const app = appOf(project), modules = {}, names = new Map(), queue = [...app.entries], seen = new Set();
+    const app = appOf(project), modules = {}, names = new Map(), ids = new Map(), queue = [...app.entries], seen = new Set();
     read.add(app.script);
     while (queue.length) {
         const file = queue.shift();
@@ -190,9 +190,10 @@ async function build(project, dist, options, read = new Set(), serving = false, 
         for (const source of [file, ...compiled.dependencies]) read.add(source);
         Object.assign(modules, compiled.scheme);
         names.set(compiled.id, file);
+        ids.set(file, compiled.id);          // two names of one file have one id
         for (const other of compiled.dependencies) if (other.endsWith(".ss") && fs.existsSync(other) && !(options.gxc && inside(options.std, other))) queue.push(other);
     }
-    const entries = app.entries.map(file => Array.from(names).find(([, f]) => f === file)[0]);
+    const entries = app.entries.map(file => ids.get(file));
     took("compile the modules");
 
     // Gerbil's own Scheme: its runtime as it lies there, and a module of std compiled when it is first asked for
