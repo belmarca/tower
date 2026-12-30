@@ -18,6 +18,7 @@
 ##make-continuation
 ##meta-info
 ##namespace
+##os-device-release-fd! only a process with file descriptors gives one up (:std/os/device)
 ##os-executable-path
 ##raise-os-exception
 ##read-subu8vector

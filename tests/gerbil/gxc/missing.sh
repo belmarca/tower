@@ -19,8 +19,9 @@ grep -q '^PROBED$' "$work/said" || { echo "missing.sh: the image did not answer"
 # those that are there only to say that they are not
 sed -n '/^(define-missing/,$p' "$here/../gambit-missing.scm" | grep -o '(|##[^|]*|' | tr -d '(|' | sort -u > "$work/stubs"
 { grep '^##' "$work/said"; comm -12 "$work/called" "$work/stubs"; } | sort -u > "$work/missing"
+# a line of the list is a name, and after it, if it helps, why it may be missing
 touch "$here/known-missing.txt"
-new=$(sort -u "$here/known-missing.txt" | comm -23 "$work/missing" -)
-if [ -n "$new" ] && [ -n "$UPDATE" ]; then sort -u "$work/missing" "$here/known-missing.txt" -o "$here/known-missing.txt"
+new=$(sed 's/ .*//' "$here/known-missing.txt" | sort -u | comm -23 "$work/missing" -)
+if [ -n "$new" ] && [ -n "$UPDATE" ]; then echo "$new" | sort -u - "$here/known-missing.txt" -o "$here/known-missing.txt"
 elif [ -n "$new" ]; then echo "missing.sh: FAILED: called by this Gerbil, not in the image, and not in known-missing.txt:"; echo "$new"; exit 1; fi
 echo "missing.sh: ok, $(wc -l < "$work/missing") names that are called are not in the image, all known"
