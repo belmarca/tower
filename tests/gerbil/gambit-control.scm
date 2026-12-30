@@ -35,10 +35,17 @@
 ;; ---- Exceptions of Gambit: a kind and fields. Conditions of Tower are translated when somebody asks.
 (define-record-type gambit-exception (new-exception kind fields) gambit-exception? (kind exception-kind) (fields exception-fields))
 ;; Gambit's own procedures that raise, which code that is shared with other back ends calls (Gernel's kernel leaves): a handler may return
+;; As Gambit's, they leave #!absent out of the arguments that they report, and arg-id still counts it. Gambit does that in the list
+;; that it is given; the caller's list stays here as it is.
+(define (%gambit-present arguments)
+  (if (memq (|##absent-object|) arguments)
+      (let loop ((l arguments))
+        (cond ((null? l) '()) ((eq? (car l) (|##absent-object|)) (loop (cdr l))) (else (cons (car l) (loop (cdr l))))))
+      arguments))
 (define (|##raise-type-exception| arg-id type-id procedure arguments)
-  (raise-continuable (make-gambit-exception 'type-exception 'arg-id arg-id 'type-id type-id 'procedure procedure 'arguments arguments)))
+  (raise-continuable (make-gambit-exception 'type-exception 'arg-id arg-id 'type-id type-id 'procedure procedure 'arguments (%gambit-present arguments))))
 (define (|##raise-range-exception| arg-id procedure . arguments)
-  (raise-continuable (make-gambit-exception 'range-exception 'arg-id arg-id 'procedure procedure 'arguments arguments)))
+  (raise-continuable (make-gambit-exception 'range-exception 'arg-id arg-id 'procedure procedure 'arguments (%gambit-present arguments))))
 
 (define (|##eof-object|) (eof-object))
 

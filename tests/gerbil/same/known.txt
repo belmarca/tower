@@ -274,3 +274,6 @@
 (read-all (open-input-string "1 2") 5) => exception: (Argument 2) PROCEDURE expected | (read-all #<input-port #N (string)> 5)
 (read-all (open-output-string)) => exception: (Argument 1) Object INPUT PORT expected | (read-all #<output-port #N (string)>)
 (read-all (open-output-string) list) => exception: (Argument 1) Object INPUT PORT expected | (read-all #<output-port #N (string)> '#<procedure #N list>)
+
+; ##raise-type-exception and ##raise-range-exception report a list without #!absent. Gambit takes it out of the list that it was given; ours makes another one.
+(let ((l (list 2 1 (##absent-object)))) (with-exception-catcher seen (lambda () (##raise-type-exception 3 'number car l))) (length l)) => 3
