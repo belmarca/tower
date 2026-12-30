@@ -613,7 +613,8 @@
             result: id => keep(done(id)),
         };
     })();
-    // The bindings of an import-js that a link step left to whoever starts the program: the option `imports`, { "module id": { from: bindings } }
+    // What an import-js asks for, where a link step left it to whoever starts the program: the option `imports`, { "module id": { from: the module } },
+    // the module as import(from) would give it
     G.tower$imports = (module, from) => {
         const names = host.imports && host.imports[module];
         if (names && Object.prototype.hasOwnProperty.call(names, from)) return names[from];

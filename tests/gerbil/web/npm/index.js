@@ -74,14 +74,20 @@ async function loadCompiler() {
     return createCompiler({ compilerWasm: fs.readFileSync(at("compiler.wasm")), libraryFiles, options: { gambit: true, level: "small", hashedNames: true } });
 }
 
-export async function link({ modules, entries, library }) {
+// keep: a directory that gets what the compiler is given, to compile it with native tools as well
+export async function link({ modules, entries, library, keep }) {
     const found = await collect(modules, entries, library), linked = await runLinker(found, entries);
     const { warnings, errors } = linked, manifest = JSON.parse(linked.manifest);
     const nothing = { files: [], manifest, preload: [], imports: [], warnings, errors };
     if (errors.length) return nothing;
     const inputs = { "cold.txt": fs.readFileSync(at("cold.txt")) };
-    for (const [id, text] of found) inputs["in/" + id + ".scm"] = text;       // what the program includes
+    for (const { name, module } of linked.includes) inputs[name] = found.get(module);
     if (linked.files) inputs["app.files"] = linked.files;
+    if (keep)
+        for (const [name, text] of Object.entries({ "app.scm": linked.program, ...inputs })) {
+            fs.mkdirSync(path.dirname(path.join(keep, name)), { recursive: true });
+            fs.writeFileSync(path.join(keep, name), text);
+        }
     const made = await (await (compiler ||= loadCompiler())).compile(linked.program,
         { name: "app", files: inputs, coldList: "cold.txt", ...(linked.files && { fileList: "app.files" }) });
     const said = made.diagnostics.map(d => ({ module: d.file ?? null, importer: null, message: d.message, severity: d.severity }));

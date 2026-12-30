@@ -195,6 +195,9 @@
                        (join (map (lambda (e) (string-append "[" (car e) "]: " (cdr e))) each) ", "))))
     (string-append "/*tower-import\n" declaration "\nexport const " name " = () => ({ " bindings " });\n*/ tower$imported." name)))
 
+;; a JSON string without `@', which a JavaScript text of gxc reads in pairs
+(def (no-at s) (join (split s #\@) "\\u0040"))
+
 (def (quoted s)                          ; a Scheme string
   (let (out (open-output-string))
     (write-char #\" out)
@@ -223,6 +226,8 @@
 ;; roots: the modules that the app starts with. std-roots: of std, what starts too, ("std/js") when std is linked here. runtime: see above.
 ;; files?: put what only imports need into files of their own; merge: the smallest size of a file that several imports share.
 ;; locate: (module path) -> the path to write for an import-js, for tower's own import-js as modules.py does; #f: see `imports' of the result.
+;; A module given as text alone is included too, under the name modules/id.scm, and ("includes" . ((name . id) ...)) says which: the caller gives
+;; tower those files. Never is such a text put into the program as it is: what it declares would hold for all that follows.
 ;; The result is an alist: ("program" . text) ("files" . text or #f) ("manifest" . ((id file ...) ...)) ("imports" . (#(module from names file) ...), file #f: the first one)
 ;; ("warnings" . ...) ("errors" . ...), a warning or error as (module importer message), importer #f for a root.
 (def (link-program modules: modules roots: roots std-roots: (std-roots '("std/js")) runtime: (runtime runtime-modules)
@@ -250,7 +255,7 @@
             (when (and (not (hash-get seen name)) (has? name))
               (hash-put! seen name #t)
               (let* ((u (lookup name)) (l (loads (unit-text-text u))))
-                (when (null? l) (set! files (cons u files)))
+                (when (null? l) (set! files (cons name files)))
                 (for-each (lambda (other)
                             (cond ((equal? (car (split other #\~)) module) (visit other))
                                   ((and (has? other) (not (member other needs))) (set! needs (cons other needs)))))
@@ -258,7 +263,7 @@
           (let (result (cons (reverse files) (reverse needs)))
             (hash-put! all-parts module result)
             result))))
-  (def (texts module) (map unit-text-text (car (parts module))))
+  (def (texts module) (map (lambda (id) (unit-text-text (lookup id))) (car (parts module))))
 
   ;; the module that (js-import path) in this module means
   (def (imported module path)
@@ -290,7 +295,7 @@
 
   (def runtime-units
     (filter identity
-            (map (lambda (id) (or (lookup id)
+            (map (lambda (id) (or (and (lookup id) id)
                                   (begin (set! errors (cons [id #f "Gerbil's runtime: this module is missing"] errors)) #f)))
                  runtime)))
   (def start (reach (map (cut cons <> #f) (append std-roots roots))))
@@ -397,29 +402,37 @@
                                         (let (name (string-append "i" (number->string import-count)))
                                           (set! import-count (+ import-count 1))
                                           (static-import name (if (or (begins? from "./") (begins? from "../")) (locate module from) from) names))
-                                        (string-append "() => globalThis.tower$imports(" (json-string module) ", " (json-string from) ")")))
+                                        ;; the option `imports' gives what import(from) would: one module may ask for it more than once, in both forms
+                                        (let (call (string-append "globalThis.tower$imports(" (no-at (json-string module)) ", " (no-at (json-string from)) ")"))
+                                          (string-append "() => " (if (equal? names "*") (string-append "({ \"*\": " call " })") call)))))
                               (set! t (append t (list (cons code new)))))))
                         (descriptors module))
               (unique-keys t))))
       (cond ((and (not late?) (null? replacements))
-             (for-each (lambda (u) (include-or-text u)) (car found)))
+             (for-each include-module (car found)))
             (else
              (line "(%gambit-module " (quoted module) " "
                    (cond ((and late? (hash-get unit module)) (quoted module)) (late? "#t") (else "#f"))
                    " (" (join (map quoted (filter (cut hash-get late <>) (cdr found))) " ") ")"
                    " (" (join (map (lambda (r) (string-append "(" (quoted (car r)) " " (quoted (cdr r)) ")")) replacements) " ") ")")
-             (for-each (lambda (u) (line (unit-text-text u))) (car found))
+             (for-each (lambda (id) (line (unit-text-text (lookup id)))) (car found))
              (line ")")))))
   (def (unique-keys l)                   ; as a dict: the first place of a key, the last value
     (let loop ((l l) (done []))
       (if (null? l) done
           (let (old (assoc (caar l) done))
             (loop (cdr l) (if old (map (lambda (e) (if (eq? e old) (car l) e)) done) (append done (list (car l)))))))))
-  (def (include-or-text u)
-    (if (unit-text-file u) (line "(include " (quoted (unit-text-file u)) ")") (line (unit-text-text u))))
+  (def includes [])                      ; (name . id), of the modules given as text alone, latest first
+  (def (include-module id)
+    (let* ((u (lookup id))
+           (file (or (unit-text-file u)
+                     (let (name (string-append "modules/" id ".scm"))
+                       (set! includes (cons (cons name id) includes))
+                       name))))
+      (line "(include " (quoted file) ")")))
 
   (when (null? errors)
-    (for-each include-or-text runtime-units)
+    (for-each include-module runtime-units)
     (when (ormap (lambda (m) (or (pair? (targets m)) (pair? (descriptors m)))) (append start deferred))
       (line "(include \"gambit-modules.scm\")"))
     (when imports-something?
@@ -442,6 +455,7 @@
                  (join (map (lambda (m) (string-append "unit " m " " (hash-get unit m) "\n")) (sort (hash-keys unit) string<?)) "")))))
    (cons "manifest" root-files)
    (cons "imports" (reverse imports))
+   (cons "includes" (reverse includes))
    (cons "warnings" (reverse warnings))
    (cons "errors" (reverse errors))])
 
@@ -470,6 +484,7 @@
                                               (let (n (vector-ref v 2)) (if (equal? n "*") "\"*\"" (arr (map str n))))
                                               ",\"file\":" (str (vector-ref v 3)) "}"))
                              (get "imports")))
+   ",\"includes\":" (arr (map (lambda (e) (string-append "{\"name\":" (str (car e)) ",\"module\":" (str (cdr e)) "}")) (get "includes")))
    ",\"warnings\":" (arr (map message (get "warnings")))
    ",\"errors\":" (arr (map message (get "errors")))
    "}"))
