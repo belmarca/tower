@@ -24,6 +24,8 @@ if [ "$BROWSER" = webkit ] || [ "$BROWSER" = safari ] || command -v "$BROWSER" >
     late "the web app, left while its second file comes," HUNT_LEAVE=1 HUNT_DELAY=3000
     page=imports; late "files of imports that are late, one not to be had at once," HUNT_FAIL=1 HUNT_DELAY=300
     cmp -s "$work/page" "$here/imports.out" || { cat "$work/page"; exit 1; }
+else
+    echo "skipped: no browser (the web app in a page)"
 fi
 # The app's start waits for no second file, with our list and with an older one of what ran
 GERBIL=$GERBIL GERBIL_DOC=$GERBIL_DOC sh "$here/../web-start.sh" check || [ $? = 3 ]

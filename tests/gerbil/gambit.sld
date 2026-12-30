@@ -23,7 +23,7 @@
     |##structure-ref| |##structure-set!| |##direct-structure-ref| |##direct-structure-set!| |##unchecked-structure-ref| |##unchecked-structure-set!| values
     call-with-values |##values?| equal? force |##make-delay-promise| make-table table? table-ref table-set! table-length table-for-each table-search table-copy
     table-merge table-merge! table->list list->table make-parameter |##parameterize1| call/cc call-with-current-continuation |##continuation-capture|
-    continuation-capture |##continuation-graft| |##continuation-next| |##continuation-last| display-continuation-backtrace |##raise| |##with-exception-handler|
+    continuation-capture |##continuation-graft| |##continuation-next| |##continuation-last| display-continuation-backtrace |##raise| |##with-exception-handler| |##with-exception-catcher|
     current-exception-handler make-gambit-exception exception-kind? exception-field macro-exception? |##raise-wrong-number-of-arguments-exception|
     |##raise-expression-parsing-exception| |##default-display-exception| |##display-exception-in-context| |##display-exception-hook-set!|
     |##primordial-exception-handler-hook-set!| |##repl-exception-handler-hook| |##primordial-exception-handler| |##thread-end-with-uncaught-exception!| |##repl|
@@ -91,7 +91,7 @@
     |##u64vector?| |##u64vector| |##make-u64vector| |##u64vector-length| |##u64vector-ref| |##u64vector-set!| |##list->u64vector| |##u64vector->list|
     fxarithmetic-shift-right |##fxarithmetic-shift-right| |##fxarithmetic-shift-left| |##fxeven?| |##fxodd?| subu8vector |##subu8vector| |##u8vector-copy|
     u8vector-append |##u8vector-append| list->u8vector u8vector->list subu8vector-move! |##subu8vector-move!| substring-move! subvector bit-set? |##port-name|
-    |##port-name->container| |##make-filepos| |##make-locat| |##string-copy| |##string->number| |##string-downcase| |##string-upcase| |##string->list|
+    |##port-name->container| |##make-filepos| |##position->filepos| |##make-locat| |##string-copy| |##string->number| |##string-downcase| |##string-upcase| |##string->list|
     |##string-ci=?| |##string>?| |##string<=?| |##string>=?| |##integer->char| |##char<?| |##char>?| |##char-ci=?| |##char-upcase| |##char-downcase|
     member assoc |##char-foldcase| |##assoc| |##assq| |##assv| |##member| |##memv| |##reverse| |##map| |##for-each| |##list->vector| |##vector-copy| |##set-box!|
     |##fxnegative?| |##fxmin| |##u8vector?| |##u8vector-ref| |##u8vector-set!| |##vector-index?| |##u8vector-index?| |##string-index?| |##subvector-move!| |##f64vector?| |##f64vector-length| |##call-with-values|

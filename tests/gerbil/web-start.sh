@@ -33,6 +33,26 @@ check)
     # what ran, without procedures that lib/cold-starts.txt has to stand in for
     grep -v '(gambit)directory-parameter$\|(gambit)js-procedure/lambda' ran > older
     check old older "a list of what ran, recorded before some procedures were there"
-    echo "the start of a web app: ok, no waits" ;;
+    echo "the start of a web app: ok, no waits"
+    # The same program is split the same, however its source is laid out (other-layout.py, on each included file). A number that stood for a
+    # description was taken for an address, and as they fell out, data stayed in the first file that only the second needs, among them once a
+    # JavaScript text of 4K for child processes. A program as large as this one has such numbers. Its first file was 1,200 bytes apart then.
+    mkdir moved; : > moved.scm; n=0
+    while IFS= read -r line; do
+        case $line in
+        '(include "/'*) n=$((n + 1)); f=${line#'(include "'}; f=${f%'")'}; mkdir "moved/$n"; to=moved/$n/${f##*/}  # --cold's list knows files by name
+            python3 -I "$here/other-layout.py" "$f" > "$to"; echo "(include \"$to\")" >> moved.scm ;;
+        *) printf '%s\n' "$line" >> moved.scm ;;
+        esac
+    done < app.scm
+    [ $n -gt 10 ] || fail "layout: found only $n included files"
+    small() { "$root/build/tower-r7rs" --gambit app.scm --library "$root/lib/" --wasm --no-eval --level small --cold "$here/cold-runtime-web.txt" \
+        -o "$1.wasm" 2> "$1.log" || { grep -v ': warning' "$1.log" | head; fail "no build"; }; }
+    small as-is
+    mv app.scm app.as-is; mv moved.scm app.scm; small moved; mv app.as-is app.scm
+    ! grep -q "node:child_process')" as-is.wasm || fail "the text for child processes is in the first file"
+    apart=$(($(wc -c < as-is.wasm) - $(wc -c < moved.wasm)))
+    [ "${apart#-}" -lt 400 ] || fail "the first file of the app differs by $apart bytes with the layout of its source"
+    echo "the split of a web app, whatever its layout: ok ($apart bytes apart)" ;;
 *) fail "usage: web-start.sh record [OUT] | check" ;;
 esac

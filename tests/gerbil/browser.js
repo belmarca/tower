@@ -74,7 +74,8 @@ async function open(browser, url, { clicks = false } = {}) {
         await send("browsingContext.navigate", { context, url, wait: "none" });
         if (clicks) stop = repeat(() => send("input.performActions", { context, actions: [mouse] }));
     } else {
-        start(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking",
+        // As root, as in a container on a runner, Chromium starts only without its sandbox
+        start(browser, [...(process.getuid && process.getuid() === 0 ? ["--no-sandbox"] : []), "--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking",
             "--disable-dev-shm-usage", "--remote-debugging-port=0", "--user-data-dir=" + profile, clicks ? "about:blank" : url]);
         if (clicks) {
             const port = await until("say its port", () => fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]);

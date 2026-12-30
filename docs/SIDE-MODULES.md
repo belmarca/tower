@@ -214,6 +214,9 @@ One program in two files. `--cold-record` makes a program that notes which proce
 `--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
 that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. A list of such lines alone says what is cold, and everything else is hot: what a library knows of all programs that are built on it. `tests/gerbil/cold-runtime.txt` is one for Gerbil's runtime and our (gambit): what a program of two lines does not call (`GERBIL=directory make gerbil-cold-list` writes it anew). A web app's start runs more of the runtime; `cold-runtime-web.txt` is the list for it. A list's names have none of the numbers that gxc and the compiler make, so another build of the program keeps them; `name 2/5 file.scm` is the second of five procedures of one name from that file. Where the program has another number of them, the one of the list may be any of those as far from its place as the numbers differ, and these are all taken as it says; the build says so. A list of before has no file and, older still, the lambdas of the top level with their numbers: it is read too, and the names that gxc numbered say how far those numbers have moved. Names of the list that the program does
 
+A build removes the files that the build before left beside its first file and that it does not write itself, those that carry that build's digest, and
+warns of files of older builds of the same name. It touches no other file.
+
 A big constant table of the top level that nothing assigns, say one of `lib/r7rs/unicode.scm` or a vector of yours, would stay in the first file, as the top level gives the variable its value. With `--cold` and `--no-eval` the compiler makes it a procedure that is not inlined, named as the variable, unless the list says that it is read at a start: then the data go to the second file unless something of the first one needs them. Reading such a table costs a call, so float functions in two files are up to 30% slower; one file and the C back end are as before.
 not have mean that it is stale: the build says how many of how many, with the first of them, goes on with the others, and is an error only if
 it has none of them.
@@ -248,16 +251,23 @@ it is opened, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7, the secon
 **eval on demand.** A program built without `--no-eval`, split by a profile of a run that never evaluates, has the evaluator in the second file, and
 `eval` works as ever. What it costs today is in the first file: names, texts and data of the library. The small app above, brotli: 1,649 KB first
 against 681 with `--no-eval` (second 961 against 442), start 107 against 77 ms in node, 101 against 82 MB; in chromium as above, first render 1,039
-against 573 ms, the first `eval` 534 ms (45 ms with `coldAtIdle`), the next under 1 ms. A page refuses to make an instance of more than 8 MB at once,
-so there a call from JavaScript that cannot wait needs the second file to be there already.
+against 573 ms, the first `eval` 534 ms (45 ms with `coldAtIdle`), the next under 1 ms. Chromium refuses to compile more than 8 MB at once in a page,
+so there a call from JavaScript that cannot wait needs such a second file to be compiled already.
 
 To deploy: build with `--cold-digest-name`; leave the second files of earlier builds on the server for a while, as open and cached pages still ask
 for them; serve `.wasm` files as `application/wasm`, which `compileStreaming` needs, compressed with brotli; keep the second file cached for ever, and
 have the first one checked on each visit (its name stays).
 
 Never cold: the runtime, low-level procedures, what dispatches on the number of arguments, raising errors, and everything that the wait for the
-file refers to. A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once (node; a page that has it already)
-it is loaded then; else the call raises an error that names the procedure. So the glue of each define-host that calls back, and what takes an
+file refers to. A procedure that JavaScript calls during a call cannot wait. The file is then loaded at once: in node, or where it has been
+compiled, without anybody noticing. In a page that does not have it yet, tower.js gets it with a synchronous `XMLHttpRequest`, and says so in the
+console with the name of the procedure. **The page stands still for as long as the network takes**, and a synchronous request of a page can have no
+time limit: record that procedure (below). A file that is on its way is asked for a second time, with `?sync=1` added to its address, as the
+browser's cache would let the second request wait for the first, which cannot go on while the page stands still; so the server must ignore the
+query, as servers of static files do. If the file cannot be had at once (404, no network, a `Permissions-Policy` without `sync-xhr`), the call
+raises an error that names the procedure. A build without function names (`--level small`, `--no-function-names`) says only its slot; the
+build writes `NAME.slots` beside `NAME.wasm`, not for the server, with a line "slot name" for each. Not tested: this in a worker, with the program's
+files on another origin, under a `Permissions-Policy` without `sync-xhr`, and in Safari. So the glue of each define-host that calls back, and what takes an
 error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
 call that JavaScript is given, only the profile can tell.
 
@@ -275,8 +285,9 @@ The top level of the program is not a call that cannot wait either: what it call
 
 So `--cold-record` notes which procedures run during a call from JavaScript (`!name` in the profile): those are never cold, even against a `-name`.
 A handler runs only when something fails, so no recording sees it: with a `!` procedure the lambdas lexically in it stay too (not those of `%main`), and so does the
-error path as a whole, `raise`, `with-exception-catcher` and the handlers, what they call and the lambdas in all of these. Record the clicks and other events whose handlers are `sync`. One that was not recorded and finds the second file not there raises an error in its
-caller, so the event's own action still happens, and the console says which procedure was needed; the program goes on. What raises and reports
+error path as a whole, `raise`, `with-exception-catcher` and the handlers, what they call and the lambdas in all of these. Record the clicks and other events whose handlers are `sync`. One that was not recorded and finds the second file not there makes the page stand still
+while the file is fetched, or raises an error in its caller if it cannot be had, so the event's own action still happens; the console says which
+procedure was needed, and the program goes on. What raises and reports
 errors is never cold.
 
 A list of what ran cannot name a procedure of the library that came, or was renamed, after its recording; one that runs at every start would make
@@ -294,7 +305,7 @@ slower. So for a program of some hundred KB compressed it is not worth a recordi
 
 **When the second file is fetched.** At low priority, once the page has the first one and every other file of the program that is wanted, and has had
 a turn to paint (`requestAnimationFrame`, then an idle callback; after 2 s where nothing is painted); at once when a procedure of it is called
-(`coldLazy: true`: only then). Until then a call from JavaScript that cannot wait has no cold procedure to run. The measurements below were made with
+(`coldLazy: true`: only then). A call from JavaScript that cannot wait and needs a cold procedure before then fetches it itself (above). The measurements below were made with
 an earlier loader, which fetched it as soon as the page had the first one: Chromium with 40 ms and 20 Mbit/s over HTTP/1.1, medians of 5 (the small app; its second file is needed at the start in the second row):
 
 | ms to first render | one file | when needed, or at idle | with the first file | after the first file |

@@ -70,7 +70,6 @@ for-each:clause2
 (gambit)get-output-string
 (gambit)group-groups
 (gambit)group-of
-(gambit)hash-of-bytes
 (gambit)hash-of-text
 (gambit)hash-table-of
 (gambit)hold
@@ -104,6 +103,7 @@ for-each:clause2
 (gambit)js-wait
 (gambit)js-wrapper
 (gambit)js-wrapper/lambda
+(gambit)kept-symbol-hash
 (gambit)keyword->string
 (gambit)leave-group!
 (gambit)##length

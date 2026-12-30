@@ -238,7 +238,9 @@
 ;; Who is to blame if something fails here: #f, this procedure; (origin spot ...), see `placed' in lower.scm; or (tree . tree), a word
 (define wasm-blamed #f)
 (define (wasm-blamed-tree)
-  (define (description word) (if wasm-side-module (wasm-module-description (cadr word)) `(l ,(+ (* 256 (cadr word)) #xB5))))
+  ;; A (raw ...) literal: it is no address, though it may look like one, and wasm-note-literal! must not take it for one. Else data that
+  ;; only another file needs stays in the first, or does not, as the numbers of the descriptions fall out.
+  (define (description word) (if wasm-side-module (wasm-module-description (cadr word)) `(l (raw 0 ,(+ (* 256 (cadr word)) #xB5)))))
   (cond ((not wasm-blamed) (description this-info))
         ((eq? (car wasm-blamed) 'tree) (cdr wasm-blamed))
         (else (description (wasm-among-descriptions (lambda () (origin-data (cdr wasm-blamed) #f)))))))
@@ -706,6 +708,11 @@
 (define wasm-procedure-name "")
 (define wasm-main-segment? #f)                ; is this the entry? Only it has all that follows its joins; the others jump there, if that is much
 (define wasm-much 40)                         ; operations
+;; A loop with calls is a function of its own, and in it a join with much after it would be a function too: a round would be a
+;; chain of calls. But if a round can be done without a call, as when the calls are for errors, we want it in one piece: then the
+;; joins are followed by their code, which the segments that a call returns to reach in a copy. --level small does without.
+(define wasm-whole-rounds? #t)
+(define wasm-in-round? #f)                    ; are we in such a loop?
 
 (define wasm-threaded? #f)                    ; can the program start threads? Then each test brings the next alarm nearer, and loops that need no space test, too
 (define (wasm-emit-tick!) (if wasm-threaded? (wasm-out! '(global.set limit (i32.add (global.get limit) (i 16))))))
@@ -821,7 +828,7 @@
        ((_ j params after body)
         (know-label! j #f params after)
         (wasm-out! `(block ,j ,@(wasm-collected (lambda () (wasm-with-label-around j (lambda () (wasm-emit-tail-tree body)))))))
-        (if (or low-level? wasm-main-segment? (not (more-than? wasm-much after 10))) (wasm-emit-tail-tree after)
+        (if (or low-level? wasm-main-segment? wasm-in-round? (not (more-than? wasm-much after 10))) (wasm-emit-tail-tree after)
             (wasm-jump-to-label j params)))))
     ((loop)
      (match t
@@ -839,15 +846,32 @@
 
 (define (wasm-with-label-around l f)
   (let ((before wasm-labels-around)) (set! wasm-labels-around (cons l before)) (f) (set! wasm-labels-around before)))
+(define (call-free-round? l body)           ; is there a way from the start of a round of loop l to the next without a call?
+  (define fuel 2000)                          ; joins may be reached in many ways
+  (define (go t joins)
+    (set! fuel (- fuel 1))
+    (and (> fuel 0)
+         (case (car t)
+           ((let) (go (cadddr t) joins))
+           ((do) (go (caddr t) joins))
+           ((if) (or (go (caddr t) joins) (go (cadddr t) joins)))
+           ((join) (match t ((_ j params after body) (go body (cons (cons j after) joins)))))
+           ((goto) (let ((j (assq (cadr t) joins))) (if j (go (cdr j) joins) (eq? (cadr t) l))))
+           (else #f))))
+  (go body '()))
+
 (define (wasm-emit-loop l params body)
   (define outer quiet?)
+  (define outer-round wasm-in-round?)
   (set! quiet? (label-quiet? l))
+  (if (and wasm-whole-rounds? (not low-level?) (call-free-round? l body)) (set! wasm-in-round? #t))
   (wasm-out! `(loop ,l ,@(wasm-collected (lambda ()
      (if (and (not low-level?) (or wasm-threaded? (iteration-allocates? body (list (cons l params)))))
          (let ((words (or (wasm-words-to-ask-for body) (and wasm-threaded? 0))))        ; the function for this loop makes the same test, and collects
            (if (and words (not quiet?)) (wasm-emit-tick!))
            (if words (wasm-out! `(if ,(wasm-space-lacks? words) ,(wasm-collected (lambda () (wasm-jump-to-label l params))))))))
      (wasm-with-label-around l (lambda () (wasm-emit-tail-tree body)))))))
+  (set! wasm-in-round? outer-round)
   (set! quiet? outer))
 
 (define (wasm-assign-all! params args)        ; as if all at once
@@ -1071,6 +1095,10 @@
                                              ;; for who measures (the option measure of tower.js)
                                              (map (lambda (name global) (list name 3 (wasm-global-index global)))
                                                   '("wasm-live" "wasm-collections" "wasm-space") '(live collections size))
+                                             ;; for the loader, which has its own turns: see $breath-due
+                                             (if (js-bridged?)
+                                                 (map (lambda (g) (list (symbol->string g) 3 (wasm-global-index g))) '(held long-breath))
+                                                 '())
                                              (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())
                                              (if wasm-snapshot?
                                                  (map (lambda (g) (list (string-append "=" (symbol->string (car g))) 3 (wasm-global-index (car g))))

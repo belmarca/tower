@@ -757,3 +757,8 @@
 (define (seen e) (cond ((type-exception? e) (list (type-exception-arg-id e) (type-exception-type-id e) (eq? (type-exception-procedure e) car) (type-exception-arguments e))) ((range-exception? e) (list (range-exception-arg-id e) (eq? (range-exception-procedure e) car) (range-exception-arguments e))) (else 'other)))
 (with-exception-catcher seen (lambda () (##raise-type-exception 1 'string car '(5)))) (with-exception-catcher seen (lambda () (##raise-range-exception '(2 . k) car 5 9))) (with-exception-catcher seen (lambda () (##raise-range-exception 1 car)))
 (with-exception-handler (lambda (e) 10) (lambda () (+ 1 (##raise-type-exception 1 'string car '(5))))) (with-exception-handler (lambda (e) 10) (lambda () (+ 1 (##raise-range-exception 1 car 5))))
+(define (absent-lists raiser) (map (lambda (l) (with-exception-catcher seen (lambda () (raiser l)))) (let ((no (##absent-object))) (list (list 2 1 no) (list no 1) (list 1 no 2 no) (list no) (list no no) (list 1 2) (list)))))
+(absent-lists (lambda (l) (##raise-type-exception 3 'number car l)))
+(absent-lists (lambda (l) (apply ##raise-range-exception 2 car l)))
+(let ((l (list 2 1 (##absent-object)))) (with-exception-catcher seen (lambda () (##raise-type-exception 3 'number car l))) (length l))
+(let ((l (list 1 2))) (with-exception-catcher (lambda (e) (eq? (type-exception-arguments e) l)) (lambda () (##raise-type-exception 1 'string car l))))

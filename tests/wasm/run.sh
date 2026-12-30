@@ -39,15 +39,15 @@ check() {                               # check program argument engine ...
         timeout 60 $engine "$loader" $end "$out.wasm" $size >"$out.got" 2>&1; echo "status $?" >>"$out.got"
         case $engine in *jsc) sed -i '/^Exception: Error: the program ends with status /{s/.*status /status /;q}' "$out.got" ;; esac       # its own is always 3
         if cmp -s "$out.want" "$out.got"; then echo "$program, $engine: ok"
-        else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300; : >"$tmp/failed"; fi
+        else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300 | sed "s|^|FAILED $program: |"; : >"$tmp/failed"; fi
     done
 }
 
-# Is what comes in what the file says?
+# Is what comes in what the file says? Each line of a difference says FAILED too: a log that shows only such lines shows them.
 same() {
     [ -f "$1" ] || { echo "$1: no expected output"; return 1; }
     cat >"$tmp/said"
-    cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300; return 1; }
+    cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300 | sed "s|^|FAILED $1: |"; return 1; }
 }
 
 jobs=0
@@ -85,6 +85,7 @@ tests/lib/test-hash.scm
 tests/lib/test-macros.scm
 tests/lib/test-numbers.scm
 tests/wasm/collector.scm
+tests/wasm/rounds.scm
 tests/wasm/threads.scm
 tests/wasm/files.scm $tmp
 tests/wasm/backtraces.scm
@@ -92,6 +93,7 @@ tests/wasm/numbers.scm
 tests/wasm/host.scm
 tests/wasm/eval.scm
 tests/wasm/no-eval.scm
+tests/wasm/apply-limit.scm
 tests/wasm/small.scm
 tests/wasm/small-c.scm
 tests/r7rs/4.3-macros.scm
@@ -117,8 +119,8 @@ for name in memory javascript; do
     done
 done
 # Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
-for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-breathe js-texts js-sync js-library; do
-    compiler=tower-compiler; case $test in js-r7rs|js-library) compiler=tower-r7rs ;; esac
+for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-breathe js-handler js-texts js-sync js-library js-places; do
+    compiler=tower-compiler; case $test in js-r7rs|js-library|js-places) compiler=tower-r7rs ;; esac
     build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
     for engine; do
         case $engine in *jsc|*browser.py*) continue ;; esac
@@ -310,8 +312,11 @@ command -v node >/dev/null && (
     TOWER_FAIL_WHAT='/js[^/]*\.wasm$' TOWER_FAIL_FETCH=1 TOWER_FAIL_STATUS=503 TOWER_FETCHES=1 timeout 60 node --no-warnings tests/wasm/page.js "$loader" "$d/base.wasm" "$d" >"$d/got" 2>"$d/asked" &&
         diff tests/wasm/modules-js.out "$d/got" && [ "$(grep -c '^fetched ' "$d/asked")" -ge 2 ] || { cat "$d/asked"; exit 1; }
     # in a real page, where import() loads the script file: tried again after a 503, never run twice (BROWSER; without one, not tested)
-    ! command -v "${BROWSER:-chromium}" >/dev/null || python3 -I tests/wasm/bodies-retry.py "${BROWSER:-chromium}" "$d" "$PWD/tests/wasm/modules-js.out" || exit 1
+    if command -v "${BROWSER:-chromium}" >/dev/null; then python3 -I tests/wasm/bodies-retry.py "${BROWSER:-chromium}" "$d" "$PWD/tests/wasm/modules-js.out" || exit 1
+    else : >"$d/no-browser"; fi
 ) >"$tmp/modules-js.said" 2>&1 && echo "tests/wasm/modules-js.scm: ok" || { echo "tests/wasm/modules-js.scm: FAILED"; head -20 "$tmp/modules-js.said"; tail -n 5 "$tmp/modules-js/log"; : >"$tmp/failed"; }
+if [ -e "$tmp/modules-js/no-browser" ]; then echo "skipped: no browser (tests/wasm/bodies-retry.py)"
+elif command -v "${BROWSER:-chromium}" >/dev/null; then echo "tests/wasm/bodies-retry.py in ${BROWSER:-chromium}: run"; fi
 
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
 (
@@ -614,6 +619,27 @@ command -v node >/dev/null && (
         TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" "$arg" >"$d/got" 2>&1 && cmp -s "$d/want" "$d/got" || { echo "waiting: $arg"; cat "$d/got"; exit 1; }
     done
 ) >"$tmp/cold-tables.said" 2>&1 && echo "tests/wasm/cold-tables.scm, split: ok" || { echo "tests/wasm/cold-tables.scm, split: FAILED"; cat "$tmp/cold-tables.said"; tail -n 5 "$tmp/cold-tables/log"; : >"$tmp/failed"; }
+# Files that a build before left beside the first one go, those of an older one are named, and no other file is touched
+(
+    d=$tmp/leftovers; mkdir -p "$d" || exit 1
+    for p in a:one b:two; do echo "(define (f n) (if (= n 0) \"${p#*:}\" (f (- n 1)))) (display (f 3))" >"$d/${p%:*}.scm"; done
+    split() { build/tower-r7rs "$d/$1.scm" --library lib/ --wasm --cold "$d/list" -o "$d/$2.wasm" >>"$d/log" 2>&1; }
+    echo '-main:f' >"$d/list"
+    split a app && [ -f "$d/app.cold.wasm" ] && cp "$d/app.cold.wasm" "$d/app.older.wasm" &&
+        split b app.other && : >"$d/app.notes.wasm" && : >"$d/app.txt" || exit 1
+    build/tower-r7rs "$d/b.scm" --library lib/ --wasm -o "$d/app.wasm" >"$d/said" 2>&1 || exit 1
+    [ ! -e "$d/app.cold.wasm" ] && grep -q "removed.*app.cold.wasm" "$d/said" && grep -q "other builds.*app.older.wasm" "$d/said" &&
+        [ -f "$d/app.older.wasm" ] && [ -f "$d/app.other.wasm" ] && [ -f "$d/app.other.cold.wasm" ] && [ -f "$d/app.notes.wasm" ] && [ -f "$d/app.txt" ] &&
+        ! grep -q "app.other" "$d/said" || exit 1
+    # One that cannot be read does not fail the build
+    : >"$d/app.locked.wasm" && chmod 000 "$d/app.locked.wasm" &&
+        build/tower-r7rs "$d/b.scm" --library lib/ --wasm -o "$d/app.wasm" >"$d/said" 2>&1 || exit 1
+    # Two builds at once in one folder, of names of which one begins with the other: each keeps its files
+    for i in 1 2 3; do
+        split a app & one=$!; split b app.other & two=$!
+        wait $one && wait $two && [ -f "$d/app.cold.wasm" ] && [ -f "$d/app.other.cold.wasm" ] || { echo "two builds at once"; exit 1; }
+    done
+) && echo "tests/wasm: leftovers of a build: ok" || { echo "tests/wasm: leftovers of a build: FAILED"; cat "$tmp/leftovers/said" "$tmp/leftovers/log"; : >"$tmp/failed"; }
 # Static strings and symbols, which a loop writes when a file is loaded: in one file and in two, the same as made by way of C
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
@@ -714,6 +740,16 @@ command -v node >/dev/null && (
     { timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-sync.out || exit 1
     { TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-sync.later.out
 ) && echo "tests/wasm/cold-sync.scm, split: ok" || { echo "tests/wasm/cold-sync.scm, split: FAILED"; : >"$tmp/failed"; }
+# the same in a page that does not have the file yet: it is loaded then, while the request that is under way is held back (BROWSER)
+if command -v node >/dev/null && command -v "${BROWSER:-chromium}" >/dev/null; then (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-page; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/cold-page.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" r >/dev/null &&
+        build/tower-r7rs tests/wasm/cold-page.scm --library lib/ --wasm --files tests/wasm/cold-page.files --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    for c in held busy 404 cache; do python3 -I tests/wasm/cold-page.py "${BROWSER:-chromium}" "$d" tests/wasm/cold-page.out $c || exit 1; done
+) && echo "tests/wasm/cold-page.scm in ${BROWSER:-chromium}: ok" || { echo "tests/wasm/cold-page.scm in ${BROWSER:-chromium}: FAILED"; : >"$tmp/failed"; }
+else echo "skipped: no browser (tests/wasm/cold-page.py)"; fi
 
 # Sync functions that a timer calls while the second file may not be there: errors go to JavaScript. The record's "!" beats the list's "-".
 command -v node >/dev/null && (
