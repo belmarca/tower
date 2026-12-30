@@ -256,7 +256,7 @@
       (set! optional-names '()) (set! keep-all? #t) (set! shared-globals? #t)
       (let* ((theirs (if object-part '() module-theirs))         ; described here; in the object of a part, ours
              (items (case object-part
-                      ((gambit) (append (list '(set-global! %uncaught (global r7:uncaught))) module-theirs))
+                      ((gambit) (append (list '(set-global! %uncaught (global r7:uncaught))) module-theirs (if no-eval? '() (list module-note))))
                       ((eval) (r7rs-library-file (if no-eval? "no-eval.scm" "eval.scm") 'in-program))
                       (else module-items)))
              (literals (if (eq? object-part 'eval) (reverse literal-items) literals)))
@@ -362,6 +362,7 @@
     (filter (lambda (name) (or (table-ref once name #f) (begin (table-set! once name #t) #f))) (defined-names items))))
 (define (global-name? name)             ; of the program or a module, and not one that is namespaced
   (let ((s (symbol-name name))) (not (or (string-index s #\#) (string-prefix? "literal:" s)))))
+(define module-note #f)
 (define module-theirs '())               ; of the last expansion: what its libraries define, and its own items
 (define external-libraries '())           ; names, written, of the libraries that an object of the program has
 (define external-eval? #f)                ; and `eval' is in an object too: the program still tells it what it consists of
@@ -529,6 +530,8 @@
         (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (set! module-theirs (append theirs-elsewhere theirs))
+        ;; The (gambit) object tells `eval' of its libraries itself: modules run before the program, which tells the rest.
+        (if (and (eq? object-part 'gambit) (not no-eval?)) (set! module-note (what-we-contain forms items theirs main)))
         (when (loadable-module?)
           (set! module-items (split-clauses (at-run-time items))))
         (f library
