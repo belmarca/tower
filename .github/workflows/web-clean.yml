@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# a later push waits for the run that is going, and does not end it: the run on clean machines and the Gerbil build are not lost
+concurrency:
+  group: web-clean-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   GERBIL_WEB_REV: 72a47718ae93d1f6855293133097aed9d957b508    # branch gerbil-web of Gerbil
   BUN: 1.5.0
@@ -20,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 200
     steps:
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: kept
         with:
           path: gerbil-kept
@@ -61,6 +66,13 @@ jobs:
           (cd build/lib/gerbil && find . -type f \( -name '*.ssi' -o -name '*.ssxi' -o -name '*.scm' \) | tar -cf - -T -) | tar -xf - -C "$out/gxc-lib"
           cp src/gambit/lib/_six/six-expand.scm "$out/"
           ls -l "$out"
+      # saved here, not after the job: what comes later cannot lose it
+      - uses: actions/cache/save@v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: gerbil-kept
+          key: gerbil-web-packages-72a47718a-2
+          enableCrossOsArchive: true
 
   tower:
     needs: [gerbil]
