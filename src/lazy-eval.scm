@@ -134,7 +134,8 @@
   ;; What the program has: what runs of it, and of the libraries what that needs.
   (for-each (lambda (i) (visit (if (eq? (car i) 'define) (caddr i) i))) program)
   (for-each (lambda (i) (cond ((not (eq? (car i) 'define)) (visit i))
-                              ((not (droppable? (caddr i))) (need! (cadr i)))))
+                              ;; (define x y) is no reason: y is a variable that `without-unused' finds constant, and drops x with it.
+                              ((not (and (pair? (caddr i)) (eq? (car (caddr i)) 'global))) (if (not (droppable? (caddr i))) (need! (cadr i))))))
             theirs)
   ;; eval.scm's own variables are local ones, all of them.
   (for-each (lambda (i) (if (and (eq? (car i) 'define) (not (table-ref locals (cadr i) #f))) (new-local! (cadr i))))
