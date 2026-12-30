@@ -4,9 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
 const dist = path.join(import.meta.dirname, "dist"), at = (...p) => path.join(dist, ...p);
 const require = createRequire(import.meta.url);
+const load = (...p) => import(pathToFileURL(at(...p)).href);      // a path of Windows is not an address
 
 const runtime = ["gambit", "util", "table", "control", "system", "c3", "mop", "mop-system-classes", "error", "interface", "hash", "thread",
                  "readtable", "repl", "loader", "init"].map(m => "gerbil/runtime/" + m + "~0");
@@ -51,7 +53,7 @@ async function loadLinker() {
     try {
         require(at("link", "tower.js"));
         const run = globalThis.tower, module = await WebAssembly.compile(fs.readFileSync(at("link", "link.wasm")));
-        return { run, module, js: await import(at("link", "link.mjs")), cold: fs.readFileSync(at("link", "link.cold.wasm")) };
+        return { run, module, js: await load("link", "link.mjs"), cold: fs.readFileSync(at("link", "link.cold.wasm")) };
     } finally { delete globalThis.towerEmbed; if (before === undefined) delete globalThis.tower; else globalThis.tower = before; }
 }
 
@@ -68,7 +70,7 @@ async function runLinker(found, entries) {
 }
 
 async function loadCompiler() {
-    const { createCompiler, readLibrary } = await import(at("compiler.mjs"));
+    const { createCompiler, readLibrary } = await load("compiler.mjs");
     const libraryFiles = await readLibrary(at("lib"));
     for (const name of fs.readdirSync(at("work"))) libraryFiles["./" + name] = fs.readFileSync(at("work", name));
     return createCompiler({ compilerWasm: fs.readFileSync(at("compiler.wasm")), libraryFiles, options: { gambit: true, level: "small", hashedNames: true } });
