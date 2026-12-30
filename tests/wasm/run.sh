@@ -85,6 +85,7 @@ tests/lib/test-hash.scm
 tests/lib/test-macros.scm
 tests/lib/test-numbers.scm
 tests/wasm/collector.scm
+tests/wasm/rounds.scm
 tests/wasm/threads.scm
 tests/wasm/files.scm $tmp
 tests/wasm/backtraces.scm

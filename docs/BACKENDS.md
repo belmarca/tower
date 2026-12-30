@@ -129,6 +129,8 @@ profiler. For a program that is sent to a browser: `--no-eval` ([R7RS.md](R7RS.m
 
 **`--level small`** is for a program that is sent to a browser and may be slower for it; `--level balanced` is what you get anyway. It stands for `--small`, `--no-function-names`, `--backtraces separate`, no test for space in a function that is returned to if the frame that it popped has given back what it takes (as in C), and `--no-eval` if the program does not evaluate. A program evaluates if it uses `eval` or `load`; one for Gambit, if a file that it includes names them, the modules of Gerbil's runtime not counted, which name them without needing them. Then `eval` stays and a line says in which files. A program that gets `eval` in a way nobody can see, by a name it makes while it runs, gets the error that says that it was compiled with `--no-eval`. Options after `--level small` override it: `--backtraces full`, `--function-names`, `--eval`.
 
+*Whole rounds.* A loop with calls in it is a function of its own, and in it a join that much follows would be a function too: a round would be a chain of tail calls. If there is a way through a round without a call, as when the loop calls only for errors, what follows the joins is there in the loop's function (`wasm-emit-loop`), and a second time in the functions that the segments after a call go to. Such a loop runs about twice as fast, and its code is larger: two lines of Gerbil with its runtime, 2 K more after brotli in the first file. `--level small` does without.
+
 What it saves, in bytes and after brotli:
 
 | program | without the level (`--backtraces separate`) | `--level small` |
