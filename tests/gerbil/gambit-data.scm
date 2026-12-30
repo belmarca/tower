@@ -22,7 +22,7 @@
 (define (|##eqv?| a b) (eqv? a b))
 (define-same (|##list| list) (|##append| append) (|##vector| vector))
 (define (|##vector-set!| v i x) (%set-record-word! v i x) v)
-(define (|##make-vector| n . fill) (make-vector n (if (pair? fill) (car fill) 0)))
+(define |##make-vector| (case-lambda ((n) (make-vector n 0)) ((n fill) (make-vector n fill))))     ; no list of the fill for each call
 (define (no-vector? x) #f)                ; s8vector? and other types that Tower does not have
 (define (u8vector? x) (bytevector? x))
 (define (u8vector-length x) (bytevector-length x))
