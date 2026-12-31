@@ -232,6 +232,16 @@ where every third test that can stop a direct function does:
 | direct-space | no: nothing goes wrong unless more than the reserve of 1024 words is allocated at once, and no program does. `wide-tree` in `../direct.scm` does | no |
 | returned-value | 1 of 30, number 20 | 7 of 30, number 0 |
 
+Four more are in what makes doubles of parameters and results (src/doubles.scm). They are run in the modes `wide` and `wide-stops-3`, too, with blocks of 131072 bytes: in those of `gc` such functions never
+run, and then nobody finds double-untested (480 programs). With them:
+
+| Bug | Found |
+|---|---|
+| double-untested | 11 of 30, number 8 |
+| double-stopped | 2 of 30, number 24 |
+| double-boxes-lost | 2 of 30, number 11 |
+| double-dead-way | not in the first 30; the hunt was stopped then |
+
 ## Planted bugs: leaves
 
 Six in src/leaves.scm and what it adds to src/backend-c.scm (docs/DIRECT.md). `planted.py` hunts them with `../leaves.scm`, not with random programs: of 480, 2 found
