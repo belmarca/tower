@@ -38,7 +38,8 @@ global variables not defined here are found by name.
 | `%closure-parts` and `%stack-frame`, for debuggers. A minimal version answers "unknown" | `inspect.c` |
 
 The contract for primitives, in particular what each does with wrong arguments (call
-`%trap`), is in [LANGUAGE.md](LANGUAGE.md). The tests in `tests/lib` check it.
+`%trap`), is in [LANGUAGE.md](LANGUAGE.md). The tests in `tests/lib` check it, and one table of cases, with the operands where it matters, has what
+each primitive gives on every target: [tests/targets](../tests/targets/README.md). A new back end should pass that first.
 
 **3. Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)), some thirty operations on words and memory. The C target
 needs 150 lines for them. A target without words in memory leaves them out and provides `string=?`, `string-hash`,

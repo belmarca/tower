@@ -163,11 +163,11 @@ build:
 # ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm check-extensions
+CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm check-extensions check-targets
 MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-stand-in
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler debug modules numbers generational smp
+WITH_PARTS = cli compiler debug modules numbers generational smp targets
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 unexport parts long-parts                # bin/tower has a variable `parts' in its environment when it calls us: make would run these for its value
@@ -280,6 +280,8 @@ explore: all build/explore.a           # the same with many more schedules; take
 # check-modules: programs in several files, compiled at once and separately
 
 # check-numbers: exact numbers of any size, compared with Python's
+
+# check-targets: each primitive on each target, compared with a table: tests/targets/README.md
 
 check-r7rs-whole: all         # each program compiled with its library
 	@tests/r7rs/run.sh --whole
