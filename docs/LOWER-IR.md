@@ -12,7 +12,7 @@ join that another segment goes to. `src/cut.scm` makes them, `src/segment-data.s
 
     (define (sum-of f l) (let loop ((l l) (sum 0)) (if (null? l) sum (loop (cdr l) (%fx+ sum (f (car l)))))))
 
-there are two (`tower --core --to segments`, with line breaks added):
+there are two (as `src/cut.scm` makes them, with line breaks added; what is printed has gone through `src/settle.scm`, next section):
 
     (segments sum-of
       ((start entry) (f.1 l.2) (frame) (space 0)
@@ -45,6 +45,39 @@ The test of a segment is `(space n)`: are there n words beyond the reserve, and 
 
 In the example the loop has no segment of its own: it calls something in each turn, so what goes round is `r1`. It returns to itself, and finds `f` where it was: only `sum` and `t.6` are stored again. Each turn calls a procedure,
 and a procedure tests, so the loop need not.
+
+### Settled: nothing left to decide
+
+`cut.scm` decides what depends on other segments. A second pass over them, `src/settle.scm`, works out what follows from that, so that no back end has to: until 31 December 2026 C and WebAssembly each did it for themselves
+([UNIVERSAL-BACKEND.md](UNIVERSAL-BACKEND.md)). `tower --to segments` prints the result. For
+
+    (define (sum v i n) (if (= i n) 0 (+ (vector-ref v i) (sum v (+ i 1) n))))
+
+called with a vector and fixnums, it is
+
+    ((start entry) (v.1 i.2 n.3) (frame) (no-test)
+      (if (%fx= i.2 n.3) (return '0)
+        (do (%space 0)
+          (do (%check ((%index-in? i.2 v.1)) vector-ref v.1 i.2)
+            (let t.4 (%vector-ref v.1 i.2)
+              (let t.5 (%wrap+ i.2 '1)
+                (call v.6 (known sum) (v.1 t.5 n.3) r1 (frame t.4))))))))
+    ((r1 return) (v.6) (frame t.4) (credit 2)
+      (let t.7 (+ t.4 v.6) (return t.7)))
+
+| What was open | How it stands there now |
+|:--|:--|
+| Which tests does an operation make, and how is a failure reported? | `(do (%check (test ...) blame a b) T)`: if one of the tests fails, an error of the operation `blame`, with the operands a and b. `blame` is `(test name name)` if there are two ways to fail (`quotient`: by zero, or an overflow). The operation behind it tests nothing. Which operation makes which tests is in `src/checks.scm` only |
+| What of a frame is in its place already? | `(frame (there x) y)`: only y is stored. Calls, jumps and polls have it |
+| What do the arguments of a poll look like? | `((space 4) (jump SEGMENT (frame ...) a ...))`, as any other jump |
+| Is that a procedure? | `(unchecked f)` if a call before it has shown it |
+| Who is to blame, in which line? | with each form, but not printed. `%blame!` and `%line` are gone |
+| How many copies of a tiny loop's body share a test? Can rounds be counted before? | `(rounds 4)`, `(fast)` at the end of `loop` |
+
+Two things that a back end asks for while it writes are shared procedures: `moves-for` (in which order the arguments of a `goto` are assigned, and whether they need temporaries), and `tests-of`.
+Arithmetic like `+` stays one operation: it has several ways, not a test and then some work.
+
+What a pass wants to know about the target stands in `src/target.scm`, as data: may a `goto` go anywhere, is the collector ours, and so on. No pass asks for a target by name.
 
 **This is no third language.** The IR is one tree for a procedure; segments are several, of the same nodes, which refer to each other. So all that knows the IR can read them. They are for back ends, and may change at any time: whoever writes a pass works on the stage `ir`.
 

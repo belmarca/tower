@@ -193,7 +193,7 @@
                           (if steps? (expand-part "explore.scm") '())
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
-                          (if wasm? (expand-part "collector.scm") '())
+                          (if (target-is? 'collector 'library) (expand-part "collector.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
@@ -371,7 +371,7 @@
       (lambda (items)
         (stage 'lowered (lower-program (remove constant-item? items))
           (lambda (procs) (finished (statics items) (improve procs (if steps? #f items) roots)
-                                   (if wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!) '(%hash-bytes %find-symbol)))))))))      ; for system.c
+                                   (target-answer 'runtime-calls))))))))      ; for system.c
 (define (finished statics procs low)     ; low: names of low-level procedures that must be there
   (stage 'ir (cons 'program (cons statics procs))
     (lambda (program) (append program (low-procedures-used (cddr program) low)))))

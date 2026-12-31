@@ -276,7 +276,7 @@
        (for-each (lambda (p a) (emit "    " (declare-c p) " = " (atom-c a) ";\n")) params (cadddr t))
        (set! inline-labels (cons entry inline-labels))
        (emit "  " (label-c l) ":;\n")
-       (emit-rounds l params body (lambda () (in-segment (stop-at-label l params) body #f)))
+       (emit-rounds l (rounds-for-test l params body rare?) (lambda () (in-segment (stop-at-label l params) body #f)))
        (set! inline-labels (delete-entry entry inline-labels))))
     ((goto)
      (let* ((l (cadr t)) (code (cdr (assq l label-code))))
@@ -303,7 +303,7 @@
                  "(" (commas (cons sp (append (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args)))) ")"))
 
 (define (emit-direct-call x t saved)     ; saved: what the frame would hold, in C
-  (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length saved)) (back (return-c (return-segment t) (list-ref t 5) (list-tail t 6))))
+  (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length saved)) (back (return-c (return-segment t) #f (list-tail t 6))))
     (emit "    word " r " = " (direct-call-c (caddr t) (string-append "sp - " (number->string (+ n 1))) (cadddr t)) ";\n"
           "    if (UNLIKELY(" r " == STOPPED)) { LATE_FRAME(" n ", " back ");")
     (emit-saved "SAVED" saved)

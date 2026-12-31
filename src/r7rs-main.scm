@@ -21,6 +21,7 @@
 (hide-program)                          ; what follows; programs that we run use the above
 (include "prims.scm")
 (include "checks.scm")
+(include "target.scm")
 (include "declare.scm")
 (include "expand.scm")
 (include "arithmetic.scm")
@@ -42,6 +43,7 @@
 (include "blocks.scm")
 (include "segments.scm")
 (include "cut.scm")
+(include "settle.scm")
 (include "segment-data.scm")
 (include "image.scm")
 (include "backend-c.scm")

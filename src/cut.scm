@@ -13,6 +13,7 @@
 ;;   (do (%space n) T)                          the test of a procedure, where the way needs it
 ;;   (do (%self x) T)                           the closure of the next turn is x
 ;;
+;; src/settle.scm works out what follows from that: what must be stored for a frame, tests of operations, who is to blame.
 ;; So all is known before a back end writes the first line. Segments are cut in the order in which they are first mentioned; what the
 ;; first one has used up, or has copied, counts for what comes later in the text, but never the other way around.
 
@@ -37,13 +38,13 @@
   label
   params
   poll                                   ; as for a loop, but at each entrance; or #f
+  rounds                                 ; how many copies of the body share a test: settle.scm
   entered                                ; loops that can be entered from here, by a goto from a loop around them
   known                                  ; procedures, as above
   body)
 
 ;; ---- What there is to cut ------------------------------------------------------------------------------
 
-(define gotos? #t)                       ; can one go to a label of a segment from everywhere in it? If not, there are no copies, and no way back into its middle
 (define to-cut '())                      ; segments, the last one first
 (define return-points '())               ; ((call credit . segment) ...): identity of a call -> where it returns to
 (define return-count 0)
@@ -57,6 +58,10 @@
   (let ((s (make-segment kind label number params frame rare? given known code #f #f #f #f '() #f)))
     (set! to-cut (cons s to-cut))
     s))
+(define (finished-segments label)        ; those of the procedure whose entry has been requested, for a back end to write
+  (let ((segments (settle-segments! (cut-all!))))
+    (check-segments label segments)
+    (cut-done label segments)))
 (define (request-entry! params body test-first?)
   (set! called-before '())
   (note-called! body '())
@@ -177,7 +182,7 @@
 (define (compact!)
   (set! compact? #t)
   (set! little 3) (set! little-loop 0) (set! freely-copied 0) (set! freely-copied-in-library 0)
-  (set! leaf-repeated 10) (set! leaf-repeated-in-loops 18) (set! rounds-per-test 1))
+  (set! leaf-repeated 10) (set! leaf-repeated-in-loops 18) (set! rounds-in-large #f))
 
 ;; Arithmetic on numbers of any size is, most of the time, on small ones, and done in line;
 ;; calls of these procedures are for the others. A segment is rare if it is only reached by
@@ -214,7 +219,7 @@
     (set! space-used (+ (segment-cost code) (length frame))))
   (define (body! f) (set-segment-body! s (f)) (set-segment-copies! s (cut-copies s code)))
   (set! this-segment s) (set! rare? (segment-rare? s)) (set! in-entry? (eq? (segment-kind s) 'entry)) (set! in-loop? #f) (set! blaming? #f)
-  (set! copies? (and gotos? (not rare?) (not count-tests?))) (set! copies '()) (set! entered '())
+  (set! copies? (and (target-is? 'labels 'anywhere) (not rare?) (not count-tests?))) (set! copies '()) (set! entered '())
   (set! labels-around '()) (set! polled? #f) (set! interrupts? #f) (set! tests-inside? in-entry?) (set! homes #f)
   (case (segment-kind s)
     ((entry)
@@ -323,7 +328,7 @@
 (define homes #f)                        ; how many loops have this segment as their home; #f: it cannot be one
 (define most-homes 7)
 (define (homes-possible! vars)           ; those that arrive in registers
-  (set! homes (and compact? gotos? (not count-tests?) (not (any (lambda (v) (and (var? v) (flonum-var? v))) vars)) 0)))
+  (set! homes (and compact? (target-is? 'labels 'anywhere) (not count-tests?) (not (any (lambda (v) (and (var? v) (flonum-var? v))) vars)) 0)))
 ;; This segment is at the label of loop l, whose test may fail, or which another segment enters: is it to be the home?
 (define (home-of! l params)
   (and homes (not blaming?) (< homes most-homes) (not (assq l label-segments)) (not (assq l resumed-segments))
@@ -407,7 +412,7 @@
     (set! in-loop? loop?)
     (let ((new-body (cut body)))
       (set! in-loop? #f)
-      (make-tail-copy l (cadr code) poll around known new-body))))
+      (make-tail-copy l (cadr code) poll 1 around known new-body))))
 ;; Can the copy of l be reached from itself without a call in between? If not, the test with which the segment has started is enough.
 (define (once-in-segment? l)
   (let ((again? #f))
