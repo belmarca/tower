@@ -204,7 +204,7 @@
             (emit "    goto start;\n"))
            (else
             (test-stack tested?)
-            (emit "    GOTO " (direct-call-c (cadr t) "sp" (caddr t)) ";\n"))))
+            (emit "    " (direct-tail-c (cadr t) "sp" (caddr t)) ";\n"))))
     ((call)
      (cond ((exact-procedure? (caddr t)) (emit "    " (stop-c) ";\n"))
            (else (test-stack tested?) (emit-direct-call (cadr t) t (map atom-c (list-ref t 5))))))
@@ -243,9 +243,12 @@
 (define (direct-pad macro count)
   (if (< count direct-args) (string-append " " macro (number->string (- direct-args count))) ""))
 
-(define (direct-call-c f sp args)
+(define (direct-call-c f sp args)        ; DIRECT_CALL(name, sp, arguments ...) or DIRECT_FILLn: see vm.h
   (let ((all (append (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args))))
-    (string-append (direct-name (cadr f)) "(" (commas (cons sp all)) (direct-pad "DIRECT_FILL" (length all)) ")")))
+    (string-append "DIRECT_CALL(" (direct-name (cadr f)) ", " (commas (cons sp all)) (direct-pad "DIRECT_FILL" (length all)) ")")))
+(define (direct-tail-c f sp args)        ; DIRECT_TAIL(name, sp, arguments ...): a tail call between them
+  (let ((all (append (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args))))
+    (string-append "DIRECT_TAIL(" (direct-name (cadr f)) ", " (commas (cons sp all)) (direct-pad "DIRECT_FILL" (length all)) ")")))
 
 (define (emit-direct-call x t saved)     ; saved: what the frame would hold, in C
   (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length saved)) (back (return-c (return-segment t) (list-ref t 5) (list-tail t 6))))
@@ -308,6 +311,6 @@
     (set! current-stop (list "recursive"))
     (emit-leaves body)
     (set! current-stop #f)
-    (emit "  recursive:\n    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) (direct-pad "DIRECT_FILL" (length args)) "));\n")
+    (emit "  recursive:\n    TRY_DIRECT(DIRECT_CALL(" (direct-name label) ", " (commas (cons "sp" args)) (direct-pad "DIRECT_FILL" (length args)) "));\n")
     (emit-jump start "self" (map var-c params))
     (emit "}\n")))

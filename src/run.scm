@@ -19,12 +19,28 @@
 ;; -fseparate-named-sections (clang): a table of its own for each, so that the linker drops what is not used (vm.h, IN_TABLE).
 (define (compiler-command) (command-with (setting "CC" "gcc") (setting "OPT" "-O3") (setting "CFLAGS" "")))
 (define (command-with cc opt cflags)
-  (string-append cc " -std=gnu23 " opt " " cflags (if (string-search cflags "-fsanitize") "" " -DFRAMES_FOR_GDB")
+  (string-append cc " " (c-standard cc) " " (trampoline cc) " " opt " " cflags (if (string-search cflags "-fsanitize") "" " -DFRAMES_FOR_GDB")
                  " -w" (known-option cc "-ftrack-macro-expansion=0") (known-option cc "-fseparate-named-sections") " -fno-math-errno -fPIC -fno-plt -fvisibility=hidden"
                  ;; not for a native module: only `vm' is initial-exec there (runtime/c/vm.h), the rest keeps the default model
                  (if native-module? "" " -ftls-model=initial-exec") " -DFOR_MODULE"))
 ;; An option of GCC that another compiler may not have: " option" if this one knows it, else "". Asked once for each.
 (define known-options '())
+;; C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)
+(define (c-standard cc)
+  (let ((s (known-option cc "-std=gnu23"))) (if (string=? s "") (known-option cc "-std=gnu2x") s)))
+(define musttail-known '())
+(define (musttail? cc)
+  (let ((known (assoc cc musttail-known)))
+    (if known (cdr known)
+        (let ((answer (= 0 (%run-command (string-append "printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | " cc " " (c-standard cc) " -Werror -S -x c - -o /dev/null >/dev/null 2>&1")))))
+          (set! musttail-known (cons (cons cc answer) musttail-known))
+          answer))))
+;; Segments jump to each other with musttail (GCC 15, clang 18). Without one (GCC 14 and older), they return to a loop instead: slower,
+;; but it builds. TOWER_NO_MUSTTAIL=1 says so anywhere, to test it. See vm.h, TOWER_TRAMPOLINE.
+(define (trampoline cc)
+  (if (and (string=? (setting "TOWER_NO_MUSTTAIL" "") "") (musttail? cc))
+      ""
+      " -DTOWER_TRAMPOLINE"))
 (define (known-option cc option)
   (let* ((name (string-append cc " -Werror " option))
          (known (assoc name known-options)))

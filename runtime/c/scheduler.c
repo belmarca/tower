@@ -1039,7 +1039,7 @@ static void *run_processor(void *unused)
     start_processor(P);
     __atomic_store_n(&starting, 0, __ATOMIC_SEQ_CST);   /* we are going to search; or to look one last time, like all that become idle */
     host_start_processor();
-    rt_schedule(P->sp, P->hp, FALSE, FALSE, FALSE, FALSE);
+    tower_run(rt_schedule, P->sp, P->hp, FALSE, FALSE, FALSE, FALSE);
     return unused;
 }
 

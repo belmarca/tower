@@ -69,6 +69,10 @@ final place, innermost first, and the space test is the usual one.
 - *Effects happen once.* The current segment starts again, so there must be no effect in it before a point where it
   may stop. A procedure where this is not so has no direct version.
 
+**Without `musttail`.** Where the C compiler has none (GCC 14 and older; `TOWER_TRAMPOLINE` in `runtime/c/vm.h`, set by the Makefile, `bin/tower`
+and `src/run.scm`), a tail call between direct functions is not a C call either: the function puts the next one and its arguments in `vm.jump` and returns
+`JUMPED`, and `tower_direct` calls it in a loop. Segments do the same, returning to the loop of `tower_run`. Correct and slower, for older compilers.
+
 **Parts.** A large program is compiled in parts (docs/PERFORMANCE.md). Like low-level procedures, a direct function is repeated in
 each part that uses it, for GCC to inline, and one external definition serves for the rest.
 

@@ -12,12 +12,19 @@
 CC      = gcc
 # An option of GCC that another compiler may not have: only if this one knows it
 known   = $(shell $(CC) -Werror $(1) -E -x c /dev/null >/dev/null 2>&1 && echo $(1))
-CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter $(call known,-Wno-maybe-musttail-local-addr)
-# Segments jump to each other with `musttail': say so at once if the compiler has none
-ifneq ($(shell printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | $(CC) -std=gnu23 -Werror -S -x c - -o /dev/null >/dev/null 2>&1 && echo yes),yes)
-$(error $(CC) cannot compile Tower: it needs GCC 15, clang 18 or Apple clang 21 or later)
+# C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)
+CSTD    = $(shell $(CC) -std=gnu23 -E -x c /dev/null >/dev/null 2>&1 && echo -std=gnu23 || { $(CC) -std=gnu2x -E -x c /dev/null >/dev/null 2>&1 && echo -std=gnu2x; })
+CFLAGS  = $(CSTD) -O2 -Wall -Wextra -Wno-unused-parameter $(call known,-Wno-maybe-musttail-local-addr)
+# Segments jump to each other with `musttail' (GCC 15, clang 18). Where the compiler has none (GCC 14 and older), they
+# return to a loop instead: slower, but it builds. TOWER_NO_MUSTTAIL=1 builds so anywhere, to test or to measure it.
+MUSTTAIL = $(if $(TOWER_NO_MUSTTAIL),no,$(shell printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | $(CC) $(CSTD) -Werror -S -x c - -o /dev/null >/dev/null 2>&1 && echo yes))
+ifneq ($(MUSTTAIL),yes)
+CFLAGS += -DTOWER_TRAMPOLINE
+ifneq ($(TOWER_QUIET),1)
+$(warning $(CC) has no musttail, which GCC 15 or later and clang 18 or later have: Tower builds with a trampoline, which is slower. Upgrading the compiler makes Tower faster.)
 endif
-# clang works from 18 on; without these (before 20) executables are three times as large and calls slower
+endif
+# before clang 20, without these, executables are three times as large and calls slower
 ifneq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
 ifeq ($(call known,-fseparate-named-sections),)
 $(warning $(CC) builds Tower, but clang 20 or later is recommended: older ones make executables three times as large)
@@ -157,9 +164,11 @@ build/seed: seed/seed.c | build
 build/runtime.a: $(RUNTIME:%=build/%.o)
 	rm -f $@
 	ar rcs $@ $^
-	@# The GNU ld of some systems, as binutils 2.42 on ARM64, does not pack relative relocations, and says so at every link: then we do not ask for it
-	@if LC_ALL=C $(CC) -Wl,-z,pack-relative-relocs -shared -x c /dev/null -o build/relr.so 2>&1 | grep -q 'pack-relative-relocs ignored'; \
-	    then : >build/no-relr; else rm -f build/no-relr; fi; rm -f build/relr.so
+	@# Packed relative relocations where the linker makes them and the C library's loader can run them: the GNU ld of some systems, as
+	@# binutils 2.42 on ARM64, only warns that it ignores the option, and a C library before 2.36 (Ubuntu 22.04) cannot load a program that has them.
+	@if printf 'int main(void){return 0;}' | LC_ALL=C $(CC) -Wl,-z,pack-relative-relocs -x c - -o build/relr >build/relr.log 2>&1 \
+	    && ! grep -q 'pack-relative-relocs ignored' build/relr.log && ./build/relr 2>/dev/null; \
+	    then rm -f build/no-relr; else : >build/no-relr; fi; rm -f build/relr build/relr.log
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o

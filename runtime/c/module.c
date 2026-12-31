@@ -20,6 +20,8 @@
 ** by `tower run` and the REPL; or part of the executable, whose main program is
 ** then just the library. See docs/MODULES.md.
 */
+#define _GNU_SOURCE                                           /* dlopen, RTLD_DEFAULT: an older glibc wants it said */
+
 #include "runtime.h"
 #include <dlfcn.h>
 #include <errno.h>

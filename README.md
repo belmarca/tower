@@ -171,8 +171,10 @@ How Tower works:
 
 ## Requirements
 
-Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). clang 18 or later builds
-it too (`make CC=clang`), and programs that call often run slower with it; before 20, executables are also about three times as large. The C compiler (`CC`, else gcc) is also needed to
+Linux on x86-64, a C compiler with C2x: GCC 11 or later (`musttail` and `preserve_none` from 15), or clang 13 or later (`make CC=clang`); make, and awk (any).
+Programs that call often run slower with clang, and before 20 executables are also about three times as large. Where the compiler has no `musttail` (GCC 14 and
+older), the segments jump through a trampoline loop instead of a tail call: it builds, and it is correct, but call-heavy programs run 2 to 4 times slower
+(loops little); GCC 15 or clang 18 or later is recommended. `TOWER_NO_MUSTTAIL=1` builds that way anywhere, to test it. The C compiler (`CC`, else gcc) is also needed to
 *use* the system: `tower run`, `,compile` and host code call it. `,asm` also needs `objdump`.
 
 Executables need nothing of Tower where they run, and no gcc unless they compile code themselves: only glibc. How new it must be depends on

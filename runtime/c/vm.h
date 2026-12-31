@@ -110,6 +110,10 @@ struct processor {
     const char *must_test;      /* see RARE_FRAME */
 #endif
     word urgent;                /* as `reserve`, but only for what cannot wait: see QUIET_SPACE_FOR */
+#ifdef TOWER_TRAMPOLINE
+    /* A jump: the next segment (or direct function) and the words it gets, for tower_run and tower_direct. See GOTO below. */
+    void *jump_f; word *jump_sp; word jump_a[5];
+#endif
 };
 
 
@@ -200,10 +204,34 @@ typedef CONVENTION word segment_type(REGISTERS);
 # define UNUSED  __extension__({ word w_; __asm__("" : "=r"(w_) : "i"(__COUNTER__)); w_; })
 #endif
 
-#define GOTO  __attribute__((musttail)) return
+/*
+** With musttail (GCC 15, clang 18), a jump passes to the next segment by a tail call: GOTO. A compiler without one
+** (TOWER_TRAMPOLINE, set by the Makefile) returns instead: the segment puts the next one and its registers in
+** vm.jump and returns JUMPED, and the loop of tower_run (or tower_direct, for functions d_...) calls it. The C
+** stack is never deeper than one call, and it is slower: what it is for is building with older compilers.
+*/
+#ifdef TOWER_TRAMPOLINE
+# define JUMPED  ((word)TAG_PAIR)                       /* not a value: as STOPPED is none */
+/* A jump to a segment: hp, self and the three arguments; or to a direct function (tower_jump_direct): a1 to a5. */
+static inline word tower_jump(void *f, word *sp, word *hp, word self, word a1, word a2, word a3)
+{
+    vm.jump_f = f; vm.jump_sp = sp;
+    vm.jump_a[0] = (word)(uintptr_t)hp; vm.jump_a[1] = self; vm.jump_a[2] = a1; vm.jump_a[3] = a2; vm.jump_a[4] = a3;
+    return JUMPED;
+}
+static inline word tower_jump_direct(void *f, word *sp, word a1, word a2, word a3, word a4, word a5)
+{
+    vm.jump_f = f; vm.jump_sp = sp;
+    vm.jump_a[0] = a1; vm.jump_a[1] = a2; vm.jump_a[2] = a3; vm.jump_a[3] = a4; vm.jump_a[4] = a5;
+    return JUMPED;
+}
+#else
+# define GOTO  __attribute__((musttail)) return
+#endif
 /* Functions d_... call each other with `musttail' in tail position. clang takes it only between functions with the same parameters,
-** so with it each has as many words as any may have (direct-args in src/direct.scm), and calls pass zeros for the rest. */
-#ifdef __clang__
+** so with it each has as many words as any may have (direct-args in src/direct.scm), and calls pass zeros for the rest. The
+** trampoline calls them through a pointer: they all have the same ones, whoever compiles them. */
+#if defined(__clang__) || defined(TOWER_TRAMPOLINE)
 # define DIRECT_PAD1  , word unused1_
 # define DIRECT_PAD2  DIRECT_PAD1, word unused2_
 # define DIRECT_PAD3  DIRECT_PAD2, word unused3_
@@ -229,13 +257,45 @@ typedef CONVENTION word segment_type(REGISTERS);
 
 /* Jump to a segment with n arguments in registers. S is what to put in `self`: a closure, or UNUSED. The arguments are
 ** evaluated first: one that is a FLO may move hp, and C does not say in which order the arguments of a call are read. */
-#define JUMP0(f, S)           GOTO f(sp, hp, S, UNUSED, UNUSED, UNUSED)
-#define JUMP1(f, S, a)        do { word j1_ = (a); GOTO f(sp, hp, S, j1_, UNUSED, UNUSED); } while (0)
-#define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); GOTO f(sp, hp, S, j1_, j2_, UNUSED); } while (0)
-#define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); GOTO f(sp, hp, S, j1_, j2_, j3_); } while (0)
-
-/* Jump leaving all registers as they are. */
-#define FORWARD(f)  GOTO f(sp, hp, self, a1, a2, a3)
+#ifdef TOWER_TRAMPOLINE
+# define JUMP0(f, S)           return tower_jump((void *)(f), sp, hp, (S), UNUSED, UNUSED, UNUSED)
+# define JUMP1(f, S, a)        do { word j1_ = (a); return tower_jump((void *)(f), sp, hp, (S), j1_, UNUSED, UNUSED); } while (0)
+# define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); return tower_jump((void *)(f), sp, hp, (S), j1_, j2_, UNUSED); } while (0)
+# define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); return tower_jump((void *)(f), sp, hp, (S), j1_, j2_, j3_); } while (0)
+# define FORWARD(f)  return tower_jump((void *)(f), sp, hp, self, a1, a2, a3)
+/* The loops that run them: see GOTO. */
+typedef word direct_type(word *sp, word a1, word a2, word a3, word a4, word a5);
+static inline word tower_direct(void *f, word *sp, word a1, word a2, word a3, word a4, word a5)
+{
+    for (;;) {
+        word r = ((direct_type *)f)(sp, a1, a2, a3, a4, a5);
+        if (LIKELY(r != JUMPED)) return r;
+        f = vm.jump_f; sp = vm.jump_sp;
+        a1 = vm.jump_a[0]; a2 = vm.jump_a[1]; a3 = vm.jump_a[2]; a4 = vm.jump_a[3]; a5 = vm.jump_a[4];
+    }
+}
+static inline word tower_run(void *f, word *sp, word *hp, word self, word a1, word a2, word a3)
+{
+    segment s = (segment)f;
+    for (;;) {
+        word r = s(sp, hp, self, a1, a2, a3);
+        if (LIKELY(r != JUMPED)) return r;
+        s = (segment)vm.jump_f; sp = vm.jump_sp;
+        hp = (word *)(uintptr_t)vm.jump_a[0]; self = vm.jump_a[1]; a1 = vm.jump_a[2]; a2 = vm.jump_a[3]; a3 = vm.jump_a[4];
+    }
+}
+# define DIRECT_CALL(f, ...)  tower_direct((void *)(f), __VA_ARGS__)
+# define DIRECT_TAIL(f, ...)  return tower_jump_direct((void *)(f), __VA_ARGS__)
+#else
+# define JUMP0(f, S)           GOTO f(sp, hp, S, UNUSED, UNUSED, UNUSED)
+# define JUMP1(f, S, a)        do { word j1_ = (a); GOTO f(sp, hp, S, j1_, UNUSED, UNUSED); } while (0)
+# define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); GOTO f(sp, hp, S, j1_, j2_, UNUSED); } while (0)
+# define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); GOTO f(sp, hp, S, j1_, j2_, j3_); } while (0)
+# define FORWARD(f)  GOTO f(sp, hp, self, a1, a2, a3)
+# define tower_run(f, ...)  f(__VA_ARGS__)
+# define DIRECT_CALL(f, ...)  f(__VA_ARGS__)
+# define DIRECT_TAIL(f, ...)  __attribute__((musttail)) return f(__VA_ARGS__)
+#endif
 
 /* The i-th argument, i > 3, for the callee; and in the callee. */
 #define MORE(i)     (vm.more[(i) - REGISTER_ARGS - 1])
@@ -580,7 +640,11 @@ DECLARE(rt_trap);
 DECLARE(f__trap);                /* %trap, in lib/errors.scm */
 DECLARE(rt_after_trap);
 
-#define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); GOTO rt_trap(sp - 2, hp, where, op, j1_, j2_); } while (0)
+#ifdef TOWER_TRAMPOLINE
+# define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); return tower_jump((void *)rt_trap, sp - 2, hp, (where), (op), j1_, j2_); } while (0)
+#else
+# define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); GOTO rt_trap(sp - 2, hp, where, op, j1_, j2_); } while (0)
+#endif
 
 /*
 ** A tail call leaves no trace of the procedure that made it. The evaluator (lib/eval.scm)

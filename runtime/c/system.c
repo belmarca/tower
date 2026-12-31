@@ -595,5 +595,5 @@ int main(int argc, char **argv)
     word *sp = P->sp, *hp = P->hp;
     for (struct binding *b = __start_tower_bindings; b < __stop_tower_bindings; b++) SYMBOL_VALUE(b->symbol) = b->value;
     FRAME(0, rt_end);
-    f__main(sp, hp, FALSE, 0, 0, 0);
+    tower_run(f__main, sp, hp, FALSE, 0, 0, 0);
 }

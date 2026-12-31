@@ -584,8 +584,15 @@ sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generati
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 # Options of GCC that another compiler may not have: each only if this one knows it
 known() { if ${CC:-gcc} -Werror "$1" -E -x c /dev/null >/dev/null 2>&1; then echo "$1"; fi; }
+# C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)
+cstd=$(known -std=gnu23); [ -n "$cstd" ] || cstd=$(known -std=gnu2x)
+# Segments jump to each other with musttail (GCC 15, clang 18). Without one (GCC 14 and older), they return to a loop instead: slower
+# but it builds. TOWER_NO_MUSTTAIL=1 says so anywhere, to test it. See vm.h, TOWER_TRAMPOLINE.
+trampoline=
+if [ -n "$TOWER_NO_MUSTTAIL" ] || ! printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | ${CC:-gcc} $cstd -Werror -S -x c - -o /dev/null >/dev/null 2>&1
+then trampoline=-DTOWER_TRAMPOLINE; fi
 # -fseparate-named-sections (clang): the linker drops the tables of the library one by one, as gcc has it by the names in vm.h
-flags="-std=gnu23 $(known -ftrack-macro-expansion=0) $(known -fseparate-named-sections) -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
+flags="$cstd $trampoline $(known -ftrack-macro-expansion=0) $(known -fseparate-named-sections) -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
 case $flags in *-fsanitize*) frames= ;; *) frames=-DFRAMES_FOR_GDB ;; esac       # for what we generate: see vm.h. -g has sanitizers, too
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
