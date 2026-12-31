@@ -63,10 +63,10 @@ $limited "$root/tools/compile-and-run" "$here/direct.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
 #@ direct-stopped
 # every nth test that can stop a direct function does: docs/DIRECT.md
-stopped() { TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
+stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
 stopped 1
 #@ direct-stopped-often long
-stopped() { TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
+stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
 for n in 2 3 7 101; do stopped $n; done
 #@ leaves
 $limited "$root/tools/compile-and-run" "$here/leaves.scm"
