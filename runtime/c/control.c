@@ -353,7 +353,7 @@ SEGMENT(rt_collect_rest)
 /* `self' is a procedure that does not say that it takes n arguments, or something else: see CALL_1 in vm.h. */
 #define CALL_WITH(n)                                                        \
     if (UNLIKELY(!IS_CLOSURE(self))) TRAP(vm.blamed, intern("call", 4, &vm), self, FIX(n)); \
-    GOTO ENTRY_OF(self, n)(sp, hp, self, a1, a2, a3);
+    JUMP3(ENTRY_OF(self, n), self, a1, a2, a3);
 #define OTHER_CALL_CODE(n)                                                  \
     SEGMENT(rt_tail_call_##n) { CALL_WITH(n) }                              \
     SEGMENT(rt_call_##n) { vm.blamed = FALSE; CALL_WITH(n) }

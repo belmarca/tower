@@ -1534,7 +1534,12 @@ void start_processor(struct processor *P)
     pthread_attr_t usual;
     size_t c_stack = 0;                                     /* how large is it? The main one is like the others */
     if (!pthread_attr_init(&usual)) pthread_attr_getstacksize(&usual, &c_stack);
+#ifdef TOWER_TRAMPOLINE
+    /* each call through tower_direct_word or tower_direct_hp adds a C frame, so half as much room for the frames of direct functions */
+    P->direct_bytes = (c_stack < MAX_C_STACK ? c_stack : MAX_C_STACK) / 32 & ~(size_t)7;
+#else
     P->direct_bytes = (c_stack < MAX_C_STACK ? c_stack : MAX_C_STACK) / 16 & ~(size_t)7;
+#endif
     P->id = processor_count;
     P->wakes = 1;
     P->random = 0x9E3779B97F4A7C15 * (P->id + 1);

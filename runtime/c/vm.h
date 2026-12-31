@@ -33,6 +33,7 @@
 #endif
 
 #include "word.h"
+#include <stdarg.h>
 
 /* For each function gcc writes a table that tells how to find its caller. We need none, but gdb does. This tells the
 ** assembler to put them into .debug_frame, for gdb only, which is not loaded and which `strip` removes, and not into .eh_frame,
@@ -111,6 +112,10 @@ struct processor {
     const char *must_test;      /* see RARE_FRAME */
 #endif
     word urgent;                /* as `reserve`, but only for what cannot wait: see QUIET_SPACE_FOR */
+#ifdef TOWER_TRAMPOLINE
+    /* A jump: the next segment or direct function and the words it gets, for tower_run and tower_direct_... See GOTO below. */
+    void *jump_f; word *jump_sp; word jump_a[9]; int jumped;
+#endif
 };
 
 
@@ -201,7 +206,116 @@ typedef CONVENTION word segment_type(REGISTERS);
 # define UNUSED  __extension__({ word w_; __asm__("" : "=r"(w_) : "i"(__COUNTER__)); w_; })
 #endif
 
-#define GOTO  __attribute__((musttail)) return
+/*
+** With musttail (GCC 15, clang 18), a jump passes to the next segment by a tail call: GOTO. A compiler without one
+** (TOWER_TRAMPOLINE, set by the Makefile) returns instead: the segment puts the next one and its registers in
+** vm.jump and returns JUMPED, and the loop of tower_run calls it. The C stack is never deeper than one call, and it
+** is slower: what it is for is building with older compilers.
+*/
+#ifdef TOWER_TRAMPOLINE
+# define JUMPED  ((word)TAG_PAIR)                       /* not a value: as STOPPED is none */
+# define GOTO    return                                 /* plain tail calls left to C; the macros below jump through a loop */
+/* A jump to a segment: hp, self and the three arguments. */
+static inline word tower_jump(void *f, word *sp, word *hp, word self, word a1, word a2, word a3)
+{
+    vm.jump_f = f; vm.jump_sp = sp;
+    vm.jump_a[0] = (word)(uintptr_t)hp; vm.jump_a[1] = self; vm.jump_a[2] = a1; vm.jump_a[3] = a2; vm.jump_a[4] = a3;
+    return JUMPED;
+}
+/* A jump to a direct function: nine words, those of its parameters (room, hp, self, arguments), padded with zeros. */
+# define TOWER_DIRECT_WORDS 9
+#if defined(__has_attribute) && __has_attribute(preserve_none)
+# define TOWER_DIRECT_CALLEE __attribute__((preserve_none))
+#else
+# define TOWER_DIRECT_CALLEE
+#endif
+typedef word TOWER_DIRECT_CALLEE (*tower_direct_word_type)(word, word, word, word, word, word, word, word, word);
+typedef unsigned __int128 TOWER_DIRECT_CALLEE (*tower_direct_hp_type)(word, word, word, word, word, word, word, word, word);
+static inline word tower_direct_jump(void *f, word a0, word a1, word a2, word a3, word a4, word a5, word a6, word a7, word a8)
+{
+    vm.jump_f = f; vm.jumped = 1;
+    vm.jump_a[0] = a0; vm.jump_a[1] = a1; vm.jump_a[2] = a2; vm.jump_a[3] = a3; vm.jump_a[4] = a4;
+    vm.jump_a[5] = a5; vm.jump_a[6] = a6; vm.jump_a[7] = a7; vm.jump_a[8] = a8;
+    return 0;
+}
+static inline word tower_direct_word(void *f, word a0, word a1, word a2, word a3, word a4, word a5, word a6, word a7, word a8)
+{
+    for (;;) {
+        word r = ((tower_direct_word_type)f)(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+        if (LIKELY(!vm.jumped)) return r;
+        vm.jumped = 0; f = vm.jump_f;
+        a0 = vm.jump_a[0]; a1 = vm.jump_a[1]; a2 = vm.jump_a[2]; a3 = vm.jump_a[3]; a4 = vm.jump_a[4];
+        a5 = vm.jump_a[5]; a6 = vm.jump_a[6]; a7 = vm.jump_a[7]; a8 = vm.jump_a[8];
+    }
+}
+static inline unsigned __int128 tower_direct_hp(void *f, word a0, word a1, word a2, word a3, word a4, word a5, word a6, word a7, word a8)
+{
+    for (;;) {
+        unsigned __int128 r = ((tower_direct_hp_type)f)(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+        if (LIKELY(!vm.jumped)) return r;
+        vm.jumped = 0; f = vm.jump_f;
+        a0 = vm.jump_a[0]; a1 = vm.jump_a[1]; a2 = vm.jump_a[2]; a3 = vm.jump_a[3]; a4 = vm.jump_a[4];
+        a5 = vm.jump_a[5]; a6 = vm.jump_a[6]; a7 = vm.jump_a[7]; a8 = vm.jump_a[8];
+    }
+}
+# define TOWER_CAST_WORD(x)  ((word)(uintptr_t)(x))
+# define DIRECT_CALL_1(f, a1) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_2(f, a1, a2) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_3(f, a1, a2, a3) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_4(f, a1, a2, a3, a4) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_5(f, a1, a2, a3, a4, a5) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_6(f, a1, a2, a3, a4, a5, a6) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_7(f, a1, a2, a3, a4, a5, a6, a7) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(a9))
+# define DIRECT_CALL_HP_1(f, a1) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_2(f, a1, a2) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_3(f, a1, a2, a3) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_4(f, a1, a2, a3, a4) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_5(f, a1, a2, a3, a4, a5) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_6(f, a1, a2, a3, a4, a5, a6) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_7(f, a1, a2, a3, a4, a5, a6, a7) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_8(f, a1, a2, a3, a4, a5, a6, a7, a8) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(a9))
+# define DIRECT_TAIL_1(f, a1) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_2(f, a1, a2) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_3(f, a1, a2, a3) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_4(f, a1, a2, a3, a4) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_5(f, a1, a2, a3, a4, a5) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_6(f, a1, a2, a3, a4, a5, a6) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_7(f, a1, a2, a3, a4, a5, a6, a7) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(a9))
+#else
+# define GOTO  __attribute__((musttail)) return
+# define DIRECT_CALL_1(f, a1) f(a1)
+# define DIRECT_CALL_2(f, a1, a2) f(a1, a2)
+# define DIRECT_CALL_3(f, a1, a2, a3) f(a1, a2, a3)
+# define DIRECT_CALL_4(f, a1, a2, a3, a4) f(a1, a2, a3, a4)
+# define DIRECT_CALL_5(f, a1, a2, a3, a4, a5) f(a1, a2, a3, a4, a5)
+# define DIRECT_CALL_6(f, a1, a2, a3, a4, a5, a6) f(a1, a2, a3, a4, a5, a6)
+# define DIRECT_CALL_7(f, a1, a2, a3, a4, a5, a6, a7) f(a1, a2, a3, a4, a5, a6, a7)
+# define DIRECT_CALL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) f(a1, a2, a3, a4, a5, a6, a7, a8)
+# define DIRECT_CALL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) f(a1, a2, a3, a4, a5, a6, a7, a8, a9)
+# define DIRECT_CALL_HP_1(f, a1) f(a1)
+# define DIRECT_CALL_HP_2(f, a1, a2) f(a1, a2)
+# define DIRECT_CALL_HP_3(f, a1, a2, a3) f(a1, a2, a3)
+# define DIRECT_CALL_HP_4(f, a1, a2, a3, a4) f(a1, a2, a3, a4)
+# define DIRECT_CALL_HP_5(f, a1, a2, a3, a4, a5) f(a1, a2, a3, a4, a5)
+# define DIRECT_CALL_HP_6(f, a1, a2, a3, a4, a5, a6) f(a1, a2, a3, a4, a5, a6)
+# define DIRECT_CALL_HP_7(f, a1, a2, a3, a4, a5, a6, a7) f(a1, a2, a3, a4, a5, a6, a7)
+# define DIRECT_CALL_HP_8(f, a1, a2, a3, a4, a5, a6, a7, a8) f(a1, a2, a3, a4, a5, a6, a7, a8)
+# define DIRECT_CALL_HP_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) f(a1, a2, a3, a4, a5, a6, a7, a8, a9)
+# define DIRECT_TAIL_1(f, a1) __attribute__((musttail)) return f(a1)
+# define DIRECT_TAIL_2(f, a1, a2) __attribute__((musttail)) return f(a1, a2)
+# define DIRECT_TAIL_3(f, a1, a2, a3) __attribute__((musttail)) return f(a1, a2, a3)
+# define DIRECT_TAIL_4(f, a1, a2, a3, a4) __attribute__((musttail)) return f(a1, a2, a3, a4)
+# define DIRECT_TAIL_5(f, a1, a2, a3, a4, a5) __attribute__((musttail)) return f(a1, a2, a3, a4, a5)
+# define DIRECT_TAIL_6(f, a1, a2, a3, a4, a5, a6) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6)
+# define DIRECT_TAIL_7(f, a1, a2, a3, a4, a5, a6, a7) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7)
+# define DIRECT_TAIL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7, a8)
+# define DIRECT_TAIL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7, a8, a9)
+#endif
 /* Functions d_... call each other with `musttail' in tail position. clang takes it only between functions with the same parameters,
 ** so with it each has as many words as any may have (direct-args in src/direct.scm), and calls pass zeros for the rest. */
 #ifdef __clang__
@@ -230,13 +344,33 @@ typedef CONVENTION word segment_type(REGISTERS);
 
 /* Jump to a segment with n arguments in registers. S is what to put in `self`: a closure, or UNUSED. The arguments are
 ** evaluated first: one that is a FLO may move hp, and C does not say in which order the arguments of a call are read. */
-#define JUMP0(f, S)           GOTO f(sp, hp, S, UNUSED, UNUSED, UNUSED)
-#define JUMP1(f, S, a)        do { word j1_ = (a); GOTO f(sp, hp, S, j1_, UNUSED, UNUSED); } while (0)
-#define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); GOTO f(sp, hp, S, j1_, j2_, UNUSED); } while (0)
-#define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); GOTO f(sp, hp, S, j1_, j2_, j3_); } while (0)
+#ifdef TOWER_TRAMPOLINE
+# define JUMP0(f, S)           return tower_jump((void *)(f), sp, hp, (S), UNUSED, UNUSED, UNUSED)
+# define JUMP1(f, S, a)        do { word j1_ = (a); return tower_jump((void *)(f), sp, hp, (S), j1_, UNUSED, UNUSED); } while (0)
+# define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); return tower_jump((void *)(f), sp, hp, (S), j1_, j2_, UNUSED); } while (0)
+# define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); return tower_jump((void *)(f), sp, hp, (S), j1_, j2_, j3_); } while (0)
+# define FORWARD(f)  return tower_jump((void *)(f), sp, hp, self, a1, a2, a3)
+/* The loop that runs them: see GOTO. */
+static inline word tower_run(void *f, word *sp, word *hp, word self, word a1, word a2, word a3)
+{
+    segment s = (segment)f;
+    for (;;) {
+        word r = s(sp, hp, self, a1, a2, a3);
+        if (LIKELY(r != JUMPED)) return r;
+        s = (segment)vm.jump_f; sp = vm.jump_sp;
+        hp = (word *)(uintptr_t)vm.jump_a[0]; self = vm.jump_a[1]; a1 = vm.jump_a[2]; a2 = vm.jump_a[3]; a3 = vm.jump_a[4];
+    }
+}
+#else
+# define JUMP0(f, S)           GOTO f(sp, hp, S, UNUSED, UNUSED, UNUSED)
+# define JUMP1(f, S, a)        do { word j1_ = (a); GOTO f(sp, hp, S, j1_, UNUSED, UNUSED); } while (0)
+# define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); GOTO f(sp, hp, S, j1_, j2_, UNUSED); } while (0)
+# define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); GOTO f(sp, hp, S, j1_, j2_, j3_); } while (0)
 
 /* Jump leaving all registers as they are. */
-#define FORWARD(f)  GOTO f(sp, hp, self, a1, a2, a3)
+# define FORWARD(f)  GOTO f(sp, hp, self, a1, a2, a3)
+# define tower_run(f, ...)  f(__VA_ARGS__)
+#endif
 
 /* The i-th argument, i > 3, for the callee; and in the callee. */
 #define MORE(i)     (vm.more[(i) - REGISTER_ARGS - 1])
@@ -605,7 +739,11 @@ DECLARE(rt_trap);
 DECLARE(f__trap);                /* %trap, in lib/errors.scm */
 DECLARE(rt_after_trap);
 
-#define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); GOTO rt_trap(sp - 2, hp, where, op, j1_, j2_); } while (0)
+#ifdef TOWER_TRAMPOLINE
+# define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); return tower_jump((void *)rt_trap, sp - 2, hp, (where), (op), j1_, j2_); } while (0)
+#else
+# define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); GOTO rt_trap(sp - 2, hp, where, op, j1_, j2_); } while (0)
+#endif
 
 /*
 ** A tail call leaves no trace of the procedure that made it. The evaluator (lib/eval.scm)
