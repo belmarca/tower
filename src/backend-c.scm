@@ -1153,7 +1153,7 @@
       (let ((s (request-entry! params tested first?)))
         (set-segment-name! s (need! entry))
         (if direct                       ; it calls other direct functions, not leaves
-            (emit-direct-procedure name label entry params closure? (annotate-live plain)))
+            (emit-direct-procedure name label entry s params closure? (annotate-live plain)))
         (if (and (not direct) (not rest?) (or (not closure?) (own-closure body))) (know-self! label s closure? body))))
     (for-each emit-segment (finished-segments label))
     (set! self-label #f) (set! self-variable #f)

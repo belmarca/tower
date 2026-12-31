@@ -143,6 +143,8 @@
   (define found '())
   (define count 0)
   (define (note! reason) (if (not (member reason found)) (set! found (cons reason found))))
+  (define exact? (exact-arithmetic? (list-ref proc 5)))
+  (define (note-double! reason) (note! (if exact? 'exact-double reason)))       ; those of exact arithmetic stop
   (define (callee! f)
     (cond ((not (and (pair? f) (eq? (car f) 'known))) (note! 'unknown-call))
           (else (note! (list 'callee (cadr f))))))
@@ -155,24 +157,24 @@
       (if (and (pair? s) (find-host-function (car s))) (note! 'host))
       (if (and dirty (may-stop? s)) (note! (if (> (operation-cost x s) 0) 'effect-then-allocation 'effect-then-test))))
     (case (car t)
-      ((let) (if (as-double? (cadr t)) (note! 'double))
+      ((let) (if (as-double? (cadr t)) (note-double! 'double))
              (operation (cadr t) (caddr t)) (walk (cadddr t) (or dirty (effect? (caddr t)))))
       ((do) (operation #f (cadr t)) (walk (caddr t) (or dirty (effect? (cadr t)))))
       ((call) (if (exact-procedure? (caddr t)) (if dirty (note! 'effect-then-exact)) (callee! (caddr t)))
-              (if (any double? (list-ref t 5)) (note! 'double-across-call))
-              (if (any double? (cadddr t)) (note! 'double-argument))
+              (if (any double? (list-ref t 5)) (note-double! 'double-across-call))
+              (if (any double? (cadddr t)) (note-double! 'double-argument))
               (walk (list-ref t 4) #f))
       ((tail) (cond ((or (exact-procedure? (cadr t)) (equal? (cadr t) '(known %trap))) (if dirty (note! 'effect-then-error)))
                     ((not (pair? (cadr t))) (note! 'unknown-tail-call))
                     (else (callee! (cadr t))))
-              (if (any double? (caddr t)) (note! 'double-argument)))
+              (if (any double? (caddr t)) (note-double! 'double-argument)))
       ((if) (operation #f (cadr t)) (walk (caddr t) dirty) (walk (cadddr t) dirty))
-      ((join) (if (any as-double? (caddr t)) (note! 'double-at-join))
+      ((join) (if (any as-double? (caddr t)) (note-double! 'double-at-join))
               (let ((body (list-ref t 4)))
                 (walk body dirty)
                 (walk (cadddr t) (and (not (really-calls? body)) (or dirty (contains-effect? body))))))
-      ((loop) (if (any as-double? (caddr t)) (note! 'double-in-loop)) (walk (list-ref t 4) #f))
-      ((return) (if (double? (cadr t)) (note! 'double-result)))
+      ((loop) (if (any as-double? (caddr t)) (note-double! 'double-in-loop)) (walk (list-ref t 4) #f))
+      ((return) (if (double? (cadr t)) (note-double! 'double-result)))
       ((goto) #t)
       (else (note! (car t)))))
   (match proc
@@ -195,32 +197,31 @@
               (direct-obstacles proc))
     (emit ") */\n")))
 
-;; ---- Their code ----------------------------------------------------------------------------
+;; ---- Decided: the function as data -------------------------------------------------------------------------
 
-(define direct-names (make-table))       ; label -> named: the function
-(define (named-direct label)
-  (named-in direct-names label (lambda (label) (new-named (unique-name (string-append "d_" (c-name label))) #f))))
-(define (direct-name label) (need! (named-direct label)))
+;; The body of a direct function is a tail expression as in the IR, in which all that has to do with stopping stands there. A back end only writes it.
+;;
+;;   (stopping HOW T)                 what cannot be done in T stops the function: an operation that fails, a test below, (stop)
+;;   (do (%stack-left) T)             is there space for frames, and has nobody interrupted? If not, stop
+;;   (do (%heap-left n) T)            are there n words on the heap? If not, stop
+;;   (do (%no-interrupt HOW) T)       has nobody interrupted?
+;;   (stop)
+;;   (call x F args SEGMENT (v ...) T . origin)    a call of C. If it stops, we leave the frame of SEGMENT with v ..., and stop, too
+;;   (tail F args), (return a), (let x s T), (do s T), (if c T U), (join j (p ...) after body), (goto l a ...)    as usual
+;;   (loop l (p ...) (a ...) body rounds)          rounds: so many copies of the body for each test
+;;   (again a ...)                    the procedure calls itself last: a goto
+;;
+;; HOW it stops, that is, where the segments go on:
+;;   (at SEGMENT (v ...) SELF a ...)  that segment is jumped to, with v ... in its frame, its closure (or #f) and arguments
+;;   (behind x SEGMENT (v ...))       x is returned to it, with v ... in its frame
 
-;; A segment of the function ends with the code that stops it, if anybody goes there. Then its
-;; variables are in scope.
-(define current-stop #f)                 ; (label . used?), or #f when we are not in such a function; in a leaf: what to do
-(define (stop-c)
-  (if (string? current-stop) current-stop
-      (begin (set-cdr! current-stop #t) (string-append "goto " (car current-stop)))))
-(define (in-segment how-to-stop t tested?)              ; emit t, which starts one
-  (let ((outer current-stop) (stop (cons (string-append "stop" (number->string (next-temporary))) #f)))
-    (set! current-stop stop)
-    (emit-direct t tested? #f)
-    (if (cdr stop) (emit "  " (car stop) ":\n    " how-to-stop ";\n"))
-    (set! current-stop outer)))
-
-(define (stop-at segment self args)      ; args: C expressions
-  (string-append "STOP_AT(" (commas (cons segment (cons self (cons (number->string (length args)) args)))) ")"))
-(define (stop-at-label l args)
-  (let ((frame (label-info l)) (stop (stop-at (segment-c (label-segment l)) "NOTHING" (map atom-c args))))
-    (if (null? frame) stop
-        (string-append "{ sp -= " (number->string (length frame)) ";" (emitted (lambda () (emit-saved "PUSHED" (map atom-c frame)))) " " stop "; }"))))
+(define direct-label #f)                 ; the procedure we are in
+(define direct-self #f)                  ; is it a closure?
+(define direct-entry #f)                 ; its first segment
+(define (direct-form label params closure? segment body)
+  (set! direct-label label) (set! direct-self closure?) (set! direct-entry segment)
+  (list 'stopping (cons* 'at segment '() closure? params) (decide-direct body #f #f)))
+(define (stop-at-label l args) (cons* 'at (label-segment l) (label-info l) #f args))
 
 ;; The words that operation s allocates; and those of t before its next call or loop.
 (define (words-of s)
@@ -235,90 +236,131 @@
     ((join) (allocates (list-ref t 4)))
     (else 0)))
 
-;; The procedure we are in, and its first segment.
-(define direct-label #f)
-(define direct-params '())
-(define direct-self #f)                  ; "self" if it is a closure
-(define direct-start #f)
-(define start-used? #f)                  ; does it call itself last? Then there is a label, `start`
-
-;; Emit t.
+;; t, decided.
 ;; tested?: a test for stack space has been made since the current segment started. Every
 ;;   cycle has one: it goes through a call, a loop or a tail call; and so does every
 ;;   path to an effect, after which it is too late to stop.
 ;; space?: there has been a test for space on the heap.
-(define (emit-direct t tested? space?)
+(define (decide-direct t tested? space?)
+  (define (go t) (decide-direct t tested? space?))
+  (define (test-stack t) (if tested? t (list 'do '(%stack-left) t)))
+  ;; x = s, then rest; both are t.
+  (define (operation s rest rebuild)
+    (let* ((effect? (effect? s)) (words (if space? 0 (allocates t)))
+           (allocates? (> words (allocates rest)))         ; the first: ask for all of them
+           (new (rebuild (decide-direct rest (or tested? effect?) (or space? allocates?))))
+           (new (if allocates? (list 'do (list '%heap-left words) new) new)))
+      (if effect? (test-stack new) new)))
   (case (car t)
-    ((let) (if (as-double? (cadr t)) (emit "    " (stop-c) ";\n")
-               (emit-direct-operation (cadr t) (caddr t) (cadddr t) t tested? space?)))
-    ((do) (emit-direct-operation #f (cadr t) (caddr t) t tested? space?))
-    ((return) (emit "    return " (atom-c (cadr t)) ";\n"))
-    ((if)
-     (emit-arm (condition-c (cadr t)) (lambda () (emit-direct (caddr t) tested? space?)))
-     (emit-direct (cadddr t) tested? space?))
+    ((let) (if (as-double? (cadr t)) '(stop) (operation (caddr t) (cadddr t) (lambda (rest) (list 'let (cadr t) (caddr t) rest)))))
+    ((do) (operation (cadr t) (caddr t) (lambda (rest) (list 'do (cadr t) rest))))
+    ((return) t)
+    ((if) (let* ((yes (go (caddr t))) (no (go (cadddr t)))) (list 'if (cadr t) yes no)))
     ((tail)
-     (cond ((not (direct-version (callee t))) (emit "    " (stop-c) ";\n"))         ; %trap, or rare
+     (cond ((not (direct-version (callee t))) '(stop))     ; %trap, or rare
            ((and (eq? (callee t) direct-label) (not direct-self))
-            (if (not (or tested? space?)) (test-interrupt (stop-at direct-start "NOTHING" (map atom-c (caddr t)))))
-            (assign-parallel direct-params (caddr t))
-            (set! start-used? #t)
-            (emit "    goto start;\n"))
-           (else
-            (test-stack tested?)
-            (emit "    GOTO " (direct-call-c (cadr t) "sp" (caddr t)) ";\n"))))
+            (let ((turn (cons 'again (caddr t))))
+              (if (or tested? space?) turn (list 'do (list '%no-interrupt (cons* 'at direct-entry '() #f (caddr t))) turn))))
+           (else (test-stack (list 'tail (cadr t) (caddr t))))))
     ((call)
-     (cond ((exact-procedure? (caddr t)) (emit "    " (stop-c) ";\n"))
-           (else (test-stack tested?) (emit-direct-call (cadr t) t (map atom-c (list-ref t 5))))))
-    ((join) (emit-direct-join (cadr t) (caddr t) (cadddr t) (list-ref t 4) tested? space?))
+     (if (exact-procedure? (caddr t)) '(stop)
+         (let* ((saved (list-ref t 5)) (back (return-segment t)))
+           (test-stack (cons* 'call (cadr t) (caddr t) (cadddr t) back saved
+                              (list 'stopping (list 'behind (cadr t) back saved) (decide-direct (list-ref t 4) #t #f))
+                              (list-tail t 6))))))
+    ((join)
+     (match t
+       ((_ j params after body)
+        (know-label! j #f params after)
+        (let* ((called? (really-calls? body)) (effect? (and (not called?) (contains-effect? body))) (tested? (or tested? effect?))
+               (new (decide-direct body tested? space?))
+               ;; Never repeat a call: if there was one, a new segment starts here.
+               (next (if called? (let ((how (stop-at-label j params))) (list 'stopping how (decide-direct after #f #f)))
+                         (decide-direct after tested? #f))))
+          (let ((t (list 'join j params next new))) (if effect? (test-stack t) t))))))
     ((loop)
-     (let* ((l (cadr t)) (params (caddr t)) (body (list-ref t 4)) (entry (cons l #f)))
-       (know-label! l #t params body)
-       (for-each (lambda (p a) (emit "    " (declare-c p) " = " (atom-c a) ";\n")) params (cadddr t))
-       (set! inline-labels (cons entry inline-labels))
-       (emit "  " (label-c l) ":;\n")
-       (emit-rounds l (rounds-for-test l params body rare?) (lambda () (in-segment (stop-at-label l params) body #f)))
-       (set! inline-labels (delete-entry entry inline-labels))))
+     (match t
+       ((_ l params inits body)
+        (know-label! l #t params body)
+        (let ((how (stop-at-label l params))) (list 'loop l params inits (list 'stopping how (decide-direct body #f #f)) (rounds-for-test l params body rare?))))))
     ((goto)
-     (let* ((l (cadr t)) (code (cdr (assq l label-code))))
-       (if (and (car code) (not (or tested? space? (next-round? l)))) (test-interrupt (stop-at-label l (cddr t))))
-       (when (not (comes-next? l (cddr t)))
-         (set-cdr! (assq l inline-labels) #t)
-         (assign-parallel (cadr code) (cddr t))
-         (emit "    goto " (if (car code) (round-label l) (label-c l)) ";\n"))))))
+     (if (and (car (cdr (assq (cadr t) label-code))) (not (or tested? space?))) (list 'do (list '%no-interrupt (stop-at-label (cadr t) (cddr t))) t) t))))
 
-(define (test-stack tested?) (if (not tested?) (emit "    if (!STACK_LEFT) " (stop-c) ";\n")))
-(define (test-interrupt how-to-stop) (emit "    if (!NO_INTERRUPT) " how-to-stop ";\n"))
+;; ---- Their code ----------------------------------------------------------------------------
 
-;; x = s, then rest; both are t.
-(define (emit-direct-operation x s rest t tested? space?)
-  (let* ((effect? (effect? s)) (words (if space? 0 (allocates t)))
-         (allocates? (> words (allocates rest))))           ; the first: ask for all of them
-    (if effect? (test-stack tested?))
-    (if allocates? (emit "    if (!HEAP_LEFT(" words ")) " (stop-c) ";\n"))
-    (emit-op x s)
-    (emit-direct rest (or tested? effect?) (or space? allocates?))))
+(define direct-names (make-table))       ; label -> named: the function
+(define (named-direct label)
+  (named-in direct-names label (lambda (label) (new-named (unique-name (string-append "d_" (c-name label))) #f))))
+(define (direct-name label) (need! (named-direct label)))
 
+;; `stopping' is a label behind what is inside of it, if anybody goes there. Then its variables are in scope.
+(define current-stop #f)                 ; (label . used?), or #f when we are not in such a function; in a leaf: what to do
+(define (stop-c)
+  (if (string? current-stop) current-stop
+      (begin (set-cdr! current-stop #t) (string-append "goto " (car current-stop)))))
+(define returned #f)                     ; the C variable with what the last call has returned
+(define (stopping-c how)
+  (match how
+    (('at to frame self . args)
+     (let ((stop (string-append "STOP_AT(" (commas (cons* (segment-c to) (if self "self" "NOTHING") (number->string (length args)) (map atom-c args))) ")")))
+       (if (null? frame) stop
+           (string-append "{ sp -= " (number->string (length frame)) ";" (emitted (lambda () (emit-saved "PUSHED" (map atom-c frame)))) " " stop "; }"))))
+    (('behind x to frame) (string-append "STOP_RETURNING(" (commas (cons* returned (segment-c to) (number->string (length frame)) (map atom-c frame))) ")"))))
 (define (direct-call-c f sp args)
   (string-append (direct-name (cadr f))
                  "(" (commas (cons sp (append (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args)))) ")"))
+(define start-used? #f)                  ; does it call itself last? Then there is a label, `start`
+(define direct-params '())
 
-(define (emit-direct-call x t saved)     ; saved: what the frame would hold, in C
-  (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length saved)) (back (return-c (return-segment t) #f (list-tail t 6))))
-    (emit "    word " r " = " (direct-call-c (caddr t) (string-append "sp - " (number->string (+ n 1))) (cadddr t)) ";\n"
-          "    if (UNLIKELY(" r " == STOPPED)) { LATE_FRAME(" n ", " back ");")
-    (emit-saved "SAVED" saved)
-    (emit " return STOPPED; }\n")
-    (in-segment (string-append "STOP_RETURNING(" (commas (cons r (cons back (cons (number->string n) saved)))) ")")
-                (list-ref t 4) #t)))
-
-(define (emit-direct-join j params after body tested? space?)
-  (let* ((called? (really-calls? body)) (effect? (and (not called?) (contains-effect? body))))
-    (know-label! j #f params after)
-    (if effect? (test-stack tested?))
-    (emit-join j params (lambda () (emit-direct body (or tested? effect?) space?))
-               ;; Never repeat a call: if there was one, a new segment starts here.
-               (lambda () (if called? (in-segment (stop-at-label j params) after #f)
-                              (emit-direct after (or tested? effect?) #f))))))
+(define (emit-direct t)
+  (case (car t)
+    ((stopping)
+     (let ((outer current-stop) (stop (cons (string-append "stop" (number->string (next-temporary))) #f)) (how (stopping-c (cadr t))))
+       (set! current-stop stop)
+       (emit-direct (caddr t))
+       (if (cdr stop) (emit "  " (car stop) ":\n    " how ";\n"))
+       (set! current-stop outer)))
+    ((stop) (emit "    " (stop-c) ";\n"))
+    ((let) (emit-op (cadr t) (caddr t)) (emit-direct (cadddr t)))
+    ((do)
+     (let ((s (cadr t)))
+       (case (car s)
+         ((%stack-left) (emit "    if (!STACK_LEFT) " (stop-c) ";\n"))
+         ((%heap-left) (emit "    if (!HEAP_LEFT(" (cadr s) ")) " (stop-c) ";\n"))
+         ((%no-interrupt)                ; not between two rounds of a tiny loop
+          (if (not (and (eq? (car (caddr t)) 'goto) (next-round? (cadr (caddr t))))) (emit "    if (!NO_INTERRUPT) " (stopping-c (cadr s)) ";\n")))
+         (else (emit-op #f s)))
+       (emit-direct (caddr t))))
+    ((return) (emit "    return " (atom-c (cadr t)) ";\n"))
+    ((if) (emit-arm (condition-c (cadr t)) (lambda () (emit-direct (caddr t)))) (emit-direct (cadddr t)))
+    ((again) (assign-parallel direct-params (cdr t)) (set! start-used? #t) (emit "    goto start;\n"))
+    ((tail) (emit "    GOTO " (direct-call-c (cadr t) "sp" (caddr t)) ";\n"))
+    ((call)
+     (match t
+       ((_ x f args to frame rest . origin)
+        (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length frame)) (back (return-c to #f origin)))
+          (emit "    word " r " = " (direct-call-c f (string-append "sp - " (number->string (+ n 1))) args) ";\n"
+                "    if (UNLIKELY(" r " == STOPPED)) { LATE_FRAME(" n ", " back ");")
+          (emit-saved "SAVED" (map atom-c frame))
+          (emit " return STOPPED; }\n")
+          (set! returned r)
+          (emit-direct rest)))))
+    ((join) (emit-join (cadr t) (caddr t) (lambda () (emit-direct (list-ref t 4))) (lambda () (emit-direct (cadddr t)))))
+    ((loop)
+     (match t
+       ((_ l params inits body rounds)
+        (let ((entry (cons l #f)))
+          (for-each (lambda (p a) (emit "    " (declare-c p) " = " (atom-c a) ";\n")) params inits)
+          (set! inline-labels (cons entry inline-labels))
+          (emit "  " (label-c l) ":;\n")
+          (emit-rounds l rounds (lambda () (emit-direct body)))
+          (set! inline-labels (delete-entry entry inline-labels))))))
+    ((goto)
+     (let ((l (cadr t)))
+       (when (not (comes-next? l (cddr t)))
+         (set-cdr! (assq l inline-labels) #t)
+         (assign-parallel (cadr (cdr (assq l label-code))) (cddr t))
+         (emit "    goto " (if (car (cdr (assq l label-code))) (round-label l) (label-c l)) ";\n"))))))
 
 ;; The paths through t that return without a call, an effect or allocation, for a segment. Elsewhere
 ;; go to `recursive`. (equal? and hash are mostly called with leaves: these need no function.)
@@ -336,21 +378,19 @@
          (emit-arm (condition-c (cadr t)) (lambda () (emit-leaves (caddr t)))) (emit-leaves (cadddr t)))
         (else (emit "    RETURN(" (atom-c (cadr t)) ");\n"))))
 
-;; The function for a procedure whose segments start with `entry`, and if this is not `name`, a
+;; The function for a procedure whose segments start with `segment`, which is called `entry`; and if this is not `name`, a
 ;; segment `name` that tries the function first, unless the call is a leaf.
-(define (emit-direct-procedure name label entry params closure? body)
-  (define start (named-c entry))
-  (define self (if closure? "self" "NOTHING"))
+(define (emit-direct-procedure name label entry segment params closure? body)
   (define args (append (if closure? '("self") '()) (map var-c params)))
   (define declaration
     (string-append "word " (direct-name label) "(" (commas (cons "word *sp" (map (lambda (a) (string-append "word " a)) args))) ")"))
-  (set! direct-label label) (set! direct-start start) (set! direct-params params)
-  (set! direct-self closure?) (set! start-used? #f)
+  (define start (named-c entry))
+  (set! direct-params params) (set! start-used? #f)
   (define-inline! (named-direct label) (string-append "inline " declaration)
     (comment-text label (map var-name params))
     (lambda ()
       (need! entry)
-      (let ((function (emitted (lambda () (in-segment (stop-at start self (map var-c params)) body #f)))))
+      (let ((function (emitted (lambda () (emit-direct (direct-form label params closure? segment body))))))
         (emit (if start-used? "  start:;\n" "") function))))
   (emit "\nextern " declaration ";\n")  ; other parts may have a copy, but the definition for all is here
   (when (not (eq? name start))
