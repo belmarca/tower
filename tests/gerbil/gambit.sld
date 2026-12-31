@@ -51,7 +51,8 @@
     thread-group-name thread-group-parent thread-group-specific thread-group-specific-set! thread-group->thread-list thread-group->thread-group-list
     macro-raw-device-port? macro-raw-device-port-id macro-raw-device-port-type macro-raw-device-port-specific macro-raw-device-port-rdevice-condvar macro-raw-device-port-wdevice-condvar
     macro-port-name macro-direction-in macro-direction-out macro-direction-inout |##make-psettings| |##psettings->device-flags| |##fail-check-settings|
-    |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!|
+    |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!| |##make-io-condvar-for-event| |##open-predefined|
+    |##os-device-process-fork-function| process-device |##os-device-process-pid| |##os-device-process-status| |##os-device-process-signal|
     foreign? foreign-tags foreign-release! foreign-released? foreign-address |##foreign-tags| |##raise-os-exception| |##thread-abandoned-mutex-action!|
     strings->bytes random-integer reverse! subvector-move! thread-group? thread? |##c-code| |##call-with-current-continuation| |##char->integer| |##char<=?| |##char>=?| |##closure?|
     |##current-time-point| |##default-user-interrupt-handler| |##dynamic-wind| |##f64vector-ref| |##fleqv?-hash| |##force-out-of-line| |##fx*?| |##fx+?| |##fx-?|
@@ -116,6 +117,7 @@
     u64vector-copy u64vector-append |##u64vector-length| |##u64vector-ref| |##u64vector-set!| |##make-u64vector| f32vector-ref f32vector-set!
     make-f32vector f32vector list->f32vector f32vector->list subf32vector f32vector-copy f32vector-append |##f32vector-length| |##f32vector-ref|
     |##f32vector-set!| |##make-f32vector| macro-mailbox-mutex macro-mailbox-fifo macro-mailbox-cursor macro-mailbox-cursor-set!
+    |##fixnum-width| |##with-exception-catcher| |##os-path-normalize-directory| |##still-copy| |##interp-procedure?| |##closure-code| |##get-heartbeat-interval!| |##set-heartbeat-interval!|
     setenv)
   (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (number->string r7:number->string) (symbol->string r7:symbol->string)

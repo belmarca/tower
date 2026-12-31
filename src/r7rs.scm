@@ -224,7 +224,7 @@
   (if (<= (length args) 255)
       (let ((e (cons 'call (cons f args))))
         (if (or (var? f) (not (eq? (car f) 'global)) (not (of-the-system? (cadr f)))) (without-test e) e))
-      (list 'call '(global apply) f (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() args))))
+      (list 'call '(global apply) f (arguments->list args))))
 
 ;; What declarations make of a call of this global variable, or #f: src/declare.scm.
 (define (declared-operation-r7rs g args)
@@ -1160,6 +1160,7 @@
     (set-module-library! module library)
     (for-each declaration (cddr x))
     (let ((items (expand-top-level (reverse body) module)))
+      (warn-of-second-definitions items (library-prefix name))
       (table-set! library-exports name
                   (map (lambda (e)
                          (cons (cadr e)
@@ -1171,6 +1172,18 @@
       (set-library-code! library items)
       (table-set! libraries (library-prefix name) library)
       library)))
+
+;; In a program a second definition is an assignment (R7RS 5.3.1). In a library it is a mistake, but not one that has to stop anybody: the last one counts.
+(define (warn-of-second-definitions items prefix)
+  (define places (make-table))
+  (for-each (lambda (i)
+              (match i
+                (('define g e)
+                 (let ((place (match e (('lambda _ _ _ _ (position . _)) (if (string? position) position #f)) (_ #f))))
+                   (if (table-has? places g) (warn place "a second definition, in a library, of" (string->symbol (substring (symbol->string g) (string-length prefix) (string-length (symbol->string g))))))
+                   (table-set! places g #t)))
+                (_ #f)))
+            items))
 
 ;; ---- Top level -----------------------------------------------------------------------------------------------
 

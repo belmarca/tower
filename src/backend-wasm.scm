@@ -413,7 +413,7 @@
      (%f64vector-set! n (f64.store 6 ,word-at %3)) (%set-f64-element! n (f64.store 6 ,word-at %3))
      ;; Symbols and records
      (symbol-value w (i64.load 6 (i32.wrap_i64 $1)))
-     (set-symbol-value! n (i64.store 6 (i32.wrap_i64 $1) $2))
+     (set-symbol-value! n (i64.store 6 (i32.wrap_i64 $1) $2)) (%set-variable! n (i64.store 6 (i32.wrap_i64 $1) $2))
      (symbol-bound? t (i64.ne (i64.load 6 (i32.wrap_i64 $1)) (l #x55)))
      (symbol-name w (i64.load 14 (i32.wrap_i64 $1))) (symbol-hash w (i64.load 22 (i32.wrap_i64 $1)))
      (%record? t ,(wasm-both (wasm-kind? '$1 3) '(i64.eq (i64.load 6 (i32.wrap_i64 $1)) $2)))

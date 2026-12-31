@@ -92,7 +92,7 @@
     (f64vector? 1 bool test pure) (f64vector-length 1 fix fails) (%f64vector-length 1 fix pure)
     (f64vector-ref 2 flo fails alloc) (%f64vector-ref 2 flo fails alloc) (%f64-element 2 flo pure alloc)
     (f64vector-set! 3 none) (%f64vector-store! 3 none) (%f64vector-set! 3 none) (%set-f64-element! 3 none)      ; but for the first, of flonums
-    (symbol-value 1 any fails) (set-symbol-value! 2 none) (symbol-bound? 1 bool test fails)
+    (symbol-value 1 any fails) (set-symbol-value! 2 none) (%set-variable! 2 none) (symbol-bound? 1 bool test fails)
     (symbol-name 1 string fails) (symbol-hash 1 fix fails)
     (%record #f record pure alloc) (%record? 2 bool test pure)
     (%record-ref 2 any pure) (%record-set! 3 none)

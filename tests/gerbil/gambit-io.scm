@@ -219,9 +219,9 @@
 (define (system-type) '(x86_64 pc linux-gnu))
 (define (system-version-string) "on Tower")
 (define (configure-command-string) "")
-(define (random-source-randomize! s) #f)
 (define default-random-source #f)
 (define random-state 20261227)
+(define (random-source-randomize! s) (set! random-state (+ 1 (modulo (+ (current-jiffy) (* 7919 (|##os-getpid|))) 2147483646))))
 (define (random-integer n)                ; "minimal standard" (S. K. Park and K. W. Miller, 1988; this multiplier 1993): enough for seeds, and all of it fixnums
   (set! random-state (modulo (* random-state 48271) 2147483647))
   (if (< n 2147483646) (modulo random-state n) (modulo (+ (* (random-integer 1073741824) 1073741824) random-state) n)))

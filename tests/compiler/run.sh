@@ -87,6 +87,9 @@ $limited "$root/tools/compile-and-run" "$here/lists.scm" 20000
 for cores in 1 3 16; do
     CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 TOWER_CORES=$cores $limited "$root/tools/compile-and-run" "$here/lists.scm" 2000
 done
+#@ still
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 "$root/bin/tower" --whole "$here/still.scm" -o "$tmp/still"
+for cores in 1 4; do TOWER_CORES=$cores $limited "$tmp/still" 1500; done
 #@ slow-arithmetic-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
 #@ lazy-tests-checked
@@ -164,6 +167,8 @@ again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER
 again tower-compiler "$root/src/main.scm"
 #@ raw-fields
 "$here/raw-fields.sh" "$root/bin/tower"
+#@ tables
+"$here/tables.sh" "$root/bin/tower"
 #@ records
 python "$here/records.py"
 #@ checks

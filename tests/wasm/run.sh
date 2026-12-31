@@ -131,8 +131,9 @@ for engine; do
     case $engine in *jsc) end=-- ;; *) end= ;; esac
     again=$tmp/again.wasm command=$engine
     case $engine in *browser.py*) again=again.wasm command=$(echo "$engine" | sed "s|browser.py|& -f src -f lib -o $again=$tmp/$again|") ;; esac
-    if timeout 120 $command "$loader" $end "$tmp/tower.wasm" src/main.scm --library lib/ --wasm -o "$again" && cmp "$tmp/tower.wasm" "$tmp/again.wasm"
-    then echo "the compiler by itself, $engine: ok"; else echo "the compiler by itself, $engine: FAILED"; : >"$tmp/failed"; fi
+    status=0 start=$(date +%s); timeout 120 $command "$loader" $end "$tmp/tower.wasm" src/main.scm --library lib/ --wasm -o "$again" || status=$?
+    if [ $status = 0 ] && cmp "$tmp/tower.wasm" "$tmp/again.wasm"
+    then echo "the compiler by itself, $engine: ok"; else echo "the compiler by itself, $engine: FAILED, status $status after $(($(date +%s) - start)) s"; : >"$tmp/failed"; fi
     rm -f "$tmp/again.wasm"
 done
 

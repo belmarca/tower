@@ -40,14 +40,14 @@ enum { GENERATIONS = 0 };
 #define HEAP_BLOCKS  ((size_t)1 << 16)                      /* 64 GB of addresses, not of memory */
 #endif
 
-enum { FREE, SMALL, LARGE, MORE };
+enum { FREE, SMALL, LARGE, MORE, STILL };                   /* STILL: see `copy_still` */
 
 static struct {
     unsigned char use;                                      /* FREE... */
-    unsigned char marked;                                   /* large: reached by this collection */
+    unsigned char marked;                                   /* large or still: reached by this collection */
     unsigned char dirty;                                    /* free, but still holding memory */
     unsigned char old;                                      /* its objects have survived a collection (only with GENERATIONS) */
-    word *end;                                              /* small: end of its objects; large: number of words */
+    word *end;                                              /* small or still: end of its objects; large: number of words */
 } block[HEAP_BLOCKS];
 
 /*
@@ -419,11 +419,71 @@ static ALWAYS_INLINE void copy_words(word *to, const word *from, size_t n)
     for (size_t i = 0; i < n; i += 2) copy_two(to + i, from + i);
 }
 
+/*
+** A buffer or a vector of numbers lives long, or is garbage at once. To copy it each time costs more than all that it is used for. So when the first
+** collection finds a raw object of 8 KB or more, it copies it to a block for such objects, and from then on it is only marked, as large ones are.
+** The next ones fill up the same block. If less than half of what was put into a block is alive, the next collection copies it once more, so that not
+** much is lost between them. (Not with GENERATIONS: there, what is old stays where it is anyway.)
+*/
+#define STILL_PLACES  128                                   /* in a block. Two objects never start in the same one: */
+#define STILL_WORDS   (BLOCK_WORDS / STILL_PLACES)          /* none is smaller. (If one is made shorter later, it stays the only one there.) */
+static struct { word reached[STILL_PLACES / 64]; size_t live; } still[HEAP_BLOCKS];     /* the places; words of those that are alive */
+static word *still_next, *still_end;                        /* what is left of the last block; collect_lock */
+#define PLACE_OF(p)     ((size_t)((p) - BLOCK_START(BLOCK_OF(p))) / STILL_WORDS)
+#define PLACE_WORD(p)   still[BLOCK_OF(p)].reached[PLACE_OF(p) / 64]
+#define PLACE_BIT(p)    ((word)1 << PLACE_OF(p) % 64)
+
+static __attribute__((noinline)) word copy_still(word *p, word first, size_t n)
+{
+    pthread_mutex_lock(&collect_lock);
+    if (!still_next || still_next + n > still_end) {
+        size_t new = take_blocks(1, STILL);
+        still_next = BLOCK_START(new), still_end = still_next + BLOCK_WORDS;
+        memset(&still[new], 0, sizeof still[new]);
+    }
+    word *to = still_next;
+    size_t b = BLOCK_OF(to);
+    block[b].end = still_next += n;
+    __atomic_store_n(&block[b].marked, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_or(&PLACE_WORD(to), PLACE_BIT(to), __ATOMIC_RELAXED);
+    __atomic_add_fetch(&still[b].live, n, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&collect_lock);
+    to[0] = first;
+    memcpy(to + 1, p + 1, (n - 1) * sizeof(word));
+    word v = TAG_PTR(to, TAG_OBJECT);
+    if (!__atomic_compare_exchange_n(p, &first, v, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        __atomic_sub_fetch(&still[b].live, n, __ATOMIC_RELAXED);    /* somebody else was faster: ours is garbage */
+        return first;
+    }
+#ifdef REPLAY
+    if (UNLIKELY(replay_header) && first == replay_header) replay_copied(to, p);
+#endif
+    return v;
+}
+
+static void mark_still(word *p)
+{
+    size_t b = BLOCK_OF(p);
+    if (__atomic_fetch_or(&PLACE_WORD(p), PLACE_BIT(p), __ATOMIC_RELAXED) & PLACE_BIT(p)) return;
+    __atomic_add_fetch(&still[b].live, OBJECT_WORDS(*p), __ATOMIC_RELAXED);
+    __atomic_store_n(&block[b].marked, 1, __ATOMIC_RELAXED);
+}
+
+/* Before a collection: what shall it do with this block? */
+static int fate_of_still(size_t b)
+{
+    int last = still_next && b == BLOCK_OF(still_next - 1), half_empty = 2 * still[b].live < (size_t)(block[b].end - BLOCK_START(b));
+    if (last && half_empty) still_next = NULL;
+    memset(&still[b], 0, sizeof still[b]);
+    return half_empty ? MOVES : MARKS;
+}
+
 /* The object that v points to is large: it stays, but is scanned, too. */
 static __attribute__((noinline)) void mark_large(struct worker *w, word v)
 {
     word *p = UNTAG_PTR(v, TAG_OF(v));
     size_t b = BLOCK_OF(p);
+    if (block[b].use == STILL) { mark_still(p); return; }
     if (!__atomic_exchange_n(&block[b].marked, 1, __ATOMIC_RELAXED)) push_large(w, p, (size_t)block[b].end);
 }
 
@@ -468,6 +528,7 @@ static ALWAYS_INLINE word copy_object(struct worker *w, struct space *s, word *p
     if (!IS_HEADER(first)) return first;
     size_t n = HEADER_COUNT(first);
     if (HEADER_KIND(first) == KIND_STRING) n = BYTES_TO_WORDS(n);
+    if (UNLIKELY(n >= STILL_WORDS) && !GENERATIONS && HEADER_IS_RAW(first)) return copy_still(p, first, 1 + n);
     make_room(w, s, 1 + n);
     if (GENERATIONS && HEADER_IS_RAW(first)) return copy_raw(w, s, p, first, 1 + n, alone);
     word *to = s->next, v = TAG_PTR(to, TAG_OBJECT);
@@ -812,7 +873,7 @@ static void check_word(const char *when, word *at, word w)
     if (w == UNUSED) fprintf(stderr, "heap check %s collection: an unused register was saved, in word %p\n", when, (void *)at), abort();
     if ((tag != TAG_PAIR && tag != TAG_OBJECT) || !IN_HEAP(p)) return;
     size_t i = p - heap, b = BLOCK_OF(p);
-    if (block[b].use == LARGE ? p == BLOCK_START(b) : block[b].use == SMALL && (starts[i / 8] >> i % 8 & 1)
+    if (block[b].use == LARGE ? p == BLOCK_START(b) : (block[b].use == SMALL || block[b].use == STILL) && (starts[i / 8] >> i % 8 & 1)
         && IS_HEADER(*p) == (tag == TAG_OBJECT)) {
 #ifdef GENERATIONAL
         if (IN_HEAP(at) && is_missed(at, w)) fprintf(stderr, "heap check %s collection: word %p, in an old object, points to something new, without a mark\n", when, (void *)at), abort();
@@ -845,9 +906,9 @@ static void check_heap(const char *when)
     madvise(starts, bytes, MADV_DONTNEED);
     for (int pass = 0; pass < 2; pass++)
         for (size_t b = 0; b < blocks_top; b++) {
-            if (block[b].use != SMALL && block[b].use != LARGE) continue;
+            if (block[b].use != SMALL && block[b].use != LARGE && block[b].use != STILL) continue;
             word *p = BLOCK_START(b);
-            check_objects(when, pass, p, block[b].use == SMALL ? block[b].end : p + (size_t)block[b].end);
+            check_objects(when, pass, p, block[b].use == LARGE ? p + (size_t)block[b].end : block[b].end);
 #ifdef GENERATIONAL
             if (block[b].use == SMALL) check_objects(when, pass, old_part[b].raw, p + BLOCK_WORDS);
 #endif
@@ -894,6 +955,7 @@ static word survivor(word v)
     word *p = UNTAG_PTR(v, TAG_OBJECT);
     if (!IN_HEAP(p) || fate[BLOCK_OF(p)] == STAYS) return v;
     if (block[BLOCK_OF(p)].use == LARGE) return block[BLOCK_OF(p)].marked ? v : 0;
+    if (fate[BLOCK_OF(p)] == MARKS) return PLACE_WORD(p) & PLACE_BIT(p) ? v : 0;
     return IS_HEADER(*p) ? 0 : *p;
 }
 
@@ -939,7 +1001,7 @@ static void collect(struct processor *P, int nobody_helps)
     check_heap("before");
     for (size_t b = 0; b < blocks_top; b++) {
         block[b].marked = 0;
-        fate[b] = block[b].use == SMALL ? MOVES : block[b].use == LARGE ? MARKS : STAYS;
+        fate[b] = block[b].use == SMALL ? MOVES : block[b].use == LARGE ? MARKS : block[b].use == STILL ? fate_of_still(b) : STAYS;
     }
 #ifdef GENERATIONAL
     all_collections += everything;
@@ -992,13 +1054,16 @@ static void collect(struct processor *P, int nobody_helps)
 
     /* Free what was not reached. */
     int dead = 0;                                           /* is the large object we are in? */
-    size_t alive = 0;                                       /* words, what is large by whole blocks */
+    size_t alive = 0;                                       /* words, what is large by whole blocks. Not what is still: it costs nothing next time */
     for (size_t b = 0; b < blocks_top; b++) {
         if (block[b].use == FREE) continue;
         if (block[b].use != MORE) dead = fate[b] == MOVES || (fate[b] == MARKS && !block[b].marked);
-        if (dead) free_block(b);
+        if (dead) {
+            if (still_next && b == BLOCK_OF(still_next - 1)) still_next = NULL;
+            free_block(b);
+        }
         else {
-            alive += block[b].use == SMALL ? (size_t)(block[b].end - BLOCK_START(b)) : BLOCK_WORDS;
+            alive += block[b].use == SMALL ? (size_t)(block[b].end - BLOCK_START(b)) : block[b].use == STILL ? 0 : BLOCK_WORDS;
             if (GENERATIONS) block[b].old = 1;              /* now it points to nothing new */
         }
         fate[b] = STAYS;
@@ -1308,7 +1373,7 @@ int object_exists(word *p)
 {
     if (!IN_HEAP(p)) return 1;
     size_t b = BLOCK_OF(p);
-    return (block[b].use == SMALL && !(p >= vm.hp && p < vm.sp && p >= vm.low && p < vm.low + BLOCK_WORDS)) || block[b].use == LARGE;
+    return (block[b].use == SMALL && !(p >= vm.hp && p < vm.sp && p >= vm.low && p < vm.low + BLOCK_WORDS)) || block[b].use == LARGE || block[b].use == STILL;
 }
 
 size_t heap_bytes(void) { return blocks_used * BLOCK_BYTES; }

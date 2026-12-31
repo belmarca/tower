@@ -390,6 +390,12 @@ try 0 'twice.scm:3: warning: f is defined twice, before at twice.scm:1'  tower t
 try 0 3                                                                 ./twice
 try 65 'error: --strict: there are warnings'                            tower twice.scm --strict -o twice
 try 65 'twice.scm:3: warning: f is defined twice, before at twice.scm:1' tower --whole --strict twice.scm -o twice
+echo '(define-library (twice) (export f) (import (scheme base))
+  (begin (define (f) 1)
+         (define (f) 2)))' >twice.sld
+printf '(import (scheme base) (scheme write) (twice))\n(display (f))' >uses-twice.scm
+try 0 'twice.sld:3: warning: a second definition, in a library, of f'   tower uses-twice.scm -o uses-twice
+try 0 2                                                                 ./uses-twice
 # Our own library: what is no definition would be missing in all programs.
 cp -r "$root/lib" lib-with-effect; echo '(set! %operand-rules 1)' >>lib-with-effect/errors.scm
 echo 1 >nothing.scm

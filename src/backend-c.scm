@@ -399,6 +399,7 @@
         (%set-f64-element! n "SET_DOUBLE_ELEMENT($1, $2, #3)")
         (symbol-value w "SYMBOL_VALUE($1)")
         (set-symbol-value! n "STORE(SYMBOL_VALUE($1), $2)")
+        (%set-variable! n "STORE(SYMBOL_VALUE($1), $2)")                  ; the same, but for names that the compiler knows: only %define-texts! does it
         (symbol-bound? t "SYMBOL_VALUE($1) != UNBOUND")
         (symbol-name w "SYMBOL_NAME($1)") (symbol-hash w "SYMBOL_HASH($1)")
         (%record? t "IS_RECORD($1) && RECORD_TYPE($1) == $2")

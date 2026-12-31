@@ -33,8 +33,11 @@
 (define (|##eval-top| x environment) (|##eval| x))
 (define (eval x . environment) (|##eval| x))
 (define this-source-file (make-parameter #f))     ; a macro in Gambit; here, the file being loaded
+;; What our gsc has made of a module, m.o1, is an extension (docs/EXTENSIONS.md): `load' of R7RS knows it.
 (define (load path . settings)
-  (parameterize ((this-source-file (path-expand path))) (load-forms path)))
+  (if (machine-code? path) (let ((path (path-expand path))) (r7:load path) path)
+      (parameterize ((this-source-file (path-expand path))) (load-forms path))))
+(define (machine-code? path) (let ((e (path-extension path))) (and (> (string-length e) 2) (string=? (substring e 0 2) ".o") (string->number (substring e 2 (string-length e))) #t)))
 (define (load-forms path)
   (let* ((port (file->source (path-expand path)))
          (next (if (|##string-suffix?| ".scm" path) (lambda () (read port))       ; what a compiler has written needs no positions
@@ -49,7 +52,7 @@
                    (loop)))))))
 (define (code-of x) (if (|##source?| x) (|##source-code| x) x))
 (define (|##load| path . settings)
-  (if (|##string-suffix?| ".scm" path) (load path) (r7:load path)) path)
+  (load path) path)
 (define (|##load-module-or-file| path . settings) (load path))
 ;; The interactive loop: no levels, no debugger. An error is shown, and the loop goes on.
 (define (|##repl-debug| . settings)
@@ -177,7 +180,6 @@
   "    return process;"
   "}"))
 (define-host (start-process (text bytes) (arguments int) (variables int) (redirect int) (fd buffer)) int (c "start_process((const char *)text, arguments, variables, redirect, (int *)fd)"))
-(define-host (close-descriptor (fd int)) int (c "close(fd)"))
 (define arguments: (string->keyword "arguments"))
 (define directory: (string->keyword "directory"))
 (define environment: (string->keyword "environment"))
