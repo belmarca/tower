@@ -305,6 +305,8 @@ inline word l_r7__cadr(word x_1) {
 
 /* (r7:cadr x) */
 
+extern DIRECT word d_r7_cadr(word room, word x_1);
+
 SEGMENT(f_r7__cadr) {
     word x_1 = a1;
     if (IS_PAIR(x_1)) {
