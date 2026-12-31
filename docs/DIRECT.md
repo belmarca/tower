@@ -385,10 +385,10 @@ Instructions of the program itself (tools/count-blocks), 66 programs (bench/real
 | | tak | fibfp | nqueens | fib | mperm | query | mazefun | takl | equal | ack | nboyer | sboyer | the 53 others |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | instructions | 0.41 | 0.76 | 0.77 | 0.77 | 0.81 | 0.96 | 0.97 | 0.97 | 0.97 | 1.012 | 1.015 | 1.015 | within 1% |
-| time | 0.41 | 0.78 | 0.76 | 0.71 | 0.86 | | | 1.01 | 0.89 | 1.11 | 1.06 | 0.98 | |
+| time | 0.41 | 0.78 | **0.77** | **0.73** | **0.83** | | | 1.01 | **no difference** | **1.09** | **no difference** | **no difference** | conform: **no difference** |
 
-(ntakl is as takl. Time: user time, the least of 7 interleaved runs, load 1 to 5; with a limit of 200 operations, which gives the same instructions for these.)
-ack and nboyer are slower, and we do not know why: ack recurses so deep that it stops again and again.
+(ntakl is as takl. Bold: tools/compare-times, 8 placements, +- 1 to 4%, load 2 to 5. The others: one placement, the least of 7 interleaved runs. One placement
+said 1.10 for nboyer, which was wrong.) ack is slower by 9 +- 1.5%, and we do not know why: it recurses so deep that it stops again and again, it has no head, and without `preserve_none` it is as slow.
 
 The limit of 30 operations: with 200, and with 60, conform had a direct function with eleven calls, of which two are recursive, and needed 19% more instructions; kdtree 4.5% more, with 200.
 With 200, deriv needed 3.5% fewer. All that gain much are small. The compiler itself: C +1.8%, machine code +1.7%; with 200: +3.6% and +4.0%.
