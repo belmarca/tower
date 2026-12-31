@@ -47,6 +47,12 @@ jobs:
             run: make check-modules.native
           - part: wasm
             run: make check-wasm
+          # test-files starts other programs, which the JavaScript runtime cannot do yet: only this failure, for this reason, passes
+          - part: js
+            run: |-
+              s=0; tests/lib/run.sh tools/compile-and-run-js > js.log 2>&1 || s=$?
+              cat js.log
+              [ $s = 0 ] || { [ $s = 1 ] && grep -qx "library: 1 test programs failed" js.log && grep -A1 "^test-files  *FAILED, status 70$" js.log | grep -q "not in the runtime for JavaScript yet: %start-program$"; }
     steps:
       - name: Packages
         run: |
