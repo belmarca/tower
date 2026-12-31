@@ -128,26 +128,16 @@
   (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments arguments)))
 ;; One path for each file: links are followed in its directory, which must be there, but not if the file itself is one; a directory has a slash at the end. Gerbil tells modules apart by it.
 (define (path-normalize path . options)
-  (define (directory-syntax? path)        ; "", "." or ".." as the last name: it denotes a directory
-    (let ((n (string-length path)))
-      (and (> n 0)
-           (or (char=? (string-ref path (- n 1)) #\/)
-               (and (>= n 2) (char=? (string-ref path (- n 1)) #\.)
-                    (or (char=? (string-ref path (- n 2)) #\/)
-                        (and (>= n 3) (char=? (string-ref path (- n 2)) #\.) (char=? (string-ref path (- n 3)) #\/))))))))
-  (define (real path)                     ; of a directory: with a slash at the end if the path says a directory, as Gambit's does
-    (let ((r (real-path path)))
-      (and r (= (file-stat r 1 0) #x4000)
-           (if (directory-syntax? path) (path-append r "") r))))
+  ;; As Gambit's: a directory is realpath and has a slash at the end; a path that does not exist raises (path-maybe-normalize falls back to path-simplify).
+  (define (real path)
+    (let ((r (real-path path))) (and r (= (file-stat r 1 0) #x4000) (path-append r ""))))
   (define (absolute path)
     (or (real path)
         (let ((name (path-strip-directory path)) (directory (real (path-directory path))))
           (check-file (and directory (not (member name '("" "." "..")))) 'path-normalize path)
-          (path-append directory name))))
-  (let* ((directory? (directory-syntax? path)) (relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
+          (string-append directory name))))
+  (let* ((relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
          (path (absolute (path-expand path origin))))
-    (if (and directory? (> (string-length path) 0) (not (char=? (string-ref path (- (string-length path) 1)) #\/)))
-        (set! path (path-append path "")))           ; as Gambit: a path that says a directory keeps its slash
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
 (define-host (system-directory) (maybe (owned string)) (c "getcwd(NULL, 0)") (wasm "#f"))
 (define (directory-now) (path-append (or (system-directory) (environment-value "PWD") "/") ""))

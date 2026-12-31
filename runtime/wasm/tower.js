@@ -1348,7 +1348,9 @@
                 put32(result, checkpoint ? 1 : 0);
                 return;
             }
-            const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
+            const path = pathAt(directory, p, n), at = path === "/proc/self/exe" ? host.args[0] : path;
+            if (fs.statSync) fs.statSync(at);           // as realpath(3) in C: a part that is not there is an error (node resolves past it)
+            const real = utf8(fs.realpathSync(at));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);
             put32(result, real.length);
