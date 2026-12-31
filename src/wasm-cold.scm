@@ -702,18 +702,30 @@
 ;; Returns what wasm-write-split needs: the functions that move, with their code, calls and file, which of them have a stub, and the data that moves.
 (define (wasm-make-stubs! where forced)
   (define along (make-table))            ; index -> file, of the functions that are no procedures and go with those that call them
-  (define (file f) (or (table-ref along (wasm-function-index f) #f) (table-ref where (wasm-procedure-name-of (wasm-function-name f)) 0)))
-  (define all (let ((all (reverse wasm-functions))) (wasm-take-along! all file along) all))
-  (define moved (filter (lambda (f) (> (file f) 0)) all))
-  (define file-of (make-table))          ; index of a function -> its file
-  (for-each (lambda (f) (table-set! file-of (wasm-function-index f) (file f))) moved)
-  (set! wasm-globals (append wasm-globals (wasm-there-globals)))
-  (let* ((reach (wasm-cold-reach all file-of forced))
-         (needs-stub (car reach))
-         (bodies (map (lambda (f) (list f (wasm-function-code f) (wasm-calls f) (file f))) moved)))
-    (for-each (lambda (f) (if (table-ref needs-stub (wasm-function-index f) #f) (wasm-make-stub! f (file f)))) moved)
-    (wasm-run-todo!)
-    (list bodies file-of needs-stub (cdr reach))))
+  (define hot (make-table))              ; index of a function with a result -> #t, when it must stay in the first file
+  ;; A function with a result (a direct function, or what one calls: its signature does not end in >) needs no stub: the cold stubs,
+  ;; saves and restarts are for functions with none, as the signatures of segments are. One that would need a stub stays in the first file.
+  (define (result? f) (let ((signature (wasm-function-signature f)))
+                        (not (char=? (string-ref signature (- (string-length signature) 1)) #\>))))
+  (define (file f) (if (and (result? f) (table-ref hot (wasm-function-index f) #f)) 0
+                       (or (table-ref along (wasm-function-index f) #f) (table-ref where (wasm-procedure-name-of (wasm-function-name f)) 0))))
+  (define all (reverse wasm-functions))
+  (let loop ()
+    (set! along (make-table))
+    (wasm-take-along! all file along)
+    (let* ((moved (filter (lambda (f) (> (file f) 0)) all))
+           (file-of (make-table))        ; index of a function -> its file
+           (_ (for-each (lambda (f) (table-set! file-of (wasm-function-index f) (file f))) moved))
+           (reach (wasm-cold-reach all file-of forced))
+           (needs-stub (car reach))
+           (more (filter (lambda (f) (and (result? f) (table-ref needs-stub (wasm-function-index f) #f))) moved)))
+      (if (pair? more)
+          (begin (for-each (lambda (f) (table-set! hot (wasm-function-index f) #t)) more) (loop))
+          (let ((bodies (map (lambda (f) (list f (wasm-function-code f) (wasm-calls f) (file f))) moved)))
+            (set! wasm-globals (append wasm-globals (wasm-there-globals)))
+            (for-each (lambda (f) (if (table-ref needs-stub (wasm-function-index f) #f) (wasm-make-stub! f (file f)))) moved)
+            (wasm-run-todo!)
+            (list bodies file-of needs-stub (cdr reach)))))))
 
 ;; Which file has what of the data is decided before the data are complete. What is made or given a value later must not point where it may not:
 ;; the first file's data and functions only into the first file's data, another file's only into those and into its own, which are there when it
