@@ -599,6 +599,7 @@ static inline double complex_magnitude(double x, double y)
 #define STOPPED  ((word)TAG_CODE)                           /* not a value */
 /* What a direct function returns that may allocate. It gets the end of the heap as a parameter, too, so this stays in registers. */
 typedef unsigned __int128 value_and_hp;                     /* a struct is in the same registers, but then GCC cannot always make a jump of a tail call */
+#define NOT_STOPPED(v)  __extension__({ word v_ = (v); if (v_ == STOPPED) __builtin_unreachable(); v_; })     /* then the caller, if this gets inlined, need not ask */
 #define WITH_HP(v)   ((value_and_hp)(uintptr_t)hp << 64 | (v))
 #define VALUE_OF(b)  ((word)(b))
 #define HP_OF(b)     ((word *)(uintptr_t)((b) >> 64))
@@ -606,6 +607,12 @@ typedef unsigned __int128 value_and_hp;                     /* a struct is in th
 __attribute__((cold, noinline)) word rt_stop(word *sp, segment s, word self, int n, ...);
 __attribute__((cold, noinline)) word rt_stop_returning(word *sp, word value, segment back, int n, ...);
 __attribute__((cold)) void rt_stopped(int *pause);
+/* No register belongs to the caller: most of what is live is live in both ways. Saving six registers for each call, also of what returns at once, costs tak 16% */
+#if defined(__has_attribute) && __has_attribute(preserve_none)
+# define DIRECT  __attribute__((preserve_none))
+#else
+# define DIRECT
+#endif
 #define STACK_END(n)             word *sp = (word *)((char *)vm.floor + room) - (n)
 #define LATE_FRAME(n, back)  STACK_END((n) + 1); sp[0] = CODE(back)         /* for a caller; then SAVED(i) */
 

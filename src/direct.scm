@@ -198,7 +198,7 @@
   (table-set! direct-table label 'library) (table-set! args-of-direct label args) (if allocating? (table-set! allocating label #t))
   (let ((name (named-direct label)))
     (set-named-foreign?! name #t)
-    (set-named-declaration! name (string-append (direct-declaration label (map (lambda (i) "") (iota (- args (if allocating? 1 0))))) ";\n"))))
+    (set-named-declaration! name (string-append (direct-declaration label (named-c name) (map (lambda (i) "") (iota (- args (if allocating? 1 0))))) ";\n"))))
 
 ;; ---- Why not? ---------------------------------------------------------------------------------
 
@@ -362,6 +362,83 @@
 (define (needs-stack? t)
   (some-part? (lambda (t) (case (car t) ((call tail) #t) ((goto) (not (car (cdr (or (assq (cadr t) label-code) '(#f #f)))))) (else #f))) t))
 
+;; ---- Head and rest ------------------------------------------------------------------------------
+
+;; Most calls in a recursion over a tree are for its leaves, and return at once. So the ways through a function that are short and call nothing become
+;; a function of their own, the head, which is so small that C puts it into those that call it. It ends with a tail call of all the others: the rest.
+;; Then those calls cost nothing.
+;;
+;;   (rest v ...)                     in a head: the tail call of the rest, whose parameters are these variables
+(define head-size 12)                    ; operations at most
+(define (decided-part? test? t)          ; as `some-part?'
+  (define (some? t) (decided-part? test? t))
+  (or (test? t)
+      (case (car t)
+        ((let) (some? (cadddr t)))
+        ((stopping do) (some? (caddr t)))
+        ((loop) (some? (list-ref t 4)))
+        ((call) (some? (list-ref t 6)))
+        ((if) (or (some? (caddr t)) (some? (cadddr t))))
+        ((join) (or (some? (cadddr t)) (some? (list-ref t 4))))
+        (else #f))))
+(define (split-direct form)              ; -> (head (v ...) . rest), or #f if this is not worthwhile
+  (define left head-size)
+  (define rest #f)
+  (define rest-call (list 'rest))        ; its arguments come later
+  (define (operations t) (let ((n 0)) (decided-part? (lambda (t) (if (memq (car t) '(let do if)) (set! n (+ n 1))) #f) t) n))
+  (define (count!) (set! left (- left 1)) (>= left 0))
+  (define (calls? t) (decided-part? (lambda (t) (memq (car t) '(call tail again loop))) t))
+  (define (short? t) (and (not (calls? t)) (< (operations t) left)))      ; then the head has it
+  (define (keep! t) (set! left (- left (operations t))) t)
+  (define (short-way? t) (and (short? t) (decided-part? (lambda (t) (eq? (car t) 'return)) t)))
+  (define (ways? t)                      ; is there a short way out in t, before it calls something?
+    (case (car t)
+      ((stopping do) (ways? (caddr t)))
+      ((let) (ways? (cadddr t)))
+      ((if) (or (short-way? (caddr t)) (short-way? (cadddr t))))
+      ((join) (or (short-way? (list-ref t 4)) (and (short? (list-ref t 4)) (ways? (cadddr t)))))
+      (else #f)))
+  (define (walk t how)                   ; the head of t; how: where it stops
+    (define (cut) (set! rest (list 'stopping how t)) rest-call)
+    (case (if (ways? t) (car t) 'none)
+      ((stopping) (list 'stopping (cadr t) (walk (caddr t) (cadr t))))
+      ((let) (if (count!) (list 'let (cadr t) (caddr t) (walk (cadddr t) how)) (cut)))
+      ((do) (if (and (not (eq? (car (cadr t)) '%stack-left)) (count!)) (list 'do (cadr t) (walk (caddr t) how)) (cut)))
+      ((if)
+       (cond ((not (count!)) (cut))
+             ((short? (caddr t)) (let* ((yes (keep! (caddr t))) (no (walk (cadddr t) how))) (list 'if (cadr t) yes no)))
+             ((short? (cadddr t)) (let* ((no (keep! (cadddr t))) (yes (walk (caddr t) how))) (list 'if (cadr t) yes no)))
+             (else (cut))))
+      ((join)
+       (match t
+         ((_ j params after body)
+          (if (short? body) (begin (keep! body) (list 'join j params (walk after how) body)) (cut)))))
+      (else (cut))))
+  (and (calls? form) (ways? form)
+       (let ((head (walk form #f)))
+         (and rest
+              (let ((free (free-in-decided rest)))
+                (and (<= (+ (length free) (if direct-self 1 0) (if (allocating? direct-label) 1 0)) args-in-registers)
+                     (begin (set-cdr! rest-call free) (cons head (cons free rest)))))))))
+(define (free-in-decided t)              ; its variables, but those bound in it; each is bound once
+  (define used '())
+  (define bound '())
+  (define (use! x)
+    (cond ((var? x) (if (not (memq x used)) (set! used (cons x used))))
+          ((pair? x) (if (not (eq? (car x) 'quote)) (begin (use! (car x)) (use! (cdr x)))))))
+  (define (bind! x) (set! bound (cons x bound)))
+  (decided-part? (lambda (t)
+                   (case (car t)
+                     ((let) (bind! (cadr t)) (use! (caddr t)))
+                     ((call) (bind! (cadr t)) (use! (caddr t)) (use! (cadddr t)) (use! (list-ref t 5)))
+                     ((join) (for-each bind! (caddr t)))
+                     ((loop) (for-each bind! (caddr t)) (use! (cadddr t)))
+                     ((stopping do if return) (use! (cadr t)))
+                     ((tail goto again) (use! (cdr t))))
+                   #f)
+                 t)
+  (reverse (filter (lambda (x) (not (memq x bound))) used)))
+
 ;; ---- Their code ----------------------------------------------------------------------------
 
 (define direct-names (make-table))       ; label -> named: the function
@@ -397,11 +474,16 @@
 (define (direct-call-c f room args)
   (string-append (direct-name (cadr f))
                  "(" (commas (cons room (append (if (allocating? (cadr f)) '("hp") '()) (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args)))) ")"))
-(define (direct-declaration label args)
-  (string-append (if (allocating? label) "value_and_hp " "word ") (direct-name label)
+(define (direct-declaration label name args)
+  (string-append "DIRECT " (if (allocating? label) "value_and_hp " "word ") name
                  "(" (commas (cons "word room" (append (if (allocating? label) '("word *hp") '()) (map (lambda (a) (string-append "word " a)) args)))) ")"))
 (define start-used? #f)                  ; does it call itself last? Then there is a label, `start`
 (define direct-params '())
+
+;; The function that is the rest of the one that we write, if it has one; `again' then starts with the head.
+(define direct-rest #f)
+(define (rest-call-c room args)
+  (string-append (need! direct-rest) "(" (commas (cons room (append (if (allocating? direct-label) '("hp") '()) (if direct-self '("self") '()) args))) ")"))
 
 (define (emit-direct t)
   (case (car t)
@@ -422,9 +504,12 @@
           (if (not (and (eq? (car (caddr t)) 'goto) (next-round? (cadr (caddr t))))) (emit "    if (!NO_INTERRUPT) " (stopping-c (cadr s)) ";\n")))
          (else (emit-that s (lambda () (emit-op #f s)))))
        (emit-direct (caddr t))))
-    ((return) (emit "    return " (result-c (atom-c (cadr t))) ";\n"))
+    ((return) (emit "    return " (result-c (if (var? (cadr t)) (string-append "NOT_STOPPED(" (atom-c (cadr t)) ")") (atom-c (cadr t)))) ";\n"))
     ((if) (emit-arm (emit-that (cadr t) (lambda () (condition-c (cadr t)))) (lambda () (emit-direct (caddr t)))) (emit-direct (cadddr t)))
-    ((again) (assign-parallel direct-params (cdr t)) (set! start-used? #t) (emit "    goto start;\n"))
+    ((rest) (emit "    GOTO " (rest-call-c "room" (map var-c (cdr t))) ";\n"))
+    ((again)
+     (if direct-rest (emit "    GOTO " (direct-call-c (list 'known direct-label) "room" (cdr t)) ";\n")
+         (begin (assign-parallel direct-params (cdr t)) (set! start-used? #t) (emit "    goto start;\n"))))
     ((tail)                              ; what does not allocate never comes back to what does: so if this is no jump for C, it does no harm
      (let ((c (direct-call-c (cadr t) "room" (caddr t))))
        (if (eq? (allocating? direct-label) (allocating? (cadr (cadr t)))) (emit "    GOTO " c ";\n")
@@ -480,15 +565,24 @@
 ;; segment `name` that tries the function first, unless the call is a leaf.
 (define (emit-direct-procedure name label entry segment params closure? body)
   (define args (append (if closure? '("self") '()) (map var-c params)))
-  (define declaration (direct-declaration label args))
+  (define declaration (direct-declaration label (direct-name label) args))
   (define start (named-c entry))
   (set! direct-params params) (set! start-used? #f)
   (define-inline! (named-direct label) (string-append "inline " declaration)
     (comment-text label (map var-name params))
     (lambda ()
       (need! entry)
-      (let ((function (emitted (lambda () (emit-direct (direct-form label params closure? segment body))))))
-        (emit "    " (if (allocating? label) "IN_DIRECT" "IN_DIRECT_NO_HP") ";\n" (if start-used? "  start:;\n" "") function))))
+      (let* ((form (direct-form label params closure? segment body)) (split (split-direct form)))
+        (define (emit-body form)
+          (let ((function (emitted (lambda () (emit-direct form)))))
+            (emit "    " (if (allocating? label) "IN_DIRECT" "IN_DIRECT_NO_HP") ";\n" (if start-used? "  start:;\n" "") function)))
+        (set! direct-rest (and split (new-named (unique-name (string-append (direct-name label) "_rest")) #f)))
+        (if (not split) (emit-body form)
+            (let ((args (append (if closure? '("self") '()) (map var-c (cadr split)))))
+              (define-inline! direct-rest (string-append "static inline " (direct-declaration label (named-c direct-rest) args)) "the rest"
+                (lambda () (emit-body (cddr split))))
+              (emit-body (car split))))
+        (set! direct-rest #f))))
   (emit "\nextern " declaration ";\n")  ; other parts may have a copy, but the definition for all is here
   (when (not (eq? name start))
     (emit "\nSEGMENT(" name ") {\n")

@@ -138,7 +138,7 @@
     (define (stop rare?) (stop-now dirty n rare?))
     (define (arm t dirty n) (if (hopeless-arm? t dirty n) (stop-now dirty n (fails? t)) (walk t dirty n)))
     (define (no-boxes? atoms) (not (and dirty (> (boxes atoms) 0))))
-    (define (fine? s) (and (no-boxes? (operands s)) (or (not (may-stop? s)) (stop #t))))
+    (define (fine? s) (and (no-boxes? (operands s)) (or (not (impure? s)) (stop #t))))
     (define (after x s) (if (effect? s) (set! effects? #t)) (dirty-after dirty x s))
     (define (end more) (set! returns? #t) (let ((n (plus n more))) (set! cost (and cost n (if (< cost n) n cost)))) #t)
     (define (fine-call? l args)
@@ -197,6 +197,12 @@
   (for-each (lambda (p) (table-set! bodies (cadr p) p)) procs)
   (for-each (lambda (p) (visit! (cadr p))) procs)
   (set! leaf-order #f))
+
+;; Anything but a pure operation that allocates nothing. More than `may-stop?' says: with only that, ways that nearly always fail are tried, too:
+;; %append2 became a leaf, for the empty list, and earley 17% slower.
+(define (impure? s)
+  (and (pair? s) (not (memq (car s) '(quote proc free self %global closure-set! cell-ref)))
+       (not (and (op-flag? (car s) 'pure) (not (op-flag? (car s) 'alloc))))))
 
 ;; What a program that is linked with the library knows of its functions, from a file beside the compiled library:
 ;; ((leaves (label parameters height effect? loops? stops? cost) ...) (direct (label parameters) ...))
