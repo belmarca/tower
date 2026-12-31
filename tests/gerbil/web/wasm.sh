@@ -17,7 +17,6 @@ cat > "$out/compile.ss" <<END
 END
 GERBIL_PATH="$out/home" GERBIL_LOADPATH="$out/scm" GERBIL_GSC=true "$GERBIL_HOME/bin/gxi" "$out/compile.ss"
 fi
-cp "$here"/../gambit*.s* "$out"
 {
     for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do
         echo "(include \"$GERBIL/src/bootstrap/gerbil/runtime/$m~0.scm\")"

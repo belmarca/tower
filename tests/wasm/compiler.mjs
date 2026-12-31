@@ -6,7 +6,7 @@ import { createCompiler, readLibrary } from "../../runtime/wasm/compiler.mjs";
 
 const root = new URL("../..", import.meta.url).pathname, native = root + "build/tower-r7rs", tmp = fs.mkdtempSync(root + "build/compiler.") + "/";
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
-const libraryFiles = await readLibrary(root + "lib", [root + "tests/gerbil", /^gambit.*\.s..$/]);
+const libraryFiles = await readLibrary(root + "lib");
 for (const [name, x] of Object.entries(libraryFiles)) {             // as the compiler in memory has them
     const path = tmp + "work/" + (name.startsWith("./") ? "" : "lib/") + name;
     fs.mkdirSync(path.replace(/[^/]*$/, ""), { recursive: true }); fs.writeFileSync(path, x);

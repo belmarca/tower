@@ -8,7 +8,7 @@ pages=false
 if [ "$BROWSER" = webkit ] || [ "$BROWSER" = safari ] || command -v "$BROWSER" > /dev/null; then pages=true; fi
 $pages || echo "skipped: no browser (clicks, and files of an import ahead, in a page)"
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-wish.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-vectors.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm index.scm cycles.scm class-variables.scm "$tmp"
+cp known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-wish.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-vectors.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm index.scm cycles.scm class-variables.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20

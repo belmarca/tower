@@ -6,7 +6,7 @@
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd); gerbil=$(cd "$GERBIL" && pwd)
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp "$here"/gambit*.s* "$tmp"; cd "$tmp" || exit 1
+cd "$tmp" || exit 1
 {
     for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do
         echo "(include \"$gerbil/src/bootstrap/gerbil/runtime/$m~0.scm\")"

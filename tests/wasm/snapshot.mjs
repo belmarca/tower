@@ -49,7 +49,6 @@ if (process.argv[2]) for (const x of [".wasm", ".js"]) {          // .js: the Ja
     if (fs.existsSync(made)) fs.copyFileSync(made, tmp + "p" + x);
 } else {
     fs.copyFileSync(root + "tests/wasm/snapshot.scm", tmp + "p.scm");
-    for (const f of fs.readdirSync(root + "tests/gerbil")) if (/^gambit.*\.s..$/.test(f)) fs.copyFileSync(root + "tests/gerbil/" + f, tmp + f);
     const build = spawnSync(root + "build/tower-r7rs", ["--snapshot", "--gambit", "p.scm", "--library", root + "lib/", "--wasm", "-o", "p.wasm"], { cwd: tmp });
     if (build.status !== 0) { console.error("tower-r7rs --snapshot failed\n" + build.stderr); process.exit(1); }
 }

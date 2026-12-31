@@ -304,7 +304,6 @@ tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
 try 0 'all of it' cat end1
 
 # A structure of (gambit) that nobody handles is printed with the name of its type
-cp "$root"/tests/gerbil/gambit*.s* .
 program point.scm <<'PROGRAM'
 (import (scheme base) (gambit))
 (define point (##structure ##type-type 'point-1 'Point 8 #f '#(x 0 #f)))

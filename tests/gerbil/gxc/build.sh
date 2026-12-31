@@ -30,7 +30,6 @@ for f in "$LIBGERBIL"/expander/*~0.scm "$LIBGERBIL"/compiler/*~0.scm; do
     case "$modules " in *" $m "*) ;; *) echo "build.sh: $m is a module that the list here does not know"; exit 1;; esac
 done
 sh "$here/six.sh" "$SIX" > "$work/six-expand.scm"
-cp "$here"/../gambit*.s* "$work"
 names=
 for m in $modules; do
     [ -f "$LIBGERBIL/$m~0.scm" ] || { echo "build.sh: $LIBGERBIL/$m~0.scm is not there"; exit 1; }

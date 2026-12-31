@@ -7,7 +7,7 @@ step=$1; mkdir -p "$2"; out=$(cd "$2" && pwd)
 case $step in
 build)
     set -e
-    cp "$gerbil"/gambit*.s* "$gerbil"/js-input.scm "$gerbil"/js-page-ahead.scm "$gerbil"/js-page-files.files "$out"
+    cp "$gerbil"/js-input.scm "$gerbil"/js-page-ahead.scm "$gerbil"/js-page-files.files "$out"
     cd "$out"
     tower() { "$root/build/tower-r7rs" --gambit "$@" --library "$root/lib/" --wasm 2>warnings || { grep -v ': warning' warnings | head; exit 1; }; }
     tower js-input.scm -o js-input.wasm

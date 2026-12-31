@@ -17,7 +17,7 @@ GERBIL_PATH=$work/home GERBIL_HOME=$out GERBIL_GSC=true node --stack-size=50000 
     "$out/gxc.wasm" "$work/probe.ss" < /dev/null > "$work/said" 2> "$work/err" || true
 grep -q '^PROBED$' "$work/said" || { echo "missing.sh: the image did not answer"; tail -5 "$work/said" "$work/err"; exit 1; }
 # those that are there only to say that they are not
-sed -n '/^(define-missing/,$p' "$here/../gambit-missing.scm" | grep -o '(|##[^|]*|' | tr -d '(|' | sort -u > "$work/stubs"
+sed -n '/^(define-missing/,$p' "$here/../../../lib/gambit/gambit-missing.scm" | grep -o '(|##[^|]*|' | tr -d '(|' | sort -u > "$work/stubs"
 { grep '^##' "$work/said"; comm -12 "$work/called" "$work/stubs"; } | sort -u > "$work/missing"
 # a line of the list is a name, and after it, if it helps, why it may be missing
 touch "$here/known-missing.txt"

@@ -45,7 +45,7 @@ cp -rs "$GERBIL/build/lib/std" "$work/js-home/lib/std"; rm -f "$work"/js-home/li
 cp "$here/table.ss" "$work/src"
 printf '%s\n' '(import :gerbil/compiler)' "(compile-module \"table.ss\" [output-dir: \"$work/out\" optimize: #t target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f gsc-options: []])" > "$work/src/compile.ss"
 (cd "$work/src" && unset GERBIL_BUILD_PREFIX && GERBIL_HOME="$work/js-home" GERBIL_LOADPATH="$work/out" "$GERBIL/build/bin/gxi" compile.ss > "$work/compile.log" 2>&1) || { tail -20 "$work/compile.log"; exit 1; }
-cd "$work"; cp "$here"/../gambit*.s* .
+cd "$work"
 runtime=""
 for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do runtime="$runtime $GERBIL/src/bootstrap/gerbil/runtime/$m~0.scm"; done
 runtime="$runtime $(python3 -I "$here/../link.py" "$work/std/lib" std/js)"

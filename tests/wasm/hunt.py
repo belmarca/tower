@@ -87,8 +87,6 @@ def prepare1(key, runner):
     os.makedirs(d, exist_ok=True)
     args, switches, source, single = [], [], f"{here}/{key}.scm", None
     if key in ("gerbil-two", "gerbil-app"):
-        for f in glob.glob(root + "/tests/gerbil/gambit*.s*"):
-            shutil.copy(f, d)
         source, single = d + "/app.scm", d + "/one.scm"
         switches = ["--gambit", "--level", "small"]
         open(source, "w").write(gerbil_runtime() + '(displayln "hello")(displayln (map (lambda (x) (* x x)) \'(1 2 3)))'

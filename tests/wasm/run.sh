@@ -298,7 +298,7 @@ command -v node >/dev/null && (
     { timeout 60 node "$loader" "$d/eval.wasm" 2>&1; echo "status $?"; } | sed 's/#-\{0,1\}[0-9]\{1,\}/#N/g' | same tests/wasm/debug-file.full.out || exit 1
     build tests/wasm/level-small.scm --level small --backtraces full -o "$d/full.wasm" && [ ! -e "$d/full.debug" ] || { echo "--backtraces full does not override"; exit 1; }
     # a program for Gambit: every file that it includes counts, not only its own, and what none names is an error that says why
-    mkdir -p "$d/g/lib" && cp tests/gerbil/gambit*.s* "$d/g/" || exit 1
+    mkdir -p "$d/g/lib" || exit 1
     echo '(define (mod-run x) (eval x))' >"$d/g/lib/std__calc.scm"
     printf '(include "lib/std__calc.scm")\n(display (mod-run (quote (+ 40 2))))(newline)\n' >"$d/g/uses.scm"
     printf '(display ((##global-var-ref (string->symbol (string-append "ev" "al"))) 1))(newline)\n' >"$d/g/hidden.scm"
