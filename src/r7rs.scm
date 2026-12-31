@@ -724,7 +724,8 @@
                 (let ((path (source-path (text->utf8 name) (place-of (list x)))))
                   (if (not (there? path)) (r7rs-error (string-append "there is no file " path ":") x))
                   (read-source-file path fold? (member (let ((place (place-of (list x)))) (if place (car place) source-file)) gambit-paths))))
-              names))
+              ;; Gambit's own macros, which some programs include, are procedures here.
+              (if gambit-program? (filter (lambda (name) (not (string=? (text->utf8 name) "~~lib/_gambit#.scm"))) names) names)))
 (define (include-forms fold?)            ; they stand where the word `include' does
   (lambda (x)
     (check-form (list? x) x)
@@ -754,7 +755,12 @@
                       ((memq (car x) '(c-declare c-lambda c-define-type c-initialize)) (set! c? #t)))))
   (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each"))))))
   ;; A file with C: what its static functions and macros are called holds only in it, see lib/gambit/gambit-c.scm.
-  (if c? (cons (list (string->symbol "##c-module")) forms) forms))
+  ;; The names that c-lambda gives are numbered from a place of the file's own: modules that are compiled each by itself must not meet.
+  (if c? (cons (list (string->symbol "##c-module") (file-number forms)) forms) forms))
+(define (file-number forms)              ; of what the file says: files of the same name in two directories differ
+  (let* ((text (with-output-to-string (lambda () (write forms)))) (n (string-length text)))
+    (let loop ((i 0) (number 1))
+      (if (= i n) number (loop (+ i 1) (remainder (+ (* number 131) (char->integer (string-ref text i))) 1000000007))))))
 (define (read-source-file path fold? . gambit)
   (let* ((gambit? (and (pair? gambit) (car gambit) #t))
          (port (%make-input path (%open-file path 0) (make-string 4096 0) 0))

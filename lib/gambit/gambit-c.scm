@@ -6,8 +6,10 @@
    Integers there are fixnums, strings of bytes are bytevectors, and what is a pointer to the data of an object is so only until something is allocated. */
 #include <errno.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 typedef word ___SCMOBJ;
+typedef uint64_t ___U64;
 typedef sword ___WORD;
 typedef unsigned char ___U8;
 typedef int64_t ___S64;
@@ -28,6 +30,10 @@ typedef double ___F64;
 #define ___F64VECTORSET(v, i, x) (((double *)STRING_BYTES(v))[UNFIX(i)] = (x))
 #define ___FOREIGN_PTR_FIELD(w) ((void *)UNFIX(IS_FIXNUM(w) ? (w) : RECORD_REF(w, 1)))      /* a number is the address itself */
 #define ___FAL FALSE
+/* A foreign object is a record whose type descriptor is of type #t, see lib/host.scm. Of the subtypes of Gambit's objects only that one is told apart. */
+#define ___sFOREIGN 18
+#define ___SUBTYPED_HEADER(w) (w)
+#define ___HD_SUBTYPE(w) (IS_RECORD(w) && IS_RECORD(RECORD_TYPE(w)) && RECORD_TYPE(RECORD_TYPE(w)) == TRUE ? ___sFOREIGN : 0)
 #define ___TRU TRUE
 #define ___VOID VOID
 #define ___CHR(c) ((word)(c) << 8 | CHAR_BYTE)
@@ -40,10 +46,13 @@ typedef double ___F64;
 #define ___BIG_ENDIAN 1
 #endif
 static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed for all types */
-/* A list of strings comes as their bytes, each with a 0 at its end; here is the array that C wants, with a null pointer after the last. */
+/* A list of strings comes as their bytes, each with a 0 at its end; here is the array that C wants, with a null pointer after the last. It is
+   not on the stack: the body is inlined into procedures that make tail calls, which gcc can't with an array of unknown size there. */
+static inline void ___free_strings(char ***strings) { free(*strings); }
 #define ___STRINGS(name, bytes, size) \\
     size_t name##_n = 0; for (size_t i = 0; i < size; i++) name##_n += !bytes[i]; \\
-    char *name[name##_n + 1]; { char *p = (char *)bytes; for (size_t i = 0; i < name##_n; i++) { name[i] = p; p += strlen(p) + 1; } } name[name##_n] = 0
+    char **name __attribute__((cleanup(___free_strings))) = malloc((name##_n + 1) * sizeof *name); if (!name) abort(); \\
+    { char *p = (char *)bytes; for (size_t i = 0; i < name##_n; i++) { name[i] = p; p += strlen(p) + 1; } } name[name##_n] = 0
 ")
 
 (define-for-syntax ffi-types '())        ; ((name . C type) ...) of c-define-type
@@ -133,7 +142,7 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
     (int16 . int16) (unsigned-int16 . uint16) (int32 . int32) (unsigned-int32 . uint32) (double . double) (float . float) (bool . bool) (void . void)))
 (define-for-syntax ffi-wide '((int64 . "int64_t") (unsigned-int64 . "uint64_t") (unsigned-long . "unsigned long")))      ; may need more than the 61 bits of a fixnum: two halves
 (define-for-syntax ffi-c
-  '((scheme-object . "word") (unsigned-int . "unsigned") (unsigned-long . "unsigned long") (int8 . "int8_t") (unsigned-int8 . "uint8_t") (int16 . "int16_t")
+  '((pointer . "void *") (scheme-object . "word") (unsigned-int . "unsigned") (unsigned-long . "unsigned long") (int8 . "int8_t") (unsigned-int8 . "uint8_t") (int16 . "int16_t")
     (unsigned-int16 . "uint16_t") (int32 . "int32_t") (unsigned-int32 . "uint32_t") (int64 . "int64_t") (unsigned-int64 . "uint64_t")))
 (define-for-syntax string-type? (r7:lambda (t) (memq t '(char-string UTF-8-string nonnull-char-string nonnull-UTF-8-string))))
 (define-for-syntax list-type? (r7:lambda (t) (memq t '(nonnull-UTF-8-string-list nonnull-char-string-list))))
@@ -166,8 +175,17 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
 (define-for-syntax numbered (r7:lambda (prefix i) (string-append prefix (number->string i))))
 
 ;; (c-lambda parameters result code), as forms: the last one is the procedure, which is `name' if that is all it takes; declarations before it.
+;; Two c-lambdas of std/ffi build Gambit's own objects; they are procedures here.
+(define-for-syntax of-gambit-objects
+  (r7:lambda (x name code)
+    (cond ((contains? code "___FOREIGN_TAGS_FIELD(___arg1) = ___arg2;")
+           (with-syntax ((name name) (retag (datum->syntax x 'foreign-retag!))) #'((r7:define name retag))))
+          ((contains? code "___make_pair)(0, ___arg1, ___NUL)")
+           (with-syntax ((name name) (make (datum->syntax x 'foreign-tag-list))) #'((r7:define name make))))
+          (else #f))))
 (define-for-syntax c-lambda-forms
   (r7:lambda (x name parameters result code)
+    (or (of-gambit-objects x name code)
     (let* ((n (length parameters))
            (code (map-words (r7:lambda (w) (if (and (> (string-length w) 6) (string=? (substring w 0 6) "___ARG") (char-numeric? (string-ref w 6))) (string-append "___arg" (substring w 6 (string-length w))) w))
                             (renamed code)))
@@ -182,6 +200,13 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
       (define given '())
       (define before "")
       (define plain #t)
+      ;; A pointer type written where the type goes: a result has a type of its own, a parameter takes any pointer.
+      (define written
+        (and (pair? result) (eq? (car result) 'pointer)
+             (let ((own (datum->syntax x (string->symbol (numbered "pointer " (ffi-next))))) (type (datum->syntax x result)))
+               (set! result (syntax->datum own))
+               (with-syntax ((own own) (type type)) #'(c-define-type own type)))))
+      (set! parameters (map (r7:lambda (t) (if (and (pair? t) (eq? (car t) 'pointer)) 'pointer t)) parameters))
       (define (add! . l) (set! formals (append formals l)))
       (let loop ((l parameters) (i 1))
         (when (pair? l)
@@ -228,6 +253,7 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
         (define host
           (with-syntax ((own own) (formals (datum->syntax x formals)) (type (datum->syntax x type)) (code code))
             #'(define-host (own . formals) type (c code))))
+        (if written (set! declarations (cons written declarations)))
         (if (and plain (not process))
             (append declarations (list host))
             (let ((call (with-syntax ((own own) ((part ...) given)) #'(own part ...))))
@@ -237,7 +263,7 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
                                           (body (cond (wide (with-syntax ((whole (datum->syntax x 'ffi-whole)) (call call)) #'(whole call)))
                                                       (process (with-syntax ((device (datum->syntax x 'process-device)) (call call)) #'(device call)))
                                                       (else call))))
-                              #'(r7:define name (r7:lambda formals body)))))))))))
+                              #'(r7:define name (r7:lambda formals body))))))))))))
 
 ;; ---- The forms ----
 (define-syntax c-declare
@@ -259,7 +285,7 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
          (cond ((assq n ffi-types) #'(begin))
                ((string? t) (set! ffi-types (cons (cons n (renamed t)) ffi-types)) #'(begin))
                (else
-                (let* ((base (cadr t)) (c (string-append (cond ((assq base ffi-types) => cdr) (else (symbol->string base))) "*"))
+                (let* ((base (cadr t)) (c (string-append (cond ((string? base) (renamed base)) ((assq base ffi-types) => cdr) (else (symbol->string base))) "*"))
                        (release (if (> (length t) 3) (renamed (cadddr t)) "___no_release")))
                   (set! ffi-types (cons (cons n c) ffi-types))
                   (with-syntax (((header ...) (ffi-header)) (ctext c) (free release) (tags (datum->syntax #'name (caddr t))) (register (datum->syntax #'name 'register-host-type!))
@@ -310,4 +336,6 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
   (r7:lambda (x)
     (set! ffi-module (+ ffi-module 1))
     (set! ffi-renamed '())
+    (syntax-case x ()
+      ((_ number) (if (< ffi-count 100000) (set! ffi-count (* 100000 (syntax->datum #'number))))))
     #'(begin)))

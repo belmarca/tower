@@ -30,6 +30,8 @@ what only a module's data holds stays
 "this program was not built for loadable modules: see tower --with-modules"
 (2 42)
 (1 2 3)
+((atag) (btag))
+(2 101)
 #(2 3)
 modules run in the order given
 (2 1 20 10 201 201 5 5 4 4)

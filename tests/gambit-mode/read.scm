@@ -332,3 +332,7 @@ END
 (show 274 (##with-exception-catcher (lambda (e) (list 'caught e)) (lambda () (raise 'up))))
 (show 275 (##with-exception-catcher (lambda (e) 'caught) (lambda () 'value)))
 (show 276 (map ##position->filepos (list 0 65537 'x #f)))
+
+;; A dot with nothing before it, as in a match pattern of Gerbil's parser generator.
+(show 277 (try (lambda () (let ((x '(. ->))) (list (length x) (symbol->string (car x)) (cadr x))))))
+(show 278 (try (lambda () (length (cadr (quote (a (. b) . c)))))))

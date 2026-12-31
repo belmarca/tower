@@ -256,7 +256,17 @@
   (if (not (or (child? x) (host-released? x))) (host-release! x))
   (|##void|))
 (define (foreign-address x) (if (child? x) (child-pid x) (host-address x)))
-(define (foreign-tags x) (and (host-value? x) (let loop ((l host-types)) (cond ((null? l) #f) (((caar l) x) (cdar l)) (else (loop (cdr l)))))))
+;; C can give a foreign object other tags, ___FOREIGN_TAGS_FIELD: std/ffi of Gerbil does. They are kept beside it, as long as it is.
+(define retagged #f)
+(define (foreign-retag! x tags)
+  (if (not retagged) (set! retagged (make-table weak-keys: #t)))
+  (table-set! retagged x tags)
+  x)
+(define (foreign-tag-list x) (list x))
+(define (foreign-tags x)
+  (and (host-value? x)
+       (or (and retagged (table-ref retagged x #f))
+           (let loop ((l host-types)) (cond ((null? l) #f) (((caar l) x) (cdar l)) (else (loop (cdr l))))))))
 ;; Integers of 64 bits are two halves on the way, the upper one with the sign, and lists of strings are their bytes with a 0 after each.
 (define (ffi-high n) (let ((h (floor-quotient n 4294967296))) (if (> h 2147483647) (- h 4294967296) h)))
 (define (ffi-low n) (floor-remainder n 4294967296))
