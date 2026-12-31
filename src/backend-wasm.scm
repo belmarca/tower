@@ -547,8 +547,8 @@
             (let ((a (wasm-word-of (car args))) (b (wasm-word-of (cadr args))))
               (wasm-emit-fixnum-operation (if x (wasm-local-of x) (wasm-new-local 'L)) (cadr e) a b
                 (lambda () (if (eq? (cddr e) '%negate) (wasm-emit-trap (wasm-constant-tree 'overflow) b '(l 5)) (wasm-emit-trap (wasm-constant-tree 'overflow) a b)))))))
-         ((memq op '(= < > <= >= %wide<)) (wasm-store-result! x 't (wasm-emit-comparison-tree s)))
-         ((memq op '(%sum-fits? %difference-fits? %product-fits? %fx-sum-fits? %fx-difference-fits? %fx-product-fits? %record-cas! %record-word-cas!))
+         ((memq op '(= < > <= >=)) (wasm-store-result! x 't (wasm-emit-comparison-tree s)))
+         ((memq op '(%wide< %sum-fits? %difference-fits? %product-fits? %fx-sum-fits? %fx-difference-fits? %fx-product-fits? %record-cas! %record-word-cas!))
           (wasm-store-result! x 't (wasm-emit-condition s)))
          (else
           (case op
