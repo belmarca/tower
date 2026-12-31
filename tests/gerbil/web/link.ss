@@ -472,7 +472,7 @@
    (cons "warnings" (reverse warnings))
    (cons "errors" (reverse errors))])
 
-(def (file-base id)                      ; "ecm/claim/view" -> "ecm-claim-view"
+(def (file-base id)                      ; "app/page/view" -> "app-page-view"
   (let (out (open-output-string))
     (let loop ((l (string->list (string-downcase id))) (dash? #f) (any? #f))
       (if (null? l) (get-output-string out)
