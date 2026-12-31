@@ -454,6 +454,7 @@
 ;; know that the value, the last argument, is none, there is another macro for it. bin/tower sets TOWER_GC for all processes of a compilation.
 (define generational? #f)
 (define (choose-collector!)
+  (set! tell-calls? (and (environment-variable "TOWER_CALLS") #t))
   (set! generational? (equal? (environment-variable "TOWER_GC") "generational"))
   (if generational? (table-set! op-templates 'store-value! '(n #f "STORE_VALUE_AT($1, $2)"))))
 (define (store-template template args)
@@ -1047,6 +1048,7 @@
   (define back (return-c (list-ref t 4) live (list-tail t 6)))
   (define values (values-for live))
   (set! next-call-line #f)
+  (if tell-calls? (emit "/*@ (call " back " " (if (callee t) (procedure-name (callee t)) "?") ") */\n"))
   (cond ((untested-call? t) (emit "    RARE_FRAME(" (length live) ", " back ");"))
         ((eq? (list-ref t 4) this-segment)
          (set! frame-again? #t)
@@ -1191,6 +1193,7 @@
        (table-clear! join-heaps)
        (forget-local-names!)
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
+       (tell-obstacles! proc)
        (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))
          (define (describe! e) (set! debug-entries (cons (list e (data-word this-info) (if (assembler-data?) "5" "FALSE")) debug-entries)))
          (cond (clauses (describe! (named-procedure label))

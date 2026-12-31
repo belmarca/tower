@@ -133,6 +133,68 @@
                           (begin (choose! (cadr p)) (table-set! direct-table (cadr p) 'entry))))
                     rest)))))
 
+;; ---- Why not? ---------------------------------------------------------------------------------
+
+;; With TOWER_CALLS in the environment, the C says for each procedure what keeps it from being direct, and for each frame which procedure is called;
+;; tools/count-calls puts this together with how often each happens.
+(define tell-calls? #f)
+;; All reasons, as a list without duplicates: symbols, and (callee label) for each known procedure that it calls.
+(define (direct-obstacles proc)
+  (define found '())
+  (define count 0)
+  (define (note! reason) (if (not (member reason found)) (set! found (cons reason found))))
+  (define (callee! f)
+    (cond ((not (and (pair? f) (eq? (car f) 'known))) (note! 'unknown-call))
+          (else (note! (list 'callee (cadr f))))))
+  (define (double? v) (and (var? v) (flonum-var? v)))
+  (define (walk t dirty)
+    (define (operation x s)
+      (set! count (+ count 1))
+      (if (and (pair? s) (memq (car s) '(%record-cas! %record-word-cas!))) (note! 'cas))
+      (if (and (pair? s) (memq (car s) '(%line %blame! %note-caller!))) (note! 'for-segments))
+      (if (and (pair? s) (find-host-function (car s))) (note! 'host))
+      (if (and dirty (may-stop? s)) (note! (if (> (operation-cost x s) 0) 'effect-then-allocation 'effect-then-test))))
+    (case (car t)
+      ((let) (if (as-double? (cadr t)) (note! 'double))
+             (operation (cadr t) (caddr t)) (walk (cadddr t) (or dirty (effect? (caddr t)))))
+      ((do) (operation #f (cadr t)) (walk (caddr t) (or dirty (effect? (cadr t)))))
+      ((call) (if (exact-procedure? (caddr t)) (if dirty (note! 'effect-then-exact)) (callee! (caddr t)))
+              (if (any double? (list-ref t 5)) (note! 'double-across-call))
+              (if (any double? (cadddr t)) (note! 'double-argument))
+              (walk (list-ref t 4) #f))
+      ((tail) (cond ((or (exact-procedure? (cadr t)) (equal? (cadr t) '(known %trap))) (if dirty (note! 'effect-then-error)))
+                    ((not (pair? (cadr t))) (note! 'unknown-tail-call))
+                    (else (callee! (cadr t))))
+              (if (any double? (caddr t)) (note! 'double-argument)))
+      ((if) (operation #f (cadr t)) (walk (caddr t) dirty) (walk (cadddr t) dirty))
+      ((join) (if (any as-double? (caddr t)) (note! 'double-at-join))
+              (let ((body (list-ref t 4)))
+                (walk body dirty)
+                (walk (cadddr t) (and (not (really-calls? body)) (or dirty (contains-effect? body))))))
+      ((loop) (if (any as-double? (caddr t)) (note! 'double-in-loop)) (walk (list-ref t 4) #f))
+      ((return) (if (double? (cadr t)) (note! 'double-result)))
+      ((goto) #t)
+      (else (note! (car t)))))
+  (match proc
+    ((_ label params rest? nfree body info)
+     (if rest? (note! 'rest))
+     (if (> (+ (length params) (min nfree 1)) direct-args) (note! 'arguments))
+     (if (any as-double? params) (note! 'double-parameter))
+     (walk (annotate-live body) #f)
+     (if (> count direct-size) (note! (list 'size count)))
+     (if (exact-procedure? (list 'known label)) (note! 'exact))
+     (reverse found))))
+(define (tell-obstacles! proc)
+  (when tell-calls?
+    (emit "/*@ (procedure " (procedure-name (cadr proc)) " " (cond ((direct-version (cadr proc)) => symbol->string) (else "none"))
+          (if (branches? (list-ref proc 5) (lambda (l) (eq? l (cadr proc)))) " branches" " -"))
+    (for-each (lambda (o)
+                (emit " " (cond ((symbol? o) (symbol->string o))
+                                ((eq? (car o) 'size) (string-append "(size " (number->string (cadr o)) ")"))
+                                (else (string-append "(callee " (procedure-name (cadr o)) ")")))))
+              (direct-obstacles proc))
+    (emit ") */\n")))
+
 ;; ---- Their code ----------------------------------------------------------------------------
 
 (define direct-names (make-table))       ; label -> named: the function
