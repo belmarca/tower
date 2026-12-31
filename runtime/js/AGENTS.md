@@ -21,6 +21,18 @@ registers and frames; it gets a box where it is used as a word. So the back end 
 flonum fields of a record are raw too, in an array of their own, `e`. A string of the core language is a `Uint8Array`; a character an object, one
 for each code point.
 
+**What 61 bits cost** (2026-12-30, node 22 on a busy machine, fastest of three; `bench/js/variants.js` patches the runtime
+of a compiled script to try the other ways):
+
+| | as now | 61 bits, bit operations on numbers without BigInt | 53 bits, never a BigInt | wasm | C |
+|---|---|---|---|---|---|
+| `bench/sha256.scm 150` | 25.1 s | 8.9 s | 7.4 s | 0.17 s | 0.09 s |
+| `bench/js/string-table.scm` | 0.37 s | as now | 0.31 s | 0.12 s | 0.03 s |
+
+`bench/js/large.js`, the factorial of 3000 and its square, 20 times: the BigInt of JavaScript 74 ms, digits in base 2^60
+(BigInts) 2.1 s, digits in base 2^24 (numbers) 7.6 s. So large integers are BigInts, not digits, whatever the fixnums are,
+and 61 bits stay: most of what sha256 loses is in how the runtime does `bitwise-and` and the like, not in the size.
+
 **Low-level procedures** that use only numbers (`lib/elementary.scm`) become plain functions; a word of a fixnum is 8 times
 its value, as in C. The descriptions that `procedure-name` and `procedure-parameters` read are on the functions; frames
 are not described, so a backtrace shows none.
