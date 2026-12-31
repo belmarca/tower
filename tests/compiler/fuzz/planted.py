@@ -357,7 +357,7 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'records':
         os.environ['TOWER_CHECK_TYPES'] = '1'       # programs check what places.scm says
     more = {'direct': ['--direct'], 'records': ['--records'], 'arithmetic': ['--arithmetic']}.get(mode, [])
-    mode = {'direct': 'gc,stops-3', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
+    mode = {'direct': 'gc,stops-3,wide,wide-stops-3', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',

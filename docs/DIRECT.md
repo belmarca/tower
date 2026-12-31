@@ -271,7 +271,9 @@ What it gives, on 31 December, old against new (instructions of the program part
 | the 12 of bench/real | 0, but kdtree -0.5% | | |
 | ack, fib, binary-trees, nqueens, quicksort | 0, to the last one | | no flonums |
 
-How this is tested: tests/compiler/doubles.scm, also with every nth test failing, with a checked heap and tiny blocks; random programs with `--direct`, of which two in five have mostly flonums, infinities and nans among them.
+How this is tested: tests/compiler/doubles.scm, also with every nth test failing and with a checked heap; random programs with `--direct`, of which two in five have mostly flonums, infinities and nans among them.
+**In blocks of 32768 bytes these functions never run**: with a quarter of the space for frames there is too little. So the tests of doubles have blocks of 131072, and the fuzzer the modes `wide` and `wide-stops-n`. We had missed that at
+first, and all was well; only a planted mistake that nobody caught has shown it (tests/compiler/fuzz/planted.py, `double-untested`).
 
 ## Measurements
 
