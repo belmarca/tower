@@ -7,7 +7,8 @@
 ;; it is tested all the same. And worse, in DIGIT nobody knows any more that i < end, as there seems to be a way from (goto j '32). So:
 ;;
 ;;   1. (join j params (join k more rest next) body) is (join k more rest (join j params next body)), if `rest' does not mention the parameters.
-;;   2. If what is left after j is small, and begins with a test of constants for (goto j '32), then that jump becomes a copy of it, which `specialize-types' decides.
+;;   2. If what is left after j is small, and begins with a test of constants for (goto j '32), then that jump becomes a copy of it, without what the constant excludes.
+;;      That must go at once: it may read the field of a record from what is #f here, and src/places.scm would think that a record of any type is read.
 ;;
 ;; This is jump threading, as in GCC and others; for conditions in conditions, the front end does it already (`if' in lower.scm).
 
@@ -45,7 +46,7 @@
       ((goto)
        (let ((target (assq (cadr t) targets)))
          (if (not (and target (decided-by? (first-test (cddr target)) (cadr target) (cddr t)))) t
-             (let ((copy (copy-code (cddr target) (cadr target) (cddr t) #f #f #f)))
+             (let ((copy (decided (copy-code (cddr target) (cadr target) (cddr t) #f #f #f))))
                (set-label-uses! (cadr t) (- (label-uses (cadr t)) 1))
                (count-jumps! copy)
                (thread copy)))))
@@ -63,6 +64,33 @@
 (define (decided-by? test params args)   ; are all operands constants, if the parameters are these?
   (define (known? a) (or (constant? a) (any (lambda (e) (and (eq? (car e) a) (constant? (cdr e)))) (map cons params args))))
   (if (atom? test) (known? test) (every known? (cdr test))))
+;; t without the ways that are not taken as the operands of a test are constants.
+(define (decided t)
+  (case (car t)
+    ((let) (node4 'let (cadr t) (caddr t) (decided (cadddr t)) (cddddr t)))
+    ((do) (node3 'do (cadr t) (decided (caddr t)) (cdddr t)))
+    ((call) (node5 'call (cadr t) (caddr t) (cadddr t) (decided (list-ref t 4)) (cdr (cddddr t))))
+    ((join) (list 'join (cadr t) (caddr t) (decided (cadddr t)) (decided (list-ref t 4))))
+    ((loop) (list 'loop (cadr t) (caddr t) (cadddr t) (decided (list-ref t 4))))
+    ((if) (case (answer (cadr t))
+            ((yes) (decided (caddr t)))
+            ((no) (decided (cadddr t)))
+            (else (let ((a (decided (caddr t)))) (node4 'if (cadr t) a (decided (cadddr t)) (cddddr t))))))
+    (else t)))
+(define (answer test)                    ; yes, no or #f
+  (define (is? x) (if x 'yes 'no))
+  (define (one f) (and (constant? (cadr test)) (is? (f (cadr (cadr test))))))
+  (define (fixnums f) (match (cdr test) ((('quote a) ('quote b)) (and (fixnum? a) (fixnum? b) (is? (f a b)))) (_ #f)))
+  (if (atom? test) (and (constant? test) (is? (cadr test)))
+      (case (car test)
+        ((fixnum?) (one fixnum?)) ((flonum?) (one flonum?)) ((pair?) (one pair?)) ((null?) (one null?)) ((record?) (one record?))
+        ((string?) (one string?)) ((symbol?) (one symbol?)) ((vector?) (one vector?)) ((char?) (one char?))
+        ((%record?) (and (constant? (cadr test)) (not (record? (cadr (cadr test)))) 'no))
+        ((%fx=) (fixnums =)) ((%fx<) (fixnums <)) ((%fx>) (fixnums >)) ((%fx<=) (fixnums <=)) ((%fx>=) (fixnums >=))
+        ((eq?) (match (cdr test)
+                 ((('quote a) ('quote b)) (if (or (fixnum? a) (boolean? a) (null? a) (symbol? a) (char? a)) (is? (eq? a b)) #f))
+                 (_ #f)))
+        (else #f))))
 (define (count-jumps! t)                 ; for new code
   (case (car t)
     ((let) (count-jumps! (cadddr t)))
