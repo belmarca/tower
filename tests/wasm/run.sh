@@ -623,17 +623,6 @@ command -v node >/dev/null && (
         cmp -s "$d/want" "$d/got" || { cat "$d/got"; exit 1; }
     # and what did not run is still in the second file
     ! node "$loader" "$d/split.wasm" all >"$d/got" 2>&1 || exit 1
-    # A list of before has the names as they were, with the lambdas' numbers: what gxc numbered (__tmp42) says by how much they have moved.
-    printf '%s\n' '(define anchor (vector (let ((__tmp42 (lambda () "t"))) __tmp42)))' '(write ((vector-ref anchor 0)))' >>"$d/p.scm"
-    build --cold-record -o "$d/record.wasm" 2>>"$d/log" && TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" few >/dev/null &&
-        build --ir >"$d/ir" 2>>"$d/log" || exit 1
-    # a2 and b3, as they are numbered now: the last nine lambdas of the top level are those of part-a, then b0 and those of part-b
-    { grep -v ' part-[ab].scm$\|__tmp' "$d/profile"; grep -o '(proc %main/__tmp42-[0-9]*' "$d/ir" | head -1 | sed 's/(proc //'
-      grep -o '(proc %main/lambda-[0-9]*' "$d/ir" | sed 's/(proc //' | sort -u -t- -k2n | tail -9 | sed -n '2p;8p'; } >"$d/before"
-    { echo '(define a0 (list (lambda () "a0")))'; cat "$d/part-a.scm"; } >"$d/more" && cp "$d/more" "$d/part-a.scm"
-    build -o "$d/one.wasm" 2>>"$d/log" && build --cold "$d/before" -o "$d/split.wasm" 2>"$d/said" || { cat "$d/said"; exit 1; }
-    mv "$d/split.cold.wasm" "$d/hidden" && node "$loader" "$d/one.wasm" few >"$d/want" && node "$loader" "$d/split.wasm" few >"$d/got" 2>&1 &&
-        cmp -s "$d/want" "$d/got" || { cat "$d/before" "$d/got"; exit 1; }
 ) >"$tmp/cold-files.said" 2>&1 && echo "tests/wasm: cold lists by file: ok" || { echo "tests/wasm: cold lists by file: FAILED"; cat "$tmp/cold-files.said"; : >"$tmp/failed"; }
 # Big constant tables, which are in the second file unless a start reads them
 command -v node >/dev/null && (

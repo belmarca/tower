@@ -193,55 +193,6 @@
 (define (wasm-first-of l)
   (apply string-append (let first ((l l) (k 5)) (if (or (null? l) (= k 0)) '() (cons (string-append "  " (car l) "\n") (first (cdr l) (- k 1)))))))
 
-;; A list of before "k/n" has the names as they were. The lambdas of the top level are numbered through the whole program, so when an included
-;; file gains some, all numbers after them move, and a name then is another procedure's. What gxc numbers does not move with them: the
-;; names of the list that have such a number say by how much the lambdas' numbers have moved. Returns #f if not at all, else a procedure of a
-;; line's name that gives the names it may be now, or #f if it is not one of those of the top level's lambdas.
-(define (wasm-moved-names candidates lines)
-  (define (top-lambda name)             ; (key lambdas others) of "%main/..." with a lambda's number and no " k/n", else #f
-    (and (string-prefix? "%main/" name) (not (string-index name #\space))
-         (let ((p (wasm-name-parts name))) (and (pair? (cadr p)) p))))
-  (define by-key (make-table))          ; (key others) as a string -> ((lambdas . name) ...)
-  (define (id p) (string-append (car p) " " (apply string-append (map (lambda (n) (string-append (number->string n) " ")) (caddr p)))))
-  (define (same p) (filter (lambda (c) (= (length (car c)) (length (cadr p)))) (table-ref by-key (id p) '())))
-  (for-each (lambda (name)
-              (let ((p (top-lambda name)))
-                (if p (table-set! by-key (id p) (cons (cons (cadr p) name) (table-ref by-key (id p) '()))))))
-            (table-keys candidates))
-  (let ()
-  ;; anchors: (number of the lambda in the list . how much it has moved), by number
-  (define anchors
-    (let loop ((l lines) (found '()))
-      (if (pair? l)
-          (let* ((p (top-lambda (car l))) (may (if (and p (pair? (caddr p))) (same p) '())))
-            (loop (cdr l) (if (and (pair? may) (null? (cdr may))) (cons (cons (car (cadr p)) (- (car (car (car may))) (car (cadr p)))) found) found)))
-          (list->vector (sort found (lambda (a b) (< (car a) (car b))))))))
-  ;; (least . most) that the lambda of this number may have moved: as the anchors next below and next above it have, between 0 and
-  ;; the first one before that
-  (define (range number)
-    (define end (vector-length anchors))
-    (let find ((low 0) (high end))      ; low: the first anchor that is above number
-      (if (< low high)
-          (let ((middle (quotient (+ low high) 2)))
-            (if (> (car (vector-ref anchors middle)) number) (find low middle) (find (+ middle 1) high)))
-          (let* ((below (if (= low 0) 0 (cdr (vector-ref anchors (- low 1)))))
-                 (above (if (and (> low 0) (= (car (vector-ref anchors (- low 1))) number)) below
-                            (if (= low end) below (cdr (vector-ref anchors low))))))
-            (cons (min below above) (max below above))))))
-  (and (let moved? ((i 0)) (and (< i (vector-length anchors)) (or (not (= (cdr (vector-ref anchors i)) 0)) (moved? (+ i 1)))))
-       (lambda (name)
-         (let ((p (top-lambda name)))
-           (and p (let ((within (lambda (r)
-                                  (map cdr (filter (lambda (c) (every (lambda (d) (<= (car r) d (cdr r))) (map - (car c) (cadr p))))
-                                                   (same p))))))
-                    (let ((near (within (range (car (cadr p))))))
-                      (if (pair? near) near
-                          ;; none there: as far as any anchor says anything has moved
-                          (within (let widest ((i 0) (low 0) (high 0))
-                                    (if (= i (vector-length anchors)) (cons low high)
-                                        (let ((moved (cdr (vector-ref anchors i))))
-                                          (widest (+ i 1) (min low moved) (max high moved)))))))))))))))
-
 ;; --cold: two tables, of the hot and of those that are forced to be cold. "!name" ran during a call from JavaScript, which cannot wait: it is hot
 ;; whatever else the list says. A name of the list is the procedure of exactly that name; else the one of its key, and among several of one key the
 ;; one at its place in their order among those of its file. Where the list and the program do not have the same number of them, those that the
@@ -373,10 +324,6 @@
     (table-ref groups key '()))
   (define all-lines (if wasm-cold-names (map string-trim (string-split (read-file wasm-cold-names) #\newline)) '()))
   (define lines (remove wasm-prefix-line? all-lines))
-  (define moved
-    (wasm-moved-names candidates
-                      (map (lambda (l) (if (memv (string-ref l 0) '(#\- #\!)) (substring l 1 (string-length l)) l))
-                           (filter (lambda (l) (not (string=? l ""))) lines))))
   (define later
     (let read ((l lines) (later '()))
       (cond ((null? l) (reverse later))
@@ -389,11 +336,7 @@
                     (name (if mark (substring line 1 (string-length line)) line)))
                (set! names (+ names 1))
                (if (not (eqv? mark #\-)) (set! only-cold? #f))
-               (cond ((and moved (not (eqv? mark #\-)) (moved name))
-                      => (lambda (may)
-                           (if (null? may) (begin (lost! name) (clauses mark name)) (for-each (lambda (now) (take! mark now)) may))
-                           (read (cdr l) later)))
-                     ((table-ref candidates name #f) (table-set! exact name #t) (take! mark name) (read (cdr l) later))
+               (cond ((table-ref candidates name #f) (table-set! exact name #t) (take! mark name) (read (cdr l) later))
                      (else (read (cdr l) (cons (cons mark name) later)))))))))
   (for-each (lambda (entry)
               (let* ((mark (car entry)) (name (cdr entry)) (numbered (wasm-numbered-name name)))
