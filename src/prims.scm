@@ -120,7 +120,7 @@
     (%read 4) (%write 4) (%open 2) (%close 1) (%error-text 1) (%exit 1) (%clock 0) (%deadline 1) (%passed? 1) (%any-of 1) (%terminal? 1) (%edit-terminal 2)
     (%stack-frame 2) (%closure-parts 1)
     (%load-module 1) (%run-command 1) (%temporary-directory 1) (%remove-directory 1) (command-line 0) (%on-signal 2) (%replay 3)
-    (%change-files 3) (%file-status 2) (%open-directory 1) (%next-entry 1) (%real-path 1) ; for lib/files.scm
+    (%change-files 3) (%file-status 3) (%set-file-times 3) (%open-directory 1) (%next-entry 1) (%real-path 1) ; for lib/files.scm
     (%start-program 2) (%wait-for-program 1)
     (%javascript 2)                     ; for the host of WebAssembly: docs/HOST.md
     (%rank! 1)                          ; for lib/priorities.scm

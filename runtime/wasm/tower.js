@@ -246,6 +246,7 @@
                 write(path, bytes) { const p = place(path); if (directories.has(p)) throw failure("EISDIR"); put(p, bytes); },
                 list(path) { const p = whole(path); if (!directories.has(p)) throw failure(files.has(p) ? "ENOTDIR" : "ENOENT"); return inside(p).map(x => x.slice(x.lastIndexOf("/") + 1)); },
                 unlink(path) { files.delete(find(path)); },
+                setTimes(path, atime, mtime) { const p = find(path), toMs = t => typeof t === "number" ? t * 1000 : t && typeof t.getTime === "function" ? t.getTime() : Date.now(); times.set(p, toMs(mtime)); },
                 rmdir(path) {
                     const p = whole(path);
                     if (!directories.has(p)) throw failure(files.has(p) ? "ENOTDIR" : "ENOENT");
@@ -312,6 +313,7 @@
                 return { size: s.size, mtimeMs: s.time / 1000, isFile: () => s.type === 4, isDirectory: () => s.type === 3, isCharacterDevice: () => false };
             },
             readdirSync: simple.list, unlinkSync: simple.unlink, rmdirSync: simple.rmdir, mkdirSync: simple.mkdir, renameSync: simple.rename, realpathSync: simple.real,
+            utimesSync(path, atime, mtime) { if (!simple.setTimes) throw failure("ENOSYS"); simple.setTimes(path, atime, mtime); },
         };
     }
 
@@ -1317,8 +1319,19 @@
             view().setUint8((result >>> 0) + 16, !s || s.isFile() ? 4 : s.isDirectory() ? 3 : s.isSymbolicLink && s.isSymbolicLink() ? 7 : s.isCharacterDevice() ? 2
                 : s.isSocket && s.isSocket() ? 6 : 0);
             if (!s) return;
+            put64(result, s.dev || 0);
+            put64(result + 8, s.ino || 0);
+            put64(result + 24, s.nlink || 0);
             put64(result + 32, s.size);
+            put64(result + 40, BigInt(Math.max(0, Math.round((s.atimeMs || 0) * 1000))) * 1000n);
             put64(result + 48, BigInt(Math.max(0, Math.round(s.mtimeMs * 1000))) * 1000n);
+            put64(result + 56, BigInt(Math.max(0, Math.round((s.ctimeMs || 0) * 1000))) * 1000n);
+        }),
+        path_filestat_set_times: guarded((directory, look, p, n, atim, mtim, flags) => {
+            const path = pathAt(directory, p, n), now = Date.now() / 1000;
+            if (!fs.utimesSync) throw failure("ENOSYS");
+            fs.utimesSync(path, (flags & 1) ? Number(atim) / 1e9 : (flags & 2) ? now : 0,
+                                (flags & 4) ? Number(mtim) / 1e9 : (flags & 8) ? now : 0);
         }),
         // More than WASI says: where any file is, without symbolic links. And we are /proc/self/exe.
         path_readlink: guarded((directory, p, n, buffer, size, result) => {

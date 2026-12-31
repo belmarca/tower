@@ -98,14 +98,15 @@
   "                    case 10: return s.st_atim.tv_sec; default: return s.st_ctim.tv_sec; }"
   "}") (wasm ""))
 (define-host (os:file-stat (path string) (follow int) (what int)) long (c "file_stat")
-  (wasm "(let ((n (if (< what 5) (%file-status path (+ (vector-ref '#(0 0 1 2 2) what) (if (= follow 1) 0 8))) (if (= what 7) 1 0))))"      ; WASI does not tell the permissions, and we do not ask for the rest
-        "  (if (< n 0) -1"
-        "      (vector-ref (vector (vector-ref '#(#x8000 #x4000 #x2000 #xa000) (if (= what 0) n 0)) 420 n (quotient n 1000000) (* 1000 (remainder n 1000000)) n n n n n n n) what)))"))
+  (wasm "(%file-status path what follow)"))
 (host-declare (c "#include <fcntl.h>") (wasm ""))
+(define-host (os:set-file-times (path string) (asec long) (ansec int) (msec long) (mnsec int)) int
+  (c "struct timespec t[2] = {{asec, ansec}, {msec, mnsec}}; return utimensat(AT_FDCWD, path, t, 0) < 0 ? -errno : 0;")
+  (wasm "(if (and (fixnum? asec) (fixnum? ansec) (fixnum? msec) (fixnum? mnsec)) (%set-file-times path (+ (* asec 1000000) (quotient ansec 1000)) (+ (* msec 1000000) (quotient mnsec 1000))) -22)"))
 (define-host (os:make-directory (path string) (mode int)) int (c "mkdir(path, mode) ? -errno : 0") (wasm "(%change-files 2 path \"\")"))
 (define-host (os:make-file (path string) (mode int) (new int)) int       ; 0, or a negative number for the error
   (c "int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | (new ? O_EXCL : 0), mode); if (fd < 0) return -errno; close(fd); return 0;")
-  (wasm "(if (and (= new 1) (>= (%file-status path 0) 0)) -17 0)"))
+  (wasm "(if (and (= new 1) (>= (%file-status path 0 1) 0)) -17 0)"))
 (define-host (os:rename-path (from string) (to string)) int (c "rename(from, to)") (wasm "(%change-files 3 from to)"))
 (define-host (os:link-path (from string) (to string)) int (c "symlink(from, to)") (wasm "(%change-files 4 from to)"))
 (define-host (os:remove-path (path string)) int (c "remove(path)") (wasm "(let ((n (%change-files 0 path \"\"))) (if (= n 0) 0 (%change-files 1 path \"\")))"))
@@ -127,15 +128,26 @@
   (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments arguments)))
 ;; One path for each file: links are followed in its directory, which must be there, but not if the file itself is one; a directory has a slash at the end. Gerbil tells modules apart by it.
 (define (path-normalize path . options)
-  (define (real path)                     ; of a directory
-    (let ((r (real-path path))) (and r (= (file-stat r 1 0) #x4000) (path-append r ""))))
+  (define (directory-syntax? path)        ; "", "." or ".." as the last name: it denotes a directory
+    (let ((n (string-length path)))
+      (and (> n 0)
+           (or (char=? (string-ref path (- n 1)) #\/)
+               (and (>= n 2) (char=? (string-ref path (- n 1)) #\.)
+                    (or (char=? (string-ref path (- n 2)) #\/)
+                        (and (>= n 3) (char=? (string-ref path (- n 2)) #\.) (char=? (string-ref path (- n 3)) #\/))))))))
+  (define (real path)                     ; of a directory: with a slash at the end if the path says a directory, as Gambit's does
+    (let ((r (real-path path)))
+      (and r (= (file-stat r 1 0) #x4000)
+           (if (directory-syntax? path) (path-append r "") r))))
   (define (absolute path)
     (or (real path)
         (let ((name (path-strip-directory path)) (directory (real (path-directory path))))
           (check-file (and directory (not (member name '("" "." "..")))) 'path-normalize path)
-          (string-append directory name))))
-  (let* ((relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
+          (path-append directory name))))
+  (let* ((directory? (directory-syntax? path)) (relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
          (path (absolute (path-expand path origin))))
+    (if (and directory? (> (string-length path) 0) (not (char=? (string-ref path (- (string-length path) 1)) #\/)))
+        (set! path (path-append path "")))           ; as Gambit: a path that says a directory keeps its slash
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
 (define-host (system-directory) (maybe (owned string)) (c "getcwd(NULL, 0)") (wasm "#f"))
 (define (directory-now) (path-append (or (system-directory) (environment-value "PWD") "/") ""))

@@ -316,6 +316,7 @@
 ;; ---- Files, time, the machine
 (define (|##file-exists?| path . chase?) (file-exists? path))
 (define (system-type) '(x86_64 pc linux-gnu))
+(define (system-version) 409008)
 (define (system-version-string) "on Tower")
 ;; Gerbil asks it whether threads run at once (runtime/system.ss): then it takes its locks, and what it compiles has the feature gerbil-smp.
 (define (configure-command-string) (if (> processors 1) "./configure '--enable-smp'" ""))
@@ -329,6 +330,14 @@
 (define (|##default-user-interrupt-handler|) (exit 1))
 
 (define (file-last-modification-time path) (check-system (file-stat path 1 0) 'file-last-modification-time path) (file-info-last-modification-time (file-info path)))
+;; The modification and access times, in seconds as Gambit's time objects have them.
+(define (file-last-access-and-modification-times-set! path atime mtime)
+  (define (parts t)
+    (let* ((us (inexact->exact (round (* (time->seconds t) 1000000))))
+           (sec (quotient us 1000000)) (nsec (* 1000 (remainder us 1000000))))
+      (if (< nsec 0) (values (- sec 1) (+ nsec 1000000000)) (values sec nsec))))
+  (let-values (((asec ansec) (parts atime)) ((msec mnsec) (parts mtime)))
+    (check-system (os:set-file-times (at path) asec ansec msec mnsec) 'file-last-access-and-modification-times-set! path)))
 (define (create-temporary-directory . l)  ; a new directory: the path given or one in TMPDIR, with -1, -2 and so on after it if that is taken
   (let* ((x (if (pair? l) (car l) '())) (given (if (string? x) x (option path: x #f))) (mode (if (pair? x) (option (string->keyword "permissions") x #o777) #o777))
          (prefix (path-expand (or given (path-append (getenv "TMPDIR" "/tmp") "gambit-temp")))))

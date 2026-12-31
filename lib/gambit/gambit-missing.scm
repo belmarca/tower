@@ -21,7 +21,7 @@
  
  
   (file-attributes file-attributes) (file-creation-time file-creation-time) (file-device file-device) (file-group file-group)
-  (file-inode file-inode) (file-last-access-and-modification-times-set! file-last-access-and-modification-times-set!) (file-last-access-time file-last-access-time)
+  (file-inode file-inode) (file-last-access-time file-last-access-time)
   (file-last-change-time file-last-change-time) (file-mode file-mode) (file-number-of-links file-number-of-links) (file-owner file-owner)
   (get-output-vector get-output-vector) (input-port-byte-position input-port-byte-position)
   (input-port-bytes-buffered input-port-bytes-buffered) (input-port-readtable input-port-readtable) (object->u8vector object->u8vector)
@@ -49,7 +49,7 @@
  
  
  
-  (syntax->vector syntax->vector) (system-stamp system-stamp) (system-version system-version) (thread thread)
+  (syntax->vector syntax->vector) (system-stamp system-stamp) (thread thread)
   (thread-group-resume! thread-group-resume!) (thread-group-suspend! thread-group-suspend!) (thread-group-terminate! thread-group-terminate!) (thread-resume! thread-resume!)
   (thread-state-running-processor thread-state-running-processor) (thread-suspend! thread-suspend!) (tty-mode-set! tty-mode-set!) (tty-text-attributes-set! tty-text-attributes-set!)
   (tty-type-set! tty-type-set!)
@@ -108,7 +108,7 @@
   (|##f64vector-append| |##f64vector-append|) (|##f64vector-concatenate| |##f64vector-concatenate|) (|##f64vector-copy!| |##f64vector-copy!|) (|##f64vector-copy| |##f64vector-copy|)
   (|##f64vector-fill!| |##f64vector-fill!|) (|##f64vector-set| |##f64vector-set|) (|##f64vector-shrink!| |##f64vector-shrink!|) (|##f64vector-swap!| |##f64vector-swap!|) (|##fifth| |##fifth|)
   (|##file-info-attributes| |##file-info-attributes|) (|##file-info?| |##file-info?|)
-  (|##file-last-access-and-modification-times-set!| |##file-last-access-and-modification-times-set!|) (|##filter| |##filter|) (|##finite?| |##finite?|) (|##first| |##first|) (|##flacosh| |##flacosh|)
+  (|##filter| |##filter|) (|##finite?| |##finite?|) (|##first| |##first|) (|##flacosh| |##flacosh|)
   (|##flacos| |##flacos|) (|##flasinh| |##flasinh|) (|##flasin| |##flasin|) (|##flatanh| |##flatanh|) (|##flatan| |##flatan|) (|##flcosh| |##flcosh|) (|##flcos| |##flcos|)
   (|##fldenominator| |##fldenominator|) (|##fleven?| |##fleven?|) (|##flexpm1| |##flexpm1|) (|##flexpt| |##flexpt|) (|##flexp| |##flexp|) (|##flhypot| |##flhypot|) (|##flilogb| |##flilogb|)
   (|##flinteger?| |##flinteger?|) (|##fllog1p| |##fllog1p|) (|##fllog| |##fllog|) (|##flnumerator| |##flnumerator|) (|##flodd?| |##flodd?|) (|##floor-quotient| |##floor-quotient|)
@@ -170,7 +170,7 @@
   (|##subu32vector-move!| |##subu32vector-move!|) (|##subu32vector| |##subu32vector|) (|##subu64vector-fill!| |##subu64vector-fill!|) (|##subu64vector-move!| |##subu64vector-move!|)
   (|##subu64vector| |##subu64vector|) (|##subu8vector-fill!| |##subu8vector-fill!|) (|##subvector-fill!| |##subvector-fill!|) (|##subvector| |##subvector|) (|##symbol=?| |##symbol=?|)
   (|##system-stamp| |##system-stamp|) (|##system-type-string| |##system-type-string|) (|##system-type| |##system-type|) (|##system-version-string| |##system-version-string|)
-  (|##system-version| |##system-version|) (|##table->list| |##table->list|) (|##table-copy| |##table-copy|) (|##table-for-each| |##table-for-each|) (|##table-length| |##table-length|)
+  (|##table->list| |##table->list|) (|##table-copy| |##table-copy|) (|##table-for-each| |##table-for-each|) (|##table-length| |##table-length|)
   (|##table-merge!| |##table-merge!|) (|##table-merge| |##table-merge|) (|##table-search| |##table-search|) (|##table?| |##table?|) (|##take!| |##take!|) (|##take-right| |##take-right|)
   (|##take| |##take|) (|##tanh| |##tanh|) (|##tan| |##tan|) (|##tenth| |##tenth|) (|##test-bit-field?| |##test-bit-field?|) (|##third| |##third|)
   (|##thread-base-priority-set!| |##thread-base-priority-set!|) (|##thread-mailbox-extract-and-rewind| |##thread-mailbox-extract-and-rewind|) (|##thread-mailbox-rewind| |##thread-mailbox-rewind|)
