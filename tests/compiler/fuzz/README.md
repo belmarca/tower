@@ -47,6 +47,7 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `r7rs-eval` | in R7RS, loaded in its REPL | the front end, macros, the library, the evaluator; 2000 programs a minute |
 | `r7rs`, `r7rs-plain`, `r7rs-run` | the same, compiled with the options of `gc`, with `-O1`, by `tower run` | wrong code for what R7RS programs do |
 | `r7rs-separate`, `r7rs-asan` | the same, by `tower -s`, with the options of `gc` and `asan`. The library is compiled only once, so this is many times faster than `r7rs` | the same |
+| `stops-1`, `-2`, `-3`, `-7`, `-31`; `r7rs-stops` | as `gc` and `r7rs`, and every nth test that can stop a direct function does (docs/DIRECT.md); use them with `--direct` | effects made twice, and values lost, where a direct function turns into segments |
 
 With `--specialized`, the body of each program is inside of `(specialized ...)`, in any of these modes (docs/SPECIALIZE.md).
 `--no-callcc` leaves out programs with `call/cc`: without it, the partial evaluator dares more.

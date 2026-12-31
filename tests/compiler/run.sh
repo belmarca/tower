@@ -61,6 +61,13 @@ TOWER_CHECK_TYPES=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 #@ direct-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
+#@ direct-stopped
+# every nth test that can stop a direct function does: docs/DIRECT.md
+stopped() { TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
+stopped 1
+#@ direct-stopped-often long
+stopped() { TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
+for n in 2 3 7 101; do stopped $n; done
 #@ leaves
 $limited "$root/tools/compile-and-run" "$here/leaves.scm"
 #@ leaves-checked long
@@ -202,5 +209,7 @@ python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --control --first 0 --count 100 
 TOWER_CHECK_TYPES=1 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
 #@ fuzz-direct-gc long
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
+#@ fuzz-direct-stops long
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 5000 --count 60 --batch 30 --jobs "$JOBS" --modes stops-1,stops-3
 #@ unsafe long
 python "$here/fuzz/unsafe.py" --first 1000 --count 200

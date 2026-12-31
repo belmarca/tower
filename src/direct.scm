@@ -19,7 +19,7 @@
 (define (direct-args-of label) (table-ref args-of-direct label 0))
 (define allocating (make-table))         ; label -> does it, or what it calls, allocate? Then the end of the heap is one more parameter, and result
 (define (allocating? label) (table-ref allocating label #f))
-(define direct-size 200)                 ; operations at most
+(define direct-size 30)                  ; operations at most. Larger ones gain nothing: GCC does not inline them, and they save more variables at each call
 (define direct-size-in-library 40)
 
 ;; Can x = s stop the function? can-fail?: because one of its tests fails, or a flonum needs a box; may-stop?: for want of space, too. This must say yes

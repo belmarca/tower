@@ -31,21 +31,21 @@ comes with it. (The machine was busy: compare within a column.)
 
 ## How it works
 
-    inline word d_fib(word *sp, word n) {
+    inline word d_fib(word room, word n) {
         int c; DIRECT_COMPARE(c, n, <, FIX(2), goto stop1);
         if (c) { return n; }
         word t; DIRECT_SUB(t, n, FIX(1), goto stop1);
         if (!STACK_LEFT) goto stop1;
-        word v = d_fib(sp - 2, t);
+        word v = d_fib(room - 2 * sizeof(word), t);
         if (UNLIKELY(v == STOPPED)) { LATE_FRAME(1, f_fib_r1); SAVED(1) = n; return STOPPED; }
         ...
       stop3:
-        STOP_RETURNING(v, f_fib_r1, 1, n);
+        stop, and go on in f_fib_r1 with v, and n in the frame
       stop1:
-        STOP_AT(f_fib_slow, NOTHING, 1, n);
+        stop, and go on at the start of f_fib_slow with n
     }
 
-The segments of fib are still there. `f_fib`, the first one, calls `d_fib` and returns what it returns. So nobody
+(Shortened: see "Heads" below.) The segments of fib are still there. `f_fib`, the first one, calls `d_fib` and returns what it returns. So nobody
 who calls fib needs to know.
 
 **Stopping.** Whatever is not simple (no space, an interrupt, a wrong type, an overflow, a flonum) is left to
@@ -54,8 +54,8 @@ beginning, and returns `STOPPED`, which is not a value. Each caller sees this, p
 the segments would have pushed for this call, and returns `STOPPED` as well. Back in
 `f_fib`, our stack looks as if direct functions did not exist, and we return to its top.
 
-`sp` is a parameter: where the stack would end, had the frames been pushed. So each frame can be written to its
-final place, innermost first, and the space test is the usual one.
+`room` is a parameter: how many bytes would be left above `vm.floor`, had the frames been pushed. So each frame can be written to its
+final place, innermost first, and the space test compares two numbers.
 
 **What this keeps.**
 
@@ -67,7 +67,10 @@ final place, innermost first, and the space test is the usual one.
   has not made any of these. So every cycle has one.
 - *Proper tail calls*: to itself a `goto`, to another a `musttail`.
 - *Effects happen once.* The current segment starts again, so there must be no effect in it before a point where it
-  may stop. A procedure where this is not so has no direct version.
+  may stop. Where this is not so, `with-resumptions` cuts the body: what comes after the effect gets a segment of its own (`f_x_resume_1`), and the
+  function stops there. `check-direct` proves of each function that nothing can stop behind an effect; a mistake stops the compiler.
+- *Allocation.* A function that allocates, or calls one that does, gets the end of the heap (`hp`) as a parameter and returns it beside the value, in
+  a second register. So the end of the heap stays in a register throughout a recursion.
 
 **Parts.** A large program is compiled in parts (docs/PERFORMANCE.md). Like low-level procedures, a direct function is repeated in
 each part that uses it, for GCC to inline, and one external definition serves for the rest.
@@ -80,7 +83,9 @@ stopping adds a constant to the cost of a call.
 
 **Fixnums only.** Arithmetic on anything else stops. If instead it called a function for flonums and went on, fib
 took 3.1 ns instead of 2.1: after the first test GCC knows that `n` is a fixnum, and
-the values need not survive another call. But a recursion on flonums would stop each time. So
+the values need not survive another call. But a recursion on flonums would stop each time. So the compiler looks at what is
+meant (`look-for-doubles!`): if all flonums of a procedure are on the second way of an arithmetic whose first way is for fixnums, it is for integers, and stops at them. If
+there is another one, as in `(- x 1.)`, it is for flonums, and calculates with C doubles, which become words where they are passed, returned or saved. And
 after a stop that had nothing to do with space or interrupts, `f_fib` does not try again for
 1000 calls.
 This count belongs to the procedure (a static variable in its first segment), not to a thread or processor: all
@@ -100,17 +105,29 @@ does not exclude a procedure. The segment starts again, meets the same numbers, 
 segment itself follows the paths that return without a call, an effect or allocation, and tries the direct function
 only for the others. Without this, word-count executed 8.3% more instructions than before; with it 1.4% fewer.
 
-**Which procedures?** Those that call only each other, have at most 5 parameters, 60 operations and no rest
-parameter, and hold no flonums in C doubles. Among these, those whose recursion branches: after a
+**Heads.** What pays in fib is not the missing frame, but that GCC puts calls that end at once into the caller. With frames removed and nothing else, 66
+programs needed 1.1% *more* instructions: a call of a segment costs about as much as one of C that is not inlined. So `split-direct` divides a function that has a
+short way out before its first call into this *head* (at most 12 operations), which is always inlined, and the *rest*, to which the head jumps. A leaf of the recursion then costs no call at all.
+Direct functions use `preserve_none`: nothing is saved that is not needed.
+
+**In the compiler** the decision is data: `decide-direct` makes the body in the notation of the IR, with the tests, the ways to stop and the late
+frames written out, and `emit-direct` prints it with a few lines for each form. Another back end needs only its own printer.
+
+**GCC** 16 calls itself without end (`find_tail_calls`) if a `musttail` call stands beside a loop that calls nothing. That happened with low-level procedures
+(LOWLEVEL.md) inlined into direct functions. A function that calls such ends with a plain call, and calls nothing that way that could come back to it.
+
+**Which procedures?** Those that call only each other, have at most 8 parameters, 30 operations and no rest
+parameter. Among these, those whose recursion branches: after a
 recursive call comes another one, or the next turn of a loop. What they call has a function too, but its
 first segment does not try it: a loop called by segments gains nothing.
 
 **Modules, the REPL, debuggers.** Direct functions call only what segments would jump to without looking
 at a variable: procedures of the same program or module that nobody assigns.
 
-- A procedure of another module, or of the library if that is compiled separately, is called through its global
-  variable, as before: its first segment tries its own direct version. A procedure that calls such a one has
-  no direct version, unless the whole program is compiled at once (`tower --whole`).
+- The library, compiled separately, says which of its procedures have a direct version (in the same list as its leaves; at most 40 operations), and
+  those of programs call them.
+- A procedure of another module is called through its global variable, as before: its first segment tries its own direct version. A procedure that
+  calls such a one has no direct version, unless the whole program is compiled at once (`tower --whole`).
 - What is defined again in the REPL is seen by the same calls as before direct functions: those through the
   variable. After `,compile`, new versions call each other. `tests/debug/native.in` and `tests/modules` test
   both; their expected output was made by a compiler without direct functions.
@@ -299,6 +316,15 @@ if it pushes the same frame again, it stores only what has changed (`once-in-seg
 use lists or parameters most: 0.930 +- 3.6%; primes 0.57, earley 0.85, mazefun 0.88, browse 0.90, none slower beyond the noise. All of ecraven's, instructions: primes 0.54, divrec 0.72, earley 0.83, the others 0.93 to 1.00.
 **Its price**: the C of small programs with the library grows by 15%, their executables by 7%, as loops are copied into the segments that go on with them. In backtraces there is one frame for such a loop, not one for each element.
 
+## Stopping everywhere: how it is tested
+
+With `TOWER_STOPS=1` in the environment of the compiler, and `-DSTOP_EVERY=n` in `CFLAGS`, each nth test that could stop a direct function does. With n = 1, 2, 3... every place where a function may
+stop is used, in any depth of the recursion, and the results must be those of the segments. The fuzzer does this for programs made at random (modes `stops-1` to `stops-31`, and
+`r7rs-stops`), with the heap checked and blocks of 32 KB. It has found, in code that was a day or months old: control that fell from a join's body into the code for stopping, so that effects were
+made twice; and a name that was used in a direct function after `cut` had dropped the segment.
+
+`TOWER_CALLS=1` writes into the C what keeps each procedure from being direct, and which call each frame is for.
+
 ## Closures: designed, measured by hand, not built
 
 Direct functions cannot call unknown procedures. Those that take procedures, and the evaluator (lib/eval.scm), which consists of
@@ -348,7 +374,28 @@ operands without a call of their own, for example. That is a guess.
   limit is being set would get lost, unless there is a fence.
 - **Recursion inlined into itself by our compiler** (once planned in PERFORMANCE.md): GCC does it now.
 
+- **To stop at calls that only segments can make**, so that procedures with one such call can be direct as well (31 December). Four times as many were, the C of
+  the compiler grew by 38%, and equal needed 22% more instructions, sboyer 16%: such calls are not rare, and to stop costs more than the frames that were saved.
+- **`no_callee_saved_registers`** instead of `preserve_none`: the same, or slightly more instructions.
+
+## What the version of 31 December gave
+
+Instructions of the program itself (tools/count-blocks), 66 programs (bench/real and ecraven's), over the version just before: geometric mean 0.969.
+
+| | tak | fibfp | nqueens | fib | mperm | query | mazefun | takl | equal | ack | nboyer | sboyer | the 53 others |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| instructions | 0.41 | 0.76 | 0.77 | 0.77 | 0.81 | 0.96 | 0.97 | 0.97 | 0.97 | 1.01 | 1.01 | 1.01 | within 1% |
+| time | 0.41 | 0.78 | 0.76 | 0.71 | 0.86 | | | 1.01 | 0.89 | 1.11 | 1.06 | 0.98 | |
+
+(ntakl is as takl. Time: user time, the least of 7 interleaved runs, load 1 to 5; with a limit of 200 operations, which gives the same instructions for these.)
+ack and nboyer are slower, and we do not know why: ack recurses so deep that it stops again and again.
+
+The limit of 30 operations: with 200, and with 60, conform had a direct function with eleven calls, of which two are recursive, and needed 19% more instructions; kdtree 4.5% more, with 200.
+With 200, deriv needed 3.5% fewer. All that gain much are small. The compiler itself: C +1.8%, machine code +1.7%; with 200: +3.6% and +4.0%.
+
 ## Open
 
-- Flonums in C doubles, and allocation after an effect, exclude a procedure. Both could be done: split the
-  segment there.
+- Doubles as parameters and results of direct functions. Now each call of fibfp makes a word of its argument, tests it and makes a double of it again, and so for the result. The same function by hand in C, with
+  a double for both and one NaN that says STOPPED: about half the time. Of the 66 programs only fibfp has such calls.
+- A direct function calls the direct version of a library procedure, also if there is a leaf. A leaf is an ordinary function of C, over which our values can stay in registers; over
+  a `preserve_none` one all must be saved. That was one reason why conform lost with larger functions.

@@ -293,7 +293,7 @@ In the order in which they happen. "Limit" is what keeps them from making the pr
 | What | Effect | Limit | Where |
 |:----|:---------|:-----|:----|
 | Leaves | the ways through a procedure without call and allocation are also a C function, which gcc can inline; tried first | 150 operations | leaves.scm; C only |
-| Direct functions | recursion like that of `fib` uses the stack of C, and can turn into segments at any moment | 60 operations, 5 parameters | direct.scm; C only |
+| Direct functions | recursion like that of `fib` uses the stack of C, and can turn into segments at any moment, also behind effects; the short ways out are inlined | 30 operations, 8 parameters | direct.scm: decided as data; printed only as C |
 | Liveness | a call saves only what is needed later | | live.scm |
 | Places in frames | what stays needed over several calls stays where it is, and is stored once | | blocks.scm |
 | One test for space | heap, stack, time slice and collector are one comparison, only on the ways that need it, and not again if the test before covers it | | segments.scm, cut.scm |
