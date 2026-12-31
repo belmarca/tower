@@ -561,6 +561,8 @@
     (let drain ()
       (when (pair? js-todo)
         (let ((write! (car js-todo))) (set! js-todo (cdr js-todo)) (write!) (drain))))
+    ;; All is in one function, which a page calls (see the runtime).
+    (write-string "(function $program($given){\n" port)
     (write-string runtime port)
     (write-string (get-output-string js-out) port)
     (for-each (lambda (label)
@@ -577,6 +579,6 @@
                 (let ((general (table-ref js-general (car d) #f)))
                   (write-string (string-append (or general (js-function (car d))) ".i=" (cdr d) ";\n") port)))
               (filter (lambda (d) (table-has? js-closure-labels (car d))) (reverse js-described)))
-    (write-string (string-append "$run(" main "," trap ");\n") port))))
+    (write-string (string-append "$run(" main "," trap ");\n})();\n") port))))
 
 (set! js-writer js-generate)

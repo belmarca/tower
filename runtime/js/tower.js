@@ -3,8 +3,110 @@
 //
 // A Scheme procedure is a function without parameters that returns the next one to run. Its arguments are in a0..a7 and in
 // X from 8 on; a value that is returned, in $v. $S is the stack: what a call has saved, then the function to return to.
+//
+// The compiler writes this file and the program inside a function, $program($given), so that a page can run it more than once.
+// It runs as it is in node and Deno: node prog.js argument ...    deno run -A prog.js argument ...
+// In a page or a worker, <script src="prog.js"> only defines a function, as runtime/wasm/tower.js does:
+//
+//     const { status, files } = await tower({ args: ["argument"], write: (fd, bytes) => ... })
+//
+// All can be left out: args; input: a string or bytes, the standard input; write: gets what the program writes to its standard
+// output, 1, and error output, 2, by default lines for the console; files: a Map or an object, from absolute paths to strings or
+// bytes, all that the program finds; directory: the current one, "/". What it has written is in the Map `files' of the result.
+// The page waits while the program computes: a long one belongs in a worker.
 "use strict";
-const $fs = require("fs");
+// What is outside the language is the host's: args, fs (what we use of node:fs), path(bytes), terminal(fd), exit(status), and
+// in a page done(), when main has returned.
+if (!$given && !(typeof process === "object" && (typeof require === "function" || !!process.getBuiltinModule))) {
+  globalThis.tower = (options = {}) => new Promise((ended, failed) => {
+    try { $program($pageHost(options, ended)); } catch (e) { failed(e); }
+  });
+  return;
+}
+// In a module, as Deno takes a script to be, there is no require.
+function $nodeHost() {
+  const load = typeof require === "function" ? require : name => process.getBuiltinModule(name);
+  const { Buffer } = load("buffer");
+  return {
+    args: process.argv.slice(2), fs: load("fs"), path: b => Buffer.from(b),
+    terminal: fd => load("tty").isatty(fd), exit: status => process.exit(status), done: () => {},
+  };
+}
+// Files are in memory: each is { data, size }, and data may be longer. An exit is thrown, to leave the program.
+function $pageHost(options, ended) {
+  const encoder = new TextEncoder(), decoder = new TextDecoder();
+  const encode = x => typeof x === "string" ? encoder.encode(x) : new Uint8Array(x);
+  const failure = code => Object.assign(new Error(code), { code });
+  const whole = path => "/" + path.split("/").reduce((l, x) => { if (x === "..") l.pop(); else if (x && x !== ".") l.push(x); return l; }, []).join("/");
+  const above = path => path.slice(0, path.lastIndexOf("/")) || "/";
+  const files = new Map(), directories = new Set(["/"]), open = new Map();
+  const parents = path => { for (let d = path; !directories.has(d); d = above(d)) directories.add(d); };
+  for (const [path, x] of options.files instanceof Map ? options.files : Object.entries(options.files || {})) {
+    const p = whole(path), data = encode(x);
+    files.set(p, { data, size: data.length });
+    parents(above(p));
+  }
+  const directory = whole(options.directory || "/");
+  parents(directory);
+  const input = encode(options.input || "");
+  let taken = 0;
+  // Without write, whole lines go to the console.
+  const lines = { 1: [], 2: [] };
+  const print = fd => { (fd === 2 ? console.error : console.log)(decoder.decode(new Uint8Array(lines[fd]))); lines[fd] = []; };
+  const write = options.write || ((fd, bytes) => { for (const b of bytes) if (b === 10) print(fd); else lines[fd].push(b); });
+  const give = (bytes, at, n, from, size) => {
+    const part = from.subarray(at, Math.min(size, at + n));
+    bytes.set(part);
+    return part.length;
+  };
+  const opened = fd => { const f = open.get(fd); if (!f) throw failure("EBADF"); return f; };
+  let next = 2;
+  const fs = {
+    openSync(name, flags) {
+      const text = decoder.decode(name), p = whole(text.startsWith("/") ? text : directory + "/" + text);
+      let file = files.get(p);
+      if (directories.has(p)) { if (flags !== "r") throw failure("EISDIR"); }
+      else if (!file) {
+        if (flags === "r" || !text || !directories.has(above(p))) throw failure("ENOENT");
+        files.set(p, file = { data: new Uint8Array(0), size: 0 });
+      } else if (flags === "w") { file.data = new Uint8Array(0); file.size = 0; }
+      open.set(++next, { file, at: 0, append: flags === "a", writable: flags !== "r" });
+      return next;
+    },
+    readSync(fd, bytes, start, n) {
+      const into = bytes.subarray(start, start + n);
+      if (fd === 0) { const got = give(into, taken, n, input, input.length); taken += got; return got; }
+      const f = opened(fd);
+      if (!f.file) throw failure("EISDIR");
+      const got = give(into, f.at, n, f.file.data, f.file.size);
+      f.at += got;
+      return got;
+    },
+    writeSync(fd, bytes, start = 0, n = bytes.length - start) {
+      const part = bytes.slice(start, start + n);
+      if (fd === 1 || fd === 2) { write(fd, part); return n; }
+      const f = opened(fd);
+      if (!f.writable) throw failure("EBADF");
+      const file = f.file, at = f.append ? file.size : f.at, end = at + n;
+      if (end > file.data.length) { const more = new Uint8Array(2 * end); more.set(file.data.subarray(0, file.size)); file.data = more; }
+      file.data.set(part, at);
+      file.size = Math.max(file.size, end);
+      f.at = end;
+      return n;
+    },
+    closeSync(fd) { if (fd > 2 && !open.delete(fd)) throw failure("EBADF"); },
+  };
+  const end = status => {
+    for (const fd of [1, 2]) if (lines[fd].length) print(fd);
+    ended({ status, files: new Map(Array.from(files, ([p, f]) => [p, f.data.slice(0, f.size)])) });
+  };
+  return {
+    args: options.args || [], fs, path: b => b, terminal: () => false,
+    exit: status => { throw { exited: status }; }, done: () => end(0), ended: end,
+  };
+}
+const $host = $given || $nodeHost();
+const $fs = $host.fs;
 var a0, a1, a2, a3, a4, a5, a6, a7, $v, $self, $argc = 0, $dyn, $thread = false, $S = [];
 const X = [];
 const $get = i => i < 8 ? [a0, a1, a2, a3, a4, a5, a6, a7][i] : X[i];
@@ -34,11 +136,12 @@ $dyn = $nil;
 // Errors of operations: thrown, and the loop at the end calls %trap on top of the stack as it is. %trap does not return.
 class $T { constructor(op, a, b) { this.op = op; this.a = a; this.b = b; } }
 const $trap = (op, a = false, b = false) => { throw new $T(op, a, b); };
-const $missing = what => { $fs.writeSync(2, "fatal: not in the runtime for JavaScript yet: " + what + "\n"); process.exit(70); };
+const $missing = what => { $fs.writeSync(2, new TextEncoder().encode("fatal: not in the runtime for JavaScript yet: " + what + "\n")); $host.exit(70); };
 
 // Bytes and symbols.
 const $str = s => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
-const $latin1 = b => Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString("latin1");
+// A character for each byte, a piece at a time: an argument for each. (TextDecoder's "latin1" is another encoding.)
+const $latin1 = b => { let s = ""; for (let i = 0; i < b.length; i += 4096) s += String.fromCharCode.apply(null, b.subarray(i, i + 4096)); return s; };
 const $symbols = new Map();
 const $sym = name => { let s = $symbols.get(name); if (s === undefined) $symbols.set(name, s = new $Sy($str(name))); return s; };
 const $intern = b => { const name = $latin1(b); let s = $symbols.get(name); if (s === undefined) $symbols.set(name, s = new $Sy(b.slice())); return s; };
@@ -291,7 +394,7 @@ function R__25read() { if (typeof a0 !== "number" || !$range(a1, a2, a3)) $trap(
 function R__25write() { if (typeof a0 !== "number" || !$range(a1, a2, a3)) $trap("%write", a0, a1); return $ret($sys(() => $fs.writeSync(a0, a1, a2, a3))); }
 function R__25open() {
   if (!$isstr(a0) || !$index(a1, 4)) $trap("%open", a0, a1);
-  return $ret($sys(() => $fs.openSync(Buffer.from(a0), ["r", "w", "w", "a"][a1], [438, 438, 511, 384][a1])));
+  return $ret($sys(() => $fs.openSync($host.path(a0), ["r", "w", "w", "a"][a1], [438, 438, 511, 384][a1])));
 }
 function R__25close() { if (typeof a0 !== "number") $trap("%close", a0); const fd = a0; return $ret($sys(() => ($fs.closeSync(fd), 0))); }
 function R__25error_text() {
@@ -299,13 +402,13 @@ function R__25error_text() {
   const n = Math.abs(a0), code = Object.keys($errnum).find(c => $errnum[c] === n);
   return $ret($sym($errno[code] || "Error " + n));
 }
-function R__25exit() { process.exit(Number(a0)); }
+function R__25exit() { $host.exit(Number(a0)); }
 function R__25clock() { return $ret(Math.round(performance.now() * 1e6)); }
 function R__25wall_clock() { return $ret($norm(BigInt(Date.now()) * 1000000n)); }
-function R__25terminal_3f() { return $ret(require("tty").isatty(a0)); }
+function R__25terminal_3f() { return $ret($host.terminal(a0)); }
 function R__25gc_count() { return $ret(0); }
 function R__25usage() { return $ret(0); }
-function R_command_line() { return $ret($list(...process.argv.slice(2).map(s => Buffer.from(s).toString("latin1")).map($str), $nil)); }
+function R_command_line() { const e = new TextEncoder(); return $ret($list(...$host.args.map(s => e.encode(s)), $nil)); }
 
 // Run main, a procedure of no arguments. trap: that of %trap.
 function $run(main, trap) {
@@ -314,8 +417,9 @@ function $run(main, trap) {
   for (;;) {
     try {
       while (f !== null) f = f();
-      return;
+      return $host.done();
     } catch (e) {
+      if ($host.ended && e && e.exited !== undefined) return $host.ended(e.exited);
       if (!(e instanceof $T)) throw e;
       a0 = $sym(e.op); a1 = e.a; a2 = e.b; $argc = 3; f = trap;
     }
