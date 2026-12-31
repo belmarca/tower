@@ -213,10 +213,10 @@
    (%flsqrt d "Math.sqrt(%1)") (%flfloor d "Math.floor(%1)") (%flonum d "%1")
    (%fixnum->flonum d "Number($1)") (fixnum->flonum d "$tofl($1)") (make-flonum d "$mkfl($1,$2)")
    (f64vector-ref d "$fref($1,$2)") (%f64vector-ref d "$fref($1,$2)") (%f64-element d "$1[$2]")
-   (%record-ref-flonum d "$1.f[$2].v")
+   (%record-ref-flonum d "$1.e[$2]")
    (%fl= w "%1===%2") (%fl< w "%1<%2") (%fl> w "%1>%2") (%fl<= w "%1<=%2") (%fl>= w "%1>=%2") (%root? w "%1===%1")
    (%f64vector-store! w "$fstore($1,$2,%3)") (%f64vector-set! w "$fstore($1,$2,%3)") (%set-f64-element! w "$1[$2]=%3")
-   (%record-set-flonum! w "$1.f[$2]=new $F(%3)")))
+   (%record-set-flonum! w "$1.e[$2]=%3")))
 
 ;; In a low-level procedure doubles and words are numbers. A word of a fixnum is 8 times its value, as with C.
 (define js-low-templates (make-table))
@@ -317,9 +317,10 @@
              (string-append (js-atom (car args)) ".e[" (number->string (cadr args)) "]=" (js-atom (caddr args))))
             ((vector) (string-append "[" (js-join (operands)) "]"))
             ((%record) (string-append "new $R([" (js-join (operands)) "])"))
-            ((%record-with-flonums)     ; a 0 where the C target has a header: the numbers of the fields stay
-             (let* ((n (cadar args)) (k (- (length args) n 1)) (words (map js-atom (cdr args))))
-               (string-append "new $R([" (js-join (append (list-head words k) (cons "0" (list-tail words k)))) "])")))
+            ((%record-with-flonums)     ; the doubles have an array of their own, with zeros in front, so that the numbers of the
+             (let* ((n (cadar args)) (k (- (length args) n 1)))    ; fields are those of the C target
+               (string-append "new $R([" (js-join (map js-atom (list-head (cdr args) k))) "],["
+                              (js-join (append (map (lambda (i) "0") (iota (+ k 1))) (map js-raw (list-tail (cdr args) k)))) "])")))
             (else (string-append "$missing(\"the operation " (symbol->string op) "\")")))))))))
 
 ;; A low-level procedure takes and gives numbers where C has doubles.

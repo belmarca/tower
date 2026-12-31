@@ -21,7 +21,7 @@ class $P { constructor(a, d) { this.a = a; this.d = d; } }
 class $F { constructor(v) { this.v = v; } }
 class $Ch { constructor(c) { this.c = c; } }
 class $Sy { constructor(n) { this.n = n; this.h = undefined; this.v = undefined; } }
-class $R { constructor(f) { this.f = f; } }
+class $R { constructor(f, e) { this.f = f; this.e = e; } }
 class $B { constructor(v) { this.v = v; } }
 // code, the number of arguments it takes (-1: it looks itself), the code for any number, captured values, description
 class $C { constructor(c, n, g, e) { this.c = c; this.n = n; this.g = g; this.e = e; } }
