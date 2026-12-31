@@ -1,14 +1,8 @@
 ;; r = a x + b y for whole vectors, and the dot product of r and x; again and again.
-(import (scheme base) (scheme write) (srfi 160 f64))
+(import (scheme base) (scheme write) (srfi 160 f64) (tower vectors))
 
-(define (combine! r a x b y)
-  (do ((i 0 (+ i 1))) ((= i (f64vector-length r)))
-    (f64vector-set! r i (+ (* a (f64vector-ref x i)) (* b (f64vector-ref y i))))))
-
-(define (dot x y)
-  (do ((i 0 (+ i 1))
-       (sum 0.0 (+ sum (* (f64vector-ref x i) (f64vector-ref y i)))))
-      ((= i (f64vector-length x)) sum)))
+(define (combine! r a x b y) (each! r (x y) (+ (* a x) (* b y))))
+(define (dot x y) (sum (x y) (* x y)))   ; in any order, says `sum'
 
 (define (ramp n step)
   (let ((v (make-f64vector n)))
