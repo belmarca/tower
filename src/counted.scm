@@ -18,7 +18,7 @@
 ;;;
 ;;; `counted-loop' finds this for the usual way through one round, a list of steps without joins and branches. The result, or #f:
 ;;; (before body arguments), where `before' has
-;;;     (let x S)       compute       (check TEMPLATE A ...)   if this C expression is false: to the loop as it is
+;;;     (let x S)       compute       (check (test A ...) ...) if one of these is false: to the loop as it is
 ;;;     (yes C) (no C)  the same for a condition
 ;;;     (limit A B step)              A < B, and in each round A grows by `step', or B falls by it
 ;;;     (room A)                      A can grow or fall for FAST_ROUNDS and stays a fixnum
@@ -94,26 +94,26 @@
             (else #f))))
 
   ;; An element: test the first one, and limit the index. Or, if the index is not of that kind, test each.
-  (define (element! v i check length)      ; check: a template, or #f if the program has tested it
+  (define (element! v i check length)      ; check: an operation that makes the tests, or #f if the program has made them
     (set! elements (+ elements 1))
     (cond ((and (same? v) (growth-of i))
            (or (not check)
                (begin
-                 (before! (list 'check check v i))
+                 (before! (cons 'check (tests-of check (list v i))))
                  (or (same? i)
                      (let ((n (new-var 'length))) (before! (list 'let n (list length v))) (and (limit! ''-1 i) (limit! i n)))))))
-          (check (body! (list 'check check v i) (list v i) #t #f))
+          (check (body! (cons 'check (tests-of check (list v i))) (list v i) #t #f))
           (else #t)))
   (define (access op)                      ; (check length operation without a test)
     (case op
-      ((f64vector-ref f64vector-set! %f64vector-store!) (list (check-template 'f64vector-ref) '%f64vector-length '%f64-element))
-      ((%f64vector-ref %f64vector-set!) (list (check-template '%f64vector-ref) '%f64vector-length '%f64-element))
+      ((f64vector-ref f64vector-set! %f64vector-store!) (list 'f64vector-ref '%f64vector-length '%f64-element))
+      ((%f64vector-ref %f64vector-set!) (list '%f64vector-ref '%f64vector-length '%f64-element))
       ((%f64-element %set-f64-element!) '(#f #f %f64-element))
-      ((vector-ref vector-set!) (list (check-template 'vector-ref) '%vector-length '%element))
-      ((%vector-ref %vector-set!) (list (check-template '%vector-ref) '%vector-length '%element))
+      ((vector-ref vector-set!) (list 'vector-ref '%vector-length '%element))
+      ((%vector-ref %vector-set!) (list '%vector-ref '%vector-length '%element))
       ((%element %set-element!) '(#f #f %element))
-      ((byte-ref byte-set!) (list (check-template 'byte-ref) '%string-length '%byte))
-      ((%byte-ref %byte-set!) (list (check-template '%byte-ref) '%string-length '%byte))
+      ((byte-ref byte-set!) (list 'byte-ref '%string-length '%byte))
+      ((%byte-ref %byte-set!) (list '%byte-ref '%string-length '%byte))
       ((%byte %set-byte!) '(#f #f %byte))
       (else #f)))
 
@@ -123,12 +123,12 @@
   ;; An operand that is the same in all rounds, but is in memory: take it out of there before.
   (define (as-double a)
     (if (and (record? a) (not (flonum-var? a)) (same? a))
-        (let ((d (new-var 'd))) (set-var-info! d #t) (before! (list 'check "IS_FLONUM($1)" a)) (before! (list 'let d a)) d)
+        (let ((d (new-var 'd))) (set-var-info! d #t) (before! (list 'check (list 'flonum? a))) (before! (list 'let d a)) d)
         a))
   (define (compute-before! x s)            ; or not
     (define (it) (know! x 0) (before! (list 'let x s)))
     (let ((op (car s)))
-      (cond ((assq op sure-kinds) => (lambda (e) (before! (list 'check (check-template (cdr e)) (cadr s))) (it)))
+      (cond ((assq op sure-kinds) => (lambda (e) (before! (cons 'check (tests-of (cdr e) (list (cadr s))))) (it)))
             ((flonum-op? op) (know! x 0) (before! (list 'let x (cons op (map as-double (cdr s))))))
             ((not stops?) (it))
             ((memq op '(%fxquotient %fxremainder)) (if (small-count (caddr s)) (it) (compute! x s #f #f)))
@@ -175,7 +175,7 @@
        (else (compute! x s (fails?) #f)))))
 
   ;; Operations on any numbers: here only on two fixnums.
-  (define (two-fixnums! args) (before! (list 'check "BOTH_FIXNUMS($1, $2)" (car args) (cadr args))))
+  (define (two-fixnums! args) (before! (list 'check (cons '%fixnums? args))))
 
   (define (condition! c yes?)
     (define (it) (before! (list (if yes? 'yes 'no) c)))
@@ -219,10 +219,10 @@
                      (case (caddr e)
                        ((%f64-element)
                         (let ((test? (and (not (double-atom? x)) (eq? op 'f64vector-set!))))
-                          (and (or (not test?) (and (record? x) (same? x)) (and (record? x) (body! (list 'check "IS_FLONUM($1)" x) (list x) #t #f)))
+                          (and (or (not test?) (and (record? x) (same? x)) (and (record? x) (body! (list 'check (list 'flonum? x)) (list x) #t #f)))
                                (store! (list 'put "SET_DOUBLE_ELEMENT($1, $2, #3)" v i (as-double x))))))
                        ((%byte)
-                        (and (or (eq? op '%set-byte!) (body! (list 'check "BYTE_OK($1)" x) (list x) #t #f))
+                        (and (or (eq? op '%set-byte!) (body! (list 'check (list '%byte? x)) (list x) #t #f))
                              (store! (list 'put "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)" v i x))))
                        (else
                         (if (and (record? x) (flonum-var? x))
@@ -238,7 +238,7 @@
   '(f64vector-set! %f64vector-store! %f64vector-set! %set-f64-element! vector-set! %vector-set! %set-element! byte-set! %byte-set! %set-byte!))
 (define sure-kinds                       ; what these read, they read of an object of the kind that the other one tests
   '((%car . car) (%cdr . cdr) (%vector-length . vector-length) (%string-length . string-length) (%f64vector-length . f64vector-length)))
-(define (without-check? op) (let ((e (table-ref op-templates op #f))) (and e (not (cadr e)))))
+(define (without-check? op) (and (table-ref op-templates op #f) (null? (remove (lambda (test) (eq? (car test) '%flonum-promised?)) (operation-check op)))))
 
 ;; ---- In C ----------------------------------------------------------------------------------------------
 
@@ -249,7 +249,7 @@
     (define (emit-step step)
       (case (car step)
         ((let) (emit-op (cadr step) (caddr step)))
-        ((check) (unless-true (fill (cadr step) (cddr step))))
+        ((check) (unless-true (tests-c (cdr step))))
         ((yes) (unless-true (condition-c (cadr step))))
         ((no) (emit "        if (" (condition-c (cadr step)) ") goto " entered ";\n"))
         ((put) (emit "    " (fill (store-template (cadr step) (cddr step)) (cddr step)) ";\n"))

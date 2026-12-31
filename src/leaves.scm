@@ -316,7 +316,7 @@
        (set! inline-labels (cons entry inline-labels))
        (let ((plan (counted-loop l (caddr t) (list-ref t 4)))) (if plan (emit-fast-rounds l (caddr t) plan (label-c l) "return STOPPED;")))
        (emit "  " (label-c l) ":;\n")
-       (emit-rounds l (caddr t) (list-ref t 4) (lambda () (emit-leaf (list-ref t 4) dirty #f)))
+       (emit-rounds l (rounds-for-test l (caddr t) (list-ref t 4) rare?) (lambda () (emit-leaf (list-ref t 4) dirty #f)))
        (set! inline-labels (delete-entry entry inline-labels))))
     ((goto)
      (let* ((l (cadr t)) (code (cdr (assq l label-code))))
