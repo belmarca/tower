@@ -36,6 +36,12 @@
 (check 'words (map (lambda (x) (leaves x 5)) (cons 'a (cons 7 specials))) (cons 'a (cons 7 specials)))
 (check 'fixnums (list (tree 3 4. 5) (tree 3. 4 5) (tree 3 4 4)) (list 3. 3. 3.))
 
+;; A test for a fixnum, and calls that pass one where flonums are meant.
+(define (asks x n) (if (fixnum? x) (+ x 1) (if (= n 0) (* x 1.) (+ (asks (* x 1.) (- n 1)) (asks (- x 1.) (- n 1))))))
+(check 'asks (list (asks 1. 3) (asks 1 3)) '(-4. 2))
+(define (passes x n) (if (= n 0) (* x 1.) (+ (passes (* x 1.) (- n 1)) (passes n (- n 1)))))
+(check 'passes (list (passes 1. 1) (passes 1. 2) (passes .5 3)) '(2. 5. 11.5))
+
 ;; Deep: it stops for want of space, with a double in each frame, and each may need a box.
 (define (sum-up x n) (if (= n 0) (* x 0.) (let ((rest (sum-up (+ x 1.) (- n 1)))) (if (= n -1) (sum-up x 0) (+ rest x)))))
 (define (far x n) (if (= n 0) 1. (let ((a (far x (- n 1)))) (if (= n -1) (far x 0) (if (< x 0.) x a)))))

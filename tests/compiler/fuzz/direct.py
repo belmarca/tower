@@ -51,6 +51,8 @@ class DirectGenerator:
             x = self.fresh('v')
             return ['let', [[x, e()]], self.pure_expr(vars + [x], depth - 1)]
         if kind < .9:
+            if self.chance(.15):
+                return ['if', ['fixnum?', self.pick(vars[1:])], '7', e()]
             return ['if', ['<', self.pick(vars[1:]), self.pick(vars[1:] + FLONUMS)], e(), e()]
         if self.calls > 0:
             self.calls -= 1

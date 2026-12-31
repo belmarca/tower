@@ -240,7 +240,7 @@ run, and then nobody finds double-untested (480 programs). With them:
 | double-untested | 11 of 30, number 8 |
 | double-stopped | 2 of 30, number 24 |
 | double-boxes-lost | 2 of 30, number 11 |
-| double-dead-way | not in the first 30; the hunt was stopped then |
+| double-dead-way | not in 120: the programs with only arithmetic had no `fixnum?`. They have now, but the hunt was not repeated; `asks` in `../doubles.scm` is such a program |
 
 ## Planted bugs: leaves
 
