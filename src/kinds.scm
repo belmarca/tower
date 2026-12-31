@@ -49,6 +49,9 @@
   (when kinds?
     (case label
       ((%make-digits %new-digits) (exists! 'bignum))
+      ((%integer+ %integer- %integer* %integer-quotient %integer-remainder %integer-gcd %integer-shift %integer-bits %integer-power
+        %integer-sqrt %power-modulo %text->integer)
+       (if js-target? (exists! 'bignum)))                                        ; those of JavaScript: lib/js-integers.scm
       ((make-f64vector) (exists! 'doubles) (exists! 'flo))
       ((%load-module) (all-exist!)))))
 

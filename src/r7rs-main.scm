@@ -57,6 +57,7 @@
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")
+(include "backend-js.scm")
 (define compiler-language 'r7rs)         ; or r7rs-strict, see src/r7rs-compile.scm; for run.scm
 (include "run.scm")
 (include "profile.scm")
