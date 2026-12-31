@@ -423,4 +423,6 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
   continuation that is entered twice breaks it, so none may be captured in between
 
 ## Later (the design allows for it, the user asked not to build it yet)
+- One back end for all targets: targets as data, segments in which nothing is left to decide, each primitive defined once: a design in
+  UNIVERSAL-BACKEND.md, in eight steps. The first four before any third target.
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

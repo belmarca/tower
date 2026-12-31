@@ -3,6 +3,8 @@
 C is the target that has everything. A second one, WebAssembly, is being made: see the end. This describes what another
 one would need, to keep the design honest: when a change makes a line here false, that is a cost to weigh.
 
+How the back ends should share more than they do, and what JavaScript would need: [UNIVERSAL-BACKEND.md](UNIVERSAL-BACKEND.md), a design.
+
 ## What is shared
 
 Everything up to the IR ([IR.md](IR.md)) knows nothing about C: `expand`, `optimize`,

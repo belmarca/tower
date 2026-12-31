@@ -453,3 +453,4 @@ Newest entries at the bottom, under the day they were written. Times are local (
 ## 2026-12-31
 
 - 00:02 Merged Drew Crampsie's pull requests 4 (eval finds what a library passes on, also with --whole), 6 (arguments of a jump are read before the heap pointer), 8 (a resumed loop loads captured variables that only the code behind it uses) and 9 (a compare-and-swap whose answer is unused is still made; a full table ends every search). The compiler in WebAssembly could go round for ever: $pause did not count the 16 bytes that each test takes from the room in programs with threads; fixed. A second hang, after the output is complete, is node 24 waiting for its own threads at exit. Removed the generated file "-" (4.2 MB).
+- 00:13 DONE (lead) design of one back end for all targets: docs/UNIVERSAL-BACKEND.md, with a measurement of jumps in JavaScript (bench/js/jumps.js); no code changed
