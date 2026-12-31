@@ -1,0 +1,24 @@
+5.0 #t 3.141592653589793 
+"number -5 bigint 7 false x number" 
+6442516349.0 
+42 -576460752303423488 42 #\b #t #f 
+"HÉLLO Λ" "" 1000000 -1 3 
+"yes" #f "cba" 
+"AAAA" 
+"fill-and-throw: halfway" "BBBB" 
+"BBBB" 
+"boom: bang: λ" 
+"boom-value: just a string" 
+"wrong: the result is not of type int: \"1\"" 
+"half: the result is not of type int: 1.5" 
+"twice: the result does not fit in a fixnum: 1152921504606846976" 
+"hypot: x is not of type double: \"a\"" 
+"extremes: a is not of type int8: 128" 
+"kinds: d is not of type char: \"x\"" 
+"length-there: s is not of type (maybe string): a" 
+"as it is" 3 
+(3000 3000 3000 3000 3000 3000 3000 3000) 
+error: boom: uncaught
+  0 in boom (tests/wasm/js.scm:20)
+  1 in %main
+status 70

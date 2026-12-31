@@ -33,6 +33,7 @@
 #endif
 
 #include "word.h"
+#include <stdarg.h>
 
 /* For each function gcc writes a table that tells how to find its caller. We need none, but gdb does. This tells the
 ** assembler to put them into .debug_frame, for gdb only, which is not loaded and which `strip` removes, and not into .eh_frame,
@@ -110,6 +111,11 @@ struct processor {
     word untouched;             /* see CHECK_SPACE */
     const char *must_test;      /* see RARE_FRAME */
 #endif
+    word urgent;                /* as `reserve`, but only for what cannot wait: see QUIET_SPACE_FOR */
+#ifdef TOWER_TRAMPOLINE
+    /* A jump: the next segment or direct function and the words it gets, for tower_run and tower_direct_... See GOTO below. */
+    void *jump_f; word *jump_sp; word jump_a[9]; int jumped;
+#endif
 };
 
 
@@ -142,7 +148,7 @@ word rt_dynamic_binding(word key);
 /* The processor we run on. An OS thread is a processor, so this is a variable
 ** of the thread: on x86-64, reached through %fs in a single instruction. */
 #if defined(FOR_MODULE) && !defined(FOR_EXECUTABLE)
-extern _Thread_local struct processor vm;
+extern _Thread_local struct processor vm __attribute__((tls_model("initial-exec")));    /* the program's own thread variable, known when a module is loaded */
 #else                           /* in the same executable: its offset is a constant, and no register is needed for it */
 extern _Thread_local struct processor vm __attribute__((tls_model("local-exec")));
 #endif
@@ -161,7 +167,9 @@ extern _Thread_local struct processor vm __attribute__((tls_model("local-exec"))
 #endif
 
 typedef CONVENTION word (*segment)(REGISTERS);
-#define DECLARE(name)   CONVENTION word name(REGISTERS)
+/* By a type, so that GCC need not make the parameters of each: a large program declares 90,000, in its part with the data 0.4 GB. */
+typedef CONVENTION word segment_type(REGISTERS);
+#define DECLARE(name)   extern segment_type name
 #define SEGMENT(name)   PIECE_CODE CONVENTION word name(REGISTERS)
 
 /* The library is divided into pieces: below. Its C defines DIVIDED, and PIECE to be the number of the present one. */
@@ -198,17 +206,176 @@ typedef CONVENTION word (*segment)(REGISTERS);
 # define UNUSED  __extension__({ word w_; __asm__("" : "=r"(w_) : "i"(__COUNTER__)); w_; })
 #endif
 
-#define GOTO  __attribute__((musttail)) return
+/*
+** With musttail (GCC 15, clang 18), a jump passes to the next segment by a tail call: GOTO. A compiler without one
+** (TOWER_TRAMPOLINE, set by the Makefile) returns instead: the segment puts the next one and its registers in
+** vm.jump and returns JUMPED, and the loop of tower_run calls it. The C stack is never deeper than one call, and it
+** is slower: what it is for is building with older compilers.
+*/
+#ifdef TOWER_TRAMPOLINE
+# define JUMPED  ((word)TAG_PAIR)                       /* not a value: as STOPPED is none */
+# define GOTO    return                                 /* plain tail calls left to C; the macros below jump through a loop */
+/* A jump to a segment: hp, self and the three arguments. */
+static inline word tower_jump(void *f, word *sp, word *hp, word self, word a1, word a2, word a3)
+{
+    vm.jump_f = f; vm.jump_sp = sp;
+    vm.jump_a[0] = (word)(uintptr_t)hp; vm.jump_a[1] = self; vm.jump_a[2] = a1; vm.jump_a[3] = a2; vm.jump_a[4] = a3;
+    return JUMPED;
+}
+/* A jump to a direct function: nine words, those of its parameters (room, hp, self, arguments), padded with zeros. */
+#if defined(__has_attribute) && __has_attribute(preserve_none)
+# define TOWER_DIRECT_CALLEE __attribute__((preserve_none))
+#else
+# define TOWER_DIRECT_CALLEE
+#endif
+typedef word TOWER_DIRECT_CALLEE (*tower_direct_word_type)(word, word, word, word, word, word, word, word, word);
+typedef unsigned __int128 TOWER_DIRECT_CALLEE (*tower_direct_hp_type)(word, word, word, word, word, word, word, word, word);
+static inline word tower_direct_jump(void *f, word a0, word a1, word a2, word a3, word a4, word a5, word a6, word a7, word a8)
+{
+    vm.jump_f = f; vm.jumped = 1;
+    vm.jump_a[0] = a0; vm.jump_a[1] = a1; vm.jump_a[2] = a2; vm.jump_a[3] = a3; vm.jump_a[4] = a4;
+    vm.jump_a[5] = a5; vm.jump_a[6] = a6; vm.jump_a[7] = a7; vm.jump_a[8] = a8;
+    return 0;
+}
+static inline word tower_direct_word(void *f, word a0, word a1, word a2, word a3, word a4, word a5, word a6, word a7, word a8)
+{
+    for (;;) {
+        word r = ((tower_direct_word_type)f)(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+        if (LIKELY(!vm.jumped)) return r;
+        vm.jumped = 0; f = vm.jump_f;
+        a0 = vm.jump_a[0]; a1 = vm.jump_a[1]; a2 = vm.jump_a[2]; a3 = vm.jump_a[3]; a4 = vm.jump_a[4];
+        a5 = vm.jump_a[5]; a6 = vm.jump_a[6]; a7 = vm.jump_a[7]; a8 = vm.jump_a[8];
+    }
+}
+static inline unsigned __int128 tower_direct_hp(void *f, word a0, word a1, word a2, word a3, word a4, word a5, word a6, word a7, word a8)
+{
+    for (;;) {
+        unsigned __int128 r = ((tower_direct_hp_type)f)(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+        if (LIKELY(!vm.jumped)) return r;
+        vm.jumped = 0; f = vm.jump_f;
+        a0 = vm.jump_a[0]; a1 = vm.jump_a[1]; a2 = vm.jump_a[2]; a3 = vm.jump_a[3]; a4 = vm.jump_a[4];
+        a5 = vm.jump_a[5]; a6 = vm.jump_a[6]; a7 = vm.jump_a[7]; a8 = vm.jump_a[8];
+    }
+}
+# define TOWER_CAST_WORD(x)  ((word)(uintptr_t)(x))
+# define DIRECT_CALL_1(f, a1) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_2(f, a1, a2) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_3(f, a1, a2, a3) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_4(f, a1, a2, a3, a4) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_5(f, a1, a2, a3, a4, a5) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_6(f, a1, a2, a3, a4, a5, a6) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_7(f, a1, a2, a3, a4, a5, a6, a7) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) tower_direct_word((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(a9))
+# define DIRECT_CALL_HP_1(f, a1) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_2(f, a1, a2) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_3(f, a1, a2, a3) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_4(f, a1, a2, a3, a4) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_5(f, a1, a2, a3, a4, a5) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_6(f, a1, a2, a3, a4, a5, a6) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_7(f, a1, a2, a3, a4, a5, a6, a7) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_8(f, a1, a2, a3, a4, a5, a6, a7, a8) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(0))
+# define DIRECT_CALL_HP_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) tower_direct_hp((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(a9))
+# define DIRECT_TAIL_1(f, a1) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_2(f, a1, a2) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_3(f, a1, a2, a3) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_4(f, a1, a2, a3, a4) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_5(f, a1, a2, a3, a4, a5) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_6(f, a1, a2, a3, a4, a5, a6) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_7(f, a1, a2, a3, a4, a5, a6, a7) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(0))
+# define DIRECT_TAIL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(a9))
+/* A plain C tail call between direct functions (doubles keep their C type) leaves the caller's C frame behind:
+   charge room for it, so a loop of them cannot outgrow DIRECT_BYTES. */
+# define TAIL_ROOM(n)  (room - (n) * sizeof(word))
+# define TAIL_LEFT     ((sword)TAIL_ROOM(1) >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + DIRECT_MINIMUM))
+#else
+# define GOTO  __attribute__((musttail)) return
+# define DIRECT_CALL_1(f, a1) f(a1)
+# define DIRECT_CALL_2(f, a1, a2) f(a1, a2)
+# define DIRECT_CALL_3(f, a1, a2, a3) f(a1, a2, a3)
+# define DIRECT_CALL_4(f, a1, a2, a3, a4) f(a1, a2, a3, a4)
+# define DIRECT_CALL_5(f, a1, a2, a3, a4, a5) f(a1, a2, a3, a4, a5)
+# define DIRECT_CALL_6(f, a1, a2, a3, a4, a5, a6) f(a1, a2, a3, a4, a5, a6)
+# define DIRECT_CALL_7(f, a1, a2, a3, a4, a5, a6, a7) f(a1, a2, a3, a4, a5, a6, a7)
+# define DIRECT_CALL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) f(a1, a2, a3, a4, a5, a6, a7, a8)
+# define DIRECT_CALL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) f(a1, a2, a3, a4, a5, a6, a7, a8, a9)
+# define DIRECT_CALL_HP_1(f, a1) f(a1)
+# define DIRECT_CALL_HP_2(f, a1, a2) f(a1, a2)
+# define DIRECT_CALL_HP_3(f, a1, a2, a3) f(a1, a2, a3)
+# define DIRECT_CALL_HP_4(f, a1, a2, a3, a4) f(a1, a2, a3, a4)
+# define DIRECT_CALL_HP_5(f, a1, a2, a3, a4, a5) f(a1, a2, a3, a4, a5)
+# define DIRECT_CALL_HP_6(f, a1, a2, a3, a4, a5, a6) f(a1, a2, a3, a4, a5, a6)
+# define DIRECT_CALL_HP_7(f, a1, a2, a3, a4, a5, a6, a7) f(a1, a2, a3, a4, a5, a6, a7)
+# define DIRECT_CALL_HP_8(f, a1, a2, a3, a4, a5, a6, a7, a8) f(a1, a2, a3, a4, a5, a6, a7, a8)
+# define DIRECT_CALL_HP_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) f(a1, a2, a3, a4, a5, a6, a7, a8, a9)
+# define DIRECT_TAIL_1(f, a1) __attribute__((musttail)) return f(a1)
+# define DIRECT_TAIL_2(f, a1, a2) __attribute__((musttail)) return f(a1, a2)
+# define DIRECT_TAIL_3(f, a1, a2, a3) __attribute__((musttail)) return f(a1, a2, a3)
+# define DIRECT_TAIL_4(f, a1, a2, a3, a4) __attribute__((musttail)) return f(a1, a2, a3, a4)
+# define DIRECT_TAIL_5(f, a1, a2, a3, a4, a5) __attribute__((musttail)) return f(a1, a2, a3, a4, a5)
+# define DIRECT_TAIL_6(f, a1, a2, a3, a4, a5, a6) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6)
+# define DIRECT_TAIL_7(f, a1, a2, a3, a4, a5, a6, a7) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7)
+# define DIRECT_TAIL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7, a8)
+# define DIRECT_TAIL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7, a8, a9)
+# define TAIL_ROOM(n)  room
+# define TAIL_LEFT     1
+#endif
+/* Functions d_... call each other with `musttail' in tail position. clang takes it only between functions with the same parameters,
+** so with it each has as many words as any may have (direct-args in src/direct.scm), and calls pass zeros for the rest. */
+#ifdef __clang__
+# define DIRECT_PAD1  , word unused1_
+# define DIRECT_PAD2  DIRECT_PAD1, word unused2_
+# define DIRECT_PAD3  DIRECT_PAD2, word unused3_
+# define DIRECT_PAD4  DIRECT_PAD3, word unused4_
+# define DIRECT_PAD5  DIRECT_PAD4, word unused5_
+# define DIRECT_FILL1 , 0
+# define DIRECT_FILL2 , 0, 0
+# define DIRECT_FILL3 , 0, 0, 0
+# define DIRECT_FILL4 , 0, 0, 0, 0
+# define DIRECT_FILL5 , 0, 0, 0, 0, 0
+#else
+# define DIRECT_PAD1
+# define DIRECT_PAD2
+# define DIRECT_PAD3
+# define DIRECT_PAD4
+# define DIRECT_PAD5
+# define DIRECT_FILL1
+# define DIRECT_FILL2
+# define DIRECT_FILL3
+# define DIRECT_FILL4
+# define DIRECT_FILL5
+#endif
 
 /* Jump to a segment with n arguments in registers. S is what to put in `self`: a closure, or UNUSED. The arguments are
 ** evaluated first: one that is a FLO may move hp, and C does not say in which order the arguments of a call are read. */
-#define JUMP0(f, S)           GOTO f(sp, hp, S, UNUSED, UNUSED, UNUSED)
-#define JUMP1(f, S, a)        do { word j1_ = (a); GOTO f(sp, hp, S, j1_, UNUSED, UNUSED); } while (0)
-#define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); GOTO f(sp, hp, S, j1_, j2_, UNUSED); } while (0)
-#define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); GOTO f(sp, hp, S, j1_, j2_, j3_); } while (0)
+#ifdef TOWER_TRAMPOLINE
+# define JUMP0(f, S)           return tower_jump((void *)(f), sp, hp, (S), UNUSED, UNUSED, UNUSED)
+# define JUMP1(f, S, a)        do { word j1_ = (a); return tower_jump((void *)(f), sp, hp, (S), j1_, UNUSED, UNUSED); } while (0)
+# define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); return tower_jump((void *)(f), sp, hp, (S), j1_, j2_, UNUSED); } while (0)
+# define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); return tower_jump((void *)(f), sp, hp, (S), j1_, j2_, j3_); } while (0)
+# define FORWARD(f)  return tower_jump((void *)(f), sp, hp, self, a1, a2, a3)
+/* The loop that runs them: see GOTO. */
+static inline word tower_run(void *f, word *sp, word *hp, word self, word a1, word a2, word a3)
+{
+    segment s = (segment)f;
+    for (;;) {
+        word r = s(sp, hp, self, a1, a2, a3);
+        if (LIKELY(r != JUMPED)) return r;
+        s = (segment)vm.jump_f; sp = vm.jump_sp;
+        hp = (word *)(uintptr_t)vm.jump_a[0]; self = vm.jump_a[1]; a1 = vm.jump_a[2]; a2 = vm.jump_a[3]; a3 = vm.jump_a[4];
+    }
+}
+#else
+# define JUMP0(f, S)           GOTO f(sp, hp, S, UNUSED, UNUSED, UNUSED)
+# define JUMP1(f, S, a)        do { word j1_ = (a); GOTO f(sp, hp, S, j1_, UNUSED, UNUSED); } while (0)
+# define JUMP2(f, S, a, b)     do { word j1_ = (a), j2_ = (b); GOTO f(sp, hp, S, j1_, j2_, UNUSED); } while (0)
+# define JUMP3(f, S, a, b, c)  do { word j1_ = (a), j2_ = (b), j3_ = (c); GOTO f(sp, hp, S, j1_, j2_, j3_); } while (0)
 
 /* Jump leaving all registers as they are. */
-#define FORWARD(f)  GOTO f(sp, hp, self, a1, a2, a3)
+# define FORWARD(f)  GOTO f(sp, hp, self, a1, a2, a3)
+# define tower_run(f, ...)  f(__VA_ARGS__)
+#endif
 
 /* The i-th argument, i > 3, for the callee; and in the callee. */
 #define MORE(i)     (vm.more[(i) - REGISTER_ARGS - 1])
@@ -337,8 +504,30 @@ _Noreturn void space_error(const char *segment);
 /* Another thread may change it. For gcc, any operation __atomic may change all of memory, and it would not see that a frame is already in place: FRAME_AGAIN. */
 #ifndef __SANITIZE_THREAD__
 # define RESERVE_NOW   (*(volatile word *)&vm.reserve)
+# define URGENT_NOW    (*(volatile word *)&vm.urgent)
 #else
 # define RESERVE_NOW   __atomic_load_n(&vm.reserve, __ATOMIC_RELAXED)
+# define URGENT_NOW    __atomic_load_n(&vm.urgent, __ATOMIC_RELAXED)
+#endif
+
+/*
+** The same tests in code under (declare (not interrupts-enabled)), which no other thread gets into (src/declare.scm). They look at
+** `urgent`, which is made huge only if the heap must be collected: not when the time slice is over, a signal has come or somebody has
+** asked the thread to do something. So they fail for space alone, and what waits is done at the next test of other code, as `reserve`
+** stays huge until then. Under -DREPLAY and -DEXPLORE they are the usual ones.
+*/
+#if !defined(REPLAY) && !defined(EXPLORE)
+# define QUIET_ENOUGH(words)  LIKELY((sword)SPACE_LEFT >= (sword)(URGENT_NOW + (words) * sizeof(word)))
+# ifdef CHECK_HEAP
+#  define QUIET_SPACE_FOR(words) \
+    (vm.must_test = NULL, QUIET_ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
+# else
+#  define QUIET_SPACE_FOR(words)  QUIET_ENOUGH(words)
+# endif
+# define NO_COLLECT    LIKELY(URGENT_NOW == RESERVE_BYTES)
+#else
+# define QUIET_SPACE_FOR(words)  SPACE_FOR(words)
+# define NO_COLLECT              NO_INTERRUPT
 #endif
 
 /* Rounds of a counted loop without tests, before others may run: src/counted.scm. `a`, which is below `limit`, grows by `step`. */
@@ -385,8 +574,12 @@ _Noreturn void space_error(const char *segment);
 ** goto. The compiler calls them LABEL_POLL when asked to (--replay-build).
 */
 #if defined(REPLAY) && !defined(TESTS_DO_NOT_COUNT)
-# define COUNTED() \
+# ifdef __x86_64__
+#  define COUNTED() \
     __extension__({ int out_; __asm__("subq $1, %0" : "+m"(vm.fuel), "=@ccs"(out_)); LIKELY(!out_); })
+# else
+#  define COUNTED()  LIKELY(__atomic_sub_fetch(&vm.fuel, 1, __ATOMIC_RELAXED) >= 0)   /* one step, for signals */
+# endif
 # undef  SPACE_FOR
 # define SPACE_FOR(words)   ((vm.enough = SPACE_LEFT_FOR(words)) && COUNTED())
 # undef  NO_INTERRUPT
@@ -461,6 +654,48 @@ extern word rt_no_frame[NO_FRAME + RESERVE];
 #define FIRST(...)  FIRST_(__VA_ARGS__ __VA_OPT__(,) , , , , , , )
 #define FIRST_(a, b, c, d, e, f, g, ...)  a b c d e f g
 
+/* The tests in quiet code: see QUIET_SPACE_FOR. */
+#if !defined(REPLAY) && !defined(EXPLORE)
+DECLARE(rt_retry_quiet);
+DECLARE(rt_retry_return_quiet);
+# define QUIET_POLL_MORE(name, n, words, ...)  QUIET_POLL_IF(name, n, words, 0, __VA_ARGS__)
+# define QUIET_POLL_POPPED(name, n, words, k, ...)  QUIET_POLL_IF(name, n, words, k, __VA_ARGS__)
+# define QUIET_POLL_IF(name, n, words, k, ...)                            \
+    do {                                                                  \
+        if (!QUIET_SPACE_FOR(words)) {                                    \
+            FIRST(__VA_ARGS__)                                            \
+            sp -= (k);                                                    \
+            vm.retry_segment = (word)(uintptr_t)(name);                   \
+            vm.retry_count = (n) | (word)(words) << 16;                   \
+            FORWARD(rt_retry_quiet);                                      \
+        }                                                                 \
+    } while (0)
+# define QUIET_POLL_RETURN_POPPED(words, k, ...)                          \
+    do {                                                                  \
+        if (!QUIET_SPACE_FOR(words)) {                                    \
+            FIRST(__VA_ARGS__)                                            \
+            sp -= (k);                                                    \
+            vm.retry_count = (word)(words) << 16;                         \
+            FORWARD(rt_retry_return_quiet);                               \
+        }                                                                 \
+    } while (0)
+# define QUIET_POLL_INTERRUPT_RETURN(k)                                   \
+    do {                                                                  \
+        if (!NO_COLLECT) {                                                \
+            sp -= (k);                                                    \
+            vm.retry_count = 0;                                           \
+            FORWARD(rt_retry_return_quiet);                               \
+        }                                                                 \
+    } while (0)
+#else
+# define QUIET_POLL_MORE              POLL_MORE
+# define QUIET_POLL_POPPED            POLL_POPPED
+# define QUIET_POLL_RETURN_POPPED     POLL_RETURN_POPPED
+# define QUIET_POLL_INTERRUPT_RETURN  POLL_INTERRUPT_RETURN
+#endif
+#define QUIET_POLL(name, n, ...)  QUIET_POLL_MORE(name, n, 0, __VA_ARGS__)
+#define QUIET_POLL_RETURN(words)  QUIET_POLL_RETURN_POPPED(words, 0)
+
 /* Or when it needs no test, as it takes at most `words`, and pops as many. */
 #define UNTESTED_RETURN(words)  CHECK_SPACE_FOR(words)
 
@@ -509,7 +744,11 @@ DECLARE(rt_trap);
 DECLARE(f__trap);                /* %trap, in lib/errors.scm */
 DECLARE(rt_after_trap);
 
-#define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); GOTO rt_trap(sp - 2, hp, where, op, j1_, j2_); } while (0)
+#ifdef TOWER_TRAMPOLINE
+# define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); return tower_jump((void *)rt_trap, sp - 2, hp, (where), (op), j1_, j2_); } while (0)
+#else
+# define TRAP(where, op, a, b)  do { word j1_ = (a), j2_ = (b); GOTO rt_trap(sp - 2, hp, where, op, j1_, j2_); } while (0)
+#endif
 
 /*
 ** A tail call leaves no trace of the procedure that made it. The evaluator (lib/eval.scm)
@@ -1026,15 +1265,27 @@ typedef double __attribute__((may_alias)) any_double;
 #endif
 #define DOUBLE_AT(p)        (*(any_double *)(uintptr_t)SEEN(p))
 #define BYTE_AT_ADDRESS(p)  (*(unsigned char *)(uintptr_t)SEEN(p))
+typedef float __attribute__((may_alias)) any_float;
+#define FLOAT_AT(p)         (*(any_float *)(uintptr_t)SEEN(p))
 
 
 /* ---- What the generated file provides ---------------------------------------------------------- */
+
+/*
+** STATIC_CELLS: the C of a program for Gambit whose data is not in assembler. Its words are initialized without casts, as `cell`s; else
+** they are words. Both are the same in memory. See `static-cells?' in src/backend-c.scm.
+*/
+typedef union cell { word w; const char *p; } cell;
 
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
     __attribute__((packed, aligned(8))) segment code;      /* or gcc aligns it as it aligns functions, to 16 */
     word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
+};
+struct code_row {                        /* the same, as it is written with STATIC_CELLS */
+    __attribute__((packed, aligned(8))) segment code;
+    union cell info, saved;
 };
 
 /*
@@ -1047,11 +1298,40 @@ struct code_info {
 #else
 # define FIXED  const
 #endif
+#ifdef STATIC_CELLS
+#define PIECE_DATA(n)                                                     \
+    extern cell data##n[];         /* pairs and vectors from the program: it can change them, so all of them */ \
+    extern cell symbols##n[];      /* only the values, the global variables */ \
+    extern cell names##n[];        /* strings and numbers: nothing */    \
+    extern FIXED cell info##n[];   /* descriptions of procedures, closures: nothing, as nobody can change them */ \
+    BYTES(data, n); BYTES(symbols, n); BYTES(names, n); BYTES(info, n)
+
+/*
+** A word of the static data, as it is initialized. An address is written as one of bytes, without a cast, and a constant
+** without one too: with casts, GCC needed 2.3 KB of memory for each word of a large program's data, and now 0.7.
+** BYTES(data, 0) comes before the first of them: the names a##_B are the same arrays, as bytes. The tags are 1 and 2.
+*/
+#define BYTES(a, n)      extern const char a##n##_B[] __asm__(#a #n)
+#define D_PAIR(n, i)     {.p = &data##n##_B[8 * (i) + 1]}
+#define D_OBJECT(n, i)   {.p = &data##n##_B[8 * (i) + 2]}
+#define D_SYMBOL(n, i)   {.p = &symbols##n##_B[8 * (i) + 2]}
+#define D_NAME(n, i)     {.p = &names##n##_B[8 * (i) + 2]}
+#define D_IPAIR(n, i)    {.p = &info##n##_B[8 * (i) + 1]}
+#define D_INFO(n, i)     {.p = &info##n##_B[8 * (i) + 2]}
+#define D_FALSE          {0x05u}
+#define D_TRUE           {0x15u}
+#define D_NIL            {0x25u}
+#define D_VOID           {0x35u}
+#define D_EOFVAL         {0x45u}
+#define D_UNBOUND        {0x55u}
+#define D_CLAUSES        {0x75u}
+#else
 #define PIECE_DATA(n)                                                     \
     extern word data##n[];         /* pairs and vectors from the program: it can change them, so all of them */ \
     extern word symbols##n[];      /* only the values, the global variables */ \
     extern word names##n[];        /* strings and numbers: nothing */    \
     extern FIXED word info##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
+#endif
 
 /* Pointers to them */
 #define PAIR(n, i)       ((word)(uintptr_t)&data##n[i] + TAG_PAIR)
@@ -1072,6 +1352,22 @@ struct code_info {
 #else
 # define IN_TABLE(name, n)  __attribute__((aligned(8), section(name)))
 #endif
+#ifdef STATIC_CELLS
+#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) cell symbols##n[]
+#define NAMES(n)         cell names##n[]
+#define INFO(n)          FIXED cell info##n[]
+#ifdef FOR_MODULE                   /* module.c knows where they are */
+# define DATA(n)         cell data##n[]
+# define SYMBOLS(n)      cell symbols##n[]
+# define ROWS(n)         const struct code_row rows##n[]
+#else
+# define DATA(n)         IN_TABLE("tower_data", n) cell data##n[]
+# define SYMBOLS(n)      IN_TABLE("tower_symbols", n) cell symbols##n[]
+# define ROWS(n)         REFER_TO(".Lrows" #n); \
+    static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_row rows##n[] __asm__(".Lrows" #n)
+#endif
+#else
+#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols##n[]
 #define NAMES(n)         word names##n[]
 #define INFO(n)          FIXED word info##n[]
 #ifdef FOR_MODULE                   /* module.c knows where they are */
@@ -1084,6 +1380,8 @@ struct code_info {
 # define ROWS(n)         REFER_TO(".Lrows" #n); \
     static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
+#endif
+
 struct binding { word symbol, value; };
 _Static_assert(sizeof(struct code_info) == 3 * sizeof(word) && sizeof(struct binding) == 2 * sizeof(word), "as ROWS_ASM and BINDINGS_ASM have them");
 #define BINDINGS(n)      REFER_TO(".Lbindings" #n);                        \
@@ -1156,10 +1454,18 @@ struct module {
     int *first_host_export, host_exports;
     struct module *next;
 };
+#ifdef STATIC_CELLS
+#define MODULE(name, ...)                                                 \
+    __attribute__((visibility("default"))) struct module name = {         \
+        &data0->w, sizeof data0 / sizeof data0[0], (word *)symbols0, sizeof symbols0 / sizeof symbols0[0] - 1, \
+        (word *)info0, sizeof info0 / sizeof info0[0], (word *)symbols, sizeof symbols / sizeof symbols[0] - 1, \
+        (const struct code_info *)rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
+#else
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
         data0, sizeof data0 / sizeof data0[0], symbols0, sizeof symbols0 / sizeof symbols0[0] - 1, info0, sizeof info0 / sizeof info0[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
         rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
+#endif
 
 /* A program and the modules it uses, in the order in which they run. The name says for which collector they are: module.c looks for it, and
 ** other names of modules end in _generational (src/backend-c.scm), so that the linker refuses to mix them. */

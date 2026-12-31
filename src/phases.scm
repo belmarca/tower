@@ -241,5 +241,26 @@
   (let ((exports (make-table)))
     (for-each (lambda (l) (table-set! exports (car l) (map (lambda (name) (cons name (lookup name base-scopes))) (cdr l))))
               (built-in-libraries))
+    (table-set! exports '(tower host) (absent-host-library))
     exports))
+;; (tower host) where there is no C compiler, as for `eval': a library with C is expanded again if a transformer calls its procedures, and what
+;; it has in C is there, but only fails when called. The compiler puts the real one in its place: src/r7rs-host.scm.
+(define (absent-host-library)
+  (define (nothing x) (list (base 'begin)))
+  ;; (define-host (name parameter ...) ...), and define-for-host. One without parameters and with the flag `at-load' is what a module asks of C
+  ;; while it is loaded, as Gerbil's modules do with ##c-code: 0.
+  (define (stub x)
+    (check-length x 2)
+    (let* ((head (plain (cadr x))) (name (car head)))
+      (list (base 'define) (cons name (base 'l))
+            (if (and (null? (cdr head)) (any (lambda (e) (and (identifier? e) (eq? (bare e) 'at-load))) (cddr x))) 0
+                (list (base 'error) (utf8->text "a procedure in C can be called only in the compiled program:") (list (base 'quote) name))))))
+  (define (constant x) (check-length x 2) (list (base 'define) (cadr x) #f))
+  (define (type x)                       ; its predicate: nothing here is of it
+    (let ((id (cadr x)))
+      (list (base 'define) (list (make-stx (symbol-append (bare id) '?) (scopes-of id '())) (base 'x)) #f)))
+  (append (map (lambda (p) (cons (car p) (r7rs-macro (cdr p))))
+               (list (cons 'define-host stub) (cons 'define-for-host stub) (cons 'define-host-constant constant) (cons 'define-host-type type)
+                     (cons 'define-host-struct nothing) (cons 'host-declare nothing) (cons 'host-link nothing)))
+          (map (lambda (name) (cons name (cons 'global name))) '(host-value? host-address host-release! host-released?))))
 (define library-exports (built-in-exports))

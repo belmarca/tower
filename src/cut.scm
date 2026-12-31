@@ -29,6 +29,7 @@
   code                                   ; the IR, until it is cut; of `resumed', the home
   test                                   ; at its start: (space n); (credit n), no test, as so many words are covered; or #f
   interrupts?                            ; if it has no (space n): must it look for interrupts at its start, as a copy needs it?
+  quiet                                  ; are its tests those of quiet code? See segments.scm
   kept                                   ; those of its frame that nothing in it changes, or #f if we do not know
   body
   copies                                 ; ((tail-copy ...) ...), reached by goto
@@ -50,12 +51,32 @@
 (define return-count 0)
 (define label-segments '())              ; ((label credit . segment) ...)
 (define resumed-segments '())            ; ((label . segment) ...)
+(define (quiet-body? t) (and (not count-tests?) (marked-quiet? t)))
+(define (joins-of-quiet-code body)
+  (define joins '())
+  (let walk ((t body) (quiet (quiet-body? body)))
+    (case (car t)
+      ((let) (walk (cadddr t) quiet))
+      ((do) (walk (caddr t) quiet))
+      ((if) (walk (caddr t) quiet) (walk (cadddr t) quiet))
+      ((call) (walk (list-ref t 4) quiet))
+      ((join)
+       (if quiet (set! joins (cons (cadr t) joins)))
+       (walk (cadddr t) quiet) (walk (list-ref t 4) quiet))
+      ((loop) (walk (list-ref t 4) (quiet-body? (list-ref t 4))))
+      (else #f)))
+  joins)
+(define (label-quiet? l)
+  (let ((code (cdr (assq l label-code))))
+    (if (car code) (quiet-body? (cddr code)) (and (memq l quiet-joins) #t))))
+(define cutting-quietly? #f)             ; is what we are cutting quiet code?
+
 (define (start-cut! freely)              ; for each procedure; freely: how many operations may be copied
   (set! to-cut '()) (set! return-points '()) (set! return-count 0) (set! label-segments '()) (set! resumed-segments '())
   (set! variants '()) (set! self-label #f) (set! self-variable #f) (set! self-segment #f)
   (set! left-to-copy freely))
-(define (request-segment! kind label number params frame rare? given known code)
-  (let ((s (make-segment kind label number params frame rare? given known code #f #f #f #f '() #f)))
+(define (request-segment! kind label number params frame rare? given known code quiet)
+  (let ((s (make-segment kind label number params frame rare? given known code #f #f quiet #f #f '() #f)))
     (set! to-cut (cons s to-cut))
     s))
 (define (finished-segments label)        ; those of the procedure whose entry has been requested, for a back end to write
@@ -65,7 +86,8 @@
 (define (request-entry! params body test-first?)
   (set! called-before '())
   (note-called! body '())
-  (request-segment! 'entry #f #f params '() #f test-first? '() body))
+  (set! quiet-joins (joins-of-quiet-code body))
+  (request-segment! 'entry #f #f params '() #f test-first? '() body (quiet-body? body)))
 (define (cut-all!)                       ; -> all segments of the procedure, in order
   (let loop ((l '()) (done '()))
     (cond ((pair? l) (cut-segment! (car l)) (loop (cdr l) (cons (car l) done)))
@@ -99,7 +121,7 @@
              (params (if code (if (pair? (cadr code)) (list-head (cadr code) 1) '(#f)) (list (cadr t)))))
         (if (and count-tests? (assq t return-points)) (error "compiler: the number of tests depends on the way to this call:" t))
         (set! return-count (+ return-count 1))
-        (let ((s (request-segment! 'return #f return-count params (list-ref t 5) rare? left (known-after t) (if code (cddr code) rest))))
+        (let ((s (request-segment! 'return #f return-count params (list-ref t 5) rare? left (known-after t) (if code (cddr code) rest) cutting-quietly?)))
           (note-variants! s t return-points)
           (set! return-points (cons (cons t (cons left s)) return-points))
           s))))
@@ -111,7 +133,7 @@
   (define given (if (car code) 0 (credit-at-label)))
   (or (let find ((e label-segments))
         (and (pair? e) (if (and (eq? (car (car e)) l) (<= (cadr (car e)) given)) (cddr (car e)) (find (cdr e)))))
-      (let ((s (request-segment! (if (car code) 'loop 'join) l #f (cadr code) (label-info l) (and rare? (not (car code))) given '() (cddr code))))
+      (let ((s (request-segment! (if (car code) 'loop 'join) l #f (cadr code) (label-info l) (and rare? (not (car code))) given '() (cddr code) (label-quiet? l))))
         (note-variants! s l label-segments)
         (set! label-segments (cons (cons l (cons given s)) label-segments))
         s)))
@@ -135,7 +157,7 @@
              (and (tail-copy? y) (every (lambda (part) (code? (part x) (part y))) (list tail-copy-label tail-copy-poll tail-copy-entered tail-copy-known tail-copy-body))))
             ((pair? x) (and (pair? y) (not (eq? (car x) 'quote)) (code? (car x) (car y)) (code? (cdr x) (cdr y))))
             (else (eqv? x y))))
-    (all-same? segment-kind segment-params segment-frame segment-rare? segment-known segment-test segment-interrupts? segment-kept segment-body segment-copies))
+    (all-same? segment-kind segment-params segment-frame segment-rare? segment-quiet segment-known segment-test segment-interrupts? segment-kept segment-body segment-copies))
   (define (compare!)                     ; if two are the same, those that go there may be, too
     (let ((before gone))
       (for-each (lambda (v) (let ((a (stays (car v))) (b (stays (cdr v)))) (if (and (not (eq? a b)) (same? a b)) (set! gone (cons (if (memq b (memq a segments)) (cons b a) (cons a b)) gone))))) variants)
@@ -218,7 +240,7 @@
     (set-segment-kept! s (unchanged-in code (remove hole? frame)))
     (set! space-used (+ (segment-cost code) (length frame))))
   (define (body! f) (set-segment-body! s (f)) (set-segment-copies! s (cut-copies s code)))
-  (set! this-segment s) (set! rare? (segment-rare? s)) (set! in-entry? (eq? (segment-kind s) 'entry)) (set! in-loop? #f) (set! blaming? #f)
+  (set! this-segment s) (set! cutting-quietly? (segment-quiet s)) (set! rare? (segment-rare? s)) (set! in-entry? (eq? (segment-kind s) 'entry)) (set! in-loop? #f) (set! blaming? #f)
   (set! copies? (and (target-is? 'labels 'anywhere) (not rare?) (not count-tests?))) (set! copies '()) (set! entered '())
   (set! labels-around '()) (set! polled? #f) (set! interrupts? #f) (set! tests-inside? in-entry?) (set! homes #f)
   (case (segment-kind s)
@@ -305,15 +327,15 @@
 ;; tested, or the loop around this one in this turn; and what comes before it is done only once. (When
 ;; the tests are counted, that would depend on whether we come from above or start again: see REPLAY in vm.h.)
 (define (cut-loop l params inits body)
-  (let ((entry (cons l #f)) (outer in-loop?))
-    (set! in-loop? #t)
+  (let ((entry (cons l #f)) (outer in-loop?) (outer-quiet cutting-quietly?))
+    (set! in-loop? #t) (set! cutting-quietly? (label-quiet? l))
     (set! labels-around (cons entry labels-around))
     (let* ((new-body (cut body)) (again? (or (cdr entry) count-tests?))      ; else each turn goes on in another segment
            (home (and again? (home-of! l params)))
            (resumed (assq l resumed-segments))
            (poll (and again? (cons (and (iteration-allocates? body (list (cons l params))) extra-space)
                                    (if resumed (cdr resumed) (label-segment l))))))
-      (set! in-loop? outer)
+      (set! in-loop? outer) (set! cutting-quietly? outer-quiet)
       (set! labels-around (delete-entry entry labels-around))
       (list 'loop l params inits new-body poll home))))
 
@@ -333,7 +355,7 @@
 (define (home-of! l params)
   (and homes (not blaming?) (< homes most-homes) (not (assq l label-segments)) (not (assq l resumed-segments))
        (< (length (segment-frame this-segment)) 1000) (same-places? (label-info l) (segment-frame this-segment))
-       (let ((s (request-segment! 'resumed l (+ homes 1) params (label-info l) #t 0 '() this-segment)))
+       (let ((s (request-segment! 'resumed l (+ homes 1) params (label-info l) #t 0 '() this-segment (label-quiet? l))))
          (set! homes (+ homes 1))
          (set-segment-test! s (list 'space extra-space))
          (set! resumed-segments (cons (cons l s) resumed-segments))
@@ -409,9 +431,9 @@
   (let ((poll (and (if free? (and loop? (not (once-in-segment? l))) (> cost 0))
                    (cons (and (not free?) extra-space) (label-segment l))))
         (around entered))
-    (set! in-loop? loop?)
+    (set! in-loop? loop?) (set! cutting-quietly? (label-quiet? l))
     (let ((new-body (cut body)))
-      (set! in-loop? #f)
+      (set! in-loop? #f) (set! cutting-quietly? (segment-quiet this-segment))
       (make-tail-copy l (cadr code) poll 1 around known new-body))))
 ;; Can the copy of l be reached from itself without a call in between? If not, the test with which the segment has started is enough.
 (define (once-in-segment? l)

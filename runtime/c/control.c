@@ -140,18 +140,21 @@ int signals_pending(void)
 **
 ** What a jump has pushed for the segment (PUSH in vm.h) comes behind them, and so belongs to this frame.
 */
+#define PUSH_RETRY_FRAME()                                                                  \
+    size_t n = vm.retry_count & (WITH_SELF - 1), words = vm.retry_count >> 16;              \
+    word arguments[REGISTER_ARGS] = { a1, a2, a3 };                                         \
+    TEST_FAILED(words);                                                                     \
+    FRAME(n + 3, rt_restart);                                                               \
+    SAVED(1) = vm.retry_segment;                                                            \
+    SAVED(2) = FIX(n);                                                                      \
+    SAVED(3) = vm.retry_count & WITH_SELF ? self : NOTHING;                                 \
+    for (size_t i = 0; i < n; i++)                                                          \
+        SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : vm.more[i - REGISTER_ARGS];       \
+    SAVE_REGISTERS()
+
 SEGMENT(rt_retry)
 {
-    size_t n = vm.retry_count & (WITH_SELF - 1), words = vm.retry_count >> 16;
-    word arguments[REGISTER_ARGS] = { a1, a2, a3 };
-    TEST_FAILED(words);
-    FRAME(n + 3, rt_restart);
-    SAVED(1) = vm.retry_segment;
-    SAVED(2) = FIX(n);
-    SAVED(3) = vm.retry_count & WITH_SELF ? self : NOTHING;
-    for (size_t i = 0; i < n; i++)
-        SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : vm.more[i - REGISTER_ARGS];
-    SAVE_REGISTERS();
+    PUSH_RETRY_FRAME();
     ENTER_RUNTIME(words, 0);
     LOAD_REGISTERS();
     HANDLE_EVENT(0);
@@ -163,6 +166,71 @@ SEGMENT(rt_retry)
 /* What a segment finds where its frame would be, or in its closure, until it asks whether it is resumed. It may load a word, a variable of a closure
 ** in the frame, or a double. So each word points to the beginning, and that looks like a flonum. */
 word rt_no_frame[NO_FRAME + RESERVE] = { HEADER(KIND_FLONUM, 1), [1 ... NO_FRAME + RESERVE - 1] = TAG_PTR(rt_no_frame, TAG_OBJECT) };
+
+/* Where to cut a stack that was left behind: a frame ends where the next return address is. */
+static inline word *whole_frames(word *to, word *end)
+{
+    while (to < end && TAG_OF(*to) != TAG_CODE) to++;
+    /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
+    ** captures its stack each time would make a chain. */
+    if (to < end && *to == CODE(rt_underflow)) to = end;
+    return to;
+}
+
+#if !defined(REPLAY) && !defined(EXPLORE)
+/* The test was one of quiet code (vm.h), so it is space that was lacking. What else waits for the thread goes on waiting: the next
+** test of other code finds `reserve` huge again. Only that there is no memory is said at once, as that is no matter of another thread. */
+#define KEEP_WAITING()                                                                                                      \
+    do {                                                                                                                    \
+        if (UNLIKELY(vm.exhausted) && !vm.leaving) { vm.exhausted = 0; TRAP(FALSE, intern("memory", 6, &vm), FALSE, FALSE); } \
+        look_again(&vm);                                                                                                    \
+    } while (0)
+
+/* A collection, or a new region, leaves the stack behind, and returning into it is a test like any other (rt_underflow): another thread
+** could get in between quiet code and its caller. So we fetch back its frames now: those on top, up to this many words and what
+** completes the last frame. A quiet recursion that is deeper is not covered. */
+#define QUIET_WORDS  4096
+
+static void fetch_stack(struct processor *P)
+{
+    size_t wanted = QUIET_WORDS;
+    while (wanted && P->sp[0] == CODE(rt_underflow)) {
+        word *sp = P->sp, k = SAVED(1), *image = STACK_IMAGE(k), *end = image + IMAGE_WORDS(k), *from = image + UNFIX(SAVED(2));
+        word *to = (size_t)(end - from) > wanted ? from + wanted : end;
+        to = whole_frames(to, end);
+        size_t n = to - from;
+        if ((size_t)(sp - P->hp) < n + RESERVE) return;
+        if (to < end) SAVED(2) = FIX(to - image);                       /* the frame stays, for what is left */
+        else sp += UNDERFLOW_WORDS;
+        P->sp = memcpy(sp - n, from, n * sizeof(word));
+        wanted -= n < wanted ? n : wanted;
+    }
+}
+
+SEGMENT(rt_retry_quiet)
+{
+    PUSH_RETRY_FRAME();
+    ENTER_RUNTIME(words, 0);
+    fetch_stack(&vm);
+    LOAD_REGISTERS();
+    KEEP_WAITING();
+    RETURN(VOID);
+}
+
+SEGMENT(rt_retry_return_quiet)
+{
+    size_t words = vm.retry_count >> 16;
+    TEST_FAILED(words);
+    FRAME(1, rt_return_again);
+    SAVED(1) = a1;
+    SAVE_REGISTERS();
+    ENTER_RUNTIME(words, 1);
+    fetch_stack(&vm);
+    LOAD_REGISTERS();
+    KEEP_WAITING();
+    RETURN(VOID);
+}
+#endif
 
 /* For a processor without a thread. */
 SEGMENT(rt_serve_signals)
@@ -285,7 +353,7 @@ SEGMENT(rt_collect_rest)
 /* `self' is a procedure that does not say that it takes n arguments, or something else: see CALL_1 in vm.h. */
 #define CALL_WITH(n)                                                        \
     if (UNLIKELY(!IS_CLOSURE(self))) TRAP(vm.blamed, intern("call", 4, &vm), self, FIX(n)); \
-    GOTO ENTRY_OF(self, n)(sp, hp, self, a1, a2, a3);
+    JUMP3(ENTRY_OF(self, n), self, a1, a2, a3);
 #define OTHER_CALL_CODE(n)                                                  \
     SEGMENT(rt_tail_call_##n) { CALL_WITH(n) }                              \
     SEGMENT(rt_call_##n) { vm.blamed = FALSE; CALL_WITH(n) }
@@ -372,10 +440,7 @@ SEGMENT(rt_underflow)
         to = from + (from - image < 32 ? from - image : 32);
         if (to > end) to = end;
     }
-    while (to < end && TAG_OF(*to) != TAG_CODE) to++;
-    /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
-    ** captures its stack each time would make a chain. */
-    if (to < end && *to == CODE(rt_underflow)) to = end;
+    to = whole_frames(to, end);
     /* Those who are returned to next rely on this test: see UNTESTED_RETURN. */
     POLL_RETURN(to - from);
     if (to < end) SAVED(2) = FIX(to - image);               /* our frame stays, for what is left */

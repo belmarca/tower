@@ -109,6 +109,9 @@ For libraries that keep a function pointer, define a procedure with a name in C:
 
 `calls-back` says that during this call C may call us. It is implied by a parameter of type `function`.
 
+`at-load` says of a call without parameters that it is made while its module is loaded, as a constant is asked for. Where there is no C compiler,
+as in what `eval` expands, it gives 0; every other call of C is an error there.
+
 ### Waiting
 
 During a host call, this processor (one of the OS threads that run green threads) does nothing else, and a
@@ -171,7 +174,7 @@ Complete programs: `examples/sort.scm`, `examples/gzip.scm`, `examples/http.scm`
 They are definitions, for the top level or a body. A *body* is `(target "text" ...)`; there may be several, for
 different targets. Without one for the current target, the program does not compile.
 
-    (define-host (name (parameter type) ...) result-type flag ... body ...)       flags: blocking calls-back
+    (define-host (name (parameter type) ...) result-type flag ... body ...)       flags: blocking calls-back at-load
     (define-host-constant name type body ...)                                     evaluated once, here
     (define-host-type name body ... [(release body ...)])                         defines name?
     (define-host-struct name body ... (field type [body ...]) ...)                make-name name? name-field set-name-field!
@@ -207,11 +210,13 @@ latter may be null, and are borrowed: the structure does not keep them alive.
 | `buffer` | `unsigned char *x`, `size_t x_length` | string, which C may change; only for parameters |
 | `pointer` | `void *` | any host value |
 | *name* | the type given to `define-host-type` | a value of this type |
-| `(function (type ...) type [(if-escape v)])` | pointer to a function | procedure; only for parameters |
+| `(function (type ...) type [(if-escape v)] [sync])` | pointer to a function | procedure; only for parameters. `sync`: for [JavaScript](HOST-JS.md) |
 | `(ref type)` | `const` pointer to a number, `bool` or `char` | what it points to; only for parameters of callbacks |
 | `any` | `word` | anything, as it is: see VALUES.md and `runtime/c/word.h` |
 | `void` | `void` | only for results |
 | `(list (name type) ...)` | each `name` is a pointer to where the result goes | list; only for results |
+
+What these are in JavaScript, and which of them `js` bodies take, is in [HOST-JS.md](HOST-JS.md#what-works).
 
 A body with a result `bytes` returns `(struct host_bytes){ address, length }`.
 
@@ -393,7 +398,17 @@ the address and thread sanitizers.
 
 ## Another target
 
-*For JavaScript there is a design of its own: [HOST-JS.md](HOST-JS.md).*
+*JavaScript.* A program for WebAssembly may have `(js "...")` bodies, which run in the JavaScript engine around it: see [HOST-JS.md](HOST-JS.md).
+
+*One procedure with two bodies* has both tags in one `define-host`, as `(c "hypot") (js "Math.hypot")`. For code that differs in more than
+the body, use [`cond-expand`](R7RS.md#tower-syntax-cond-expand-for-one-target), so that a file has C and JavaScript code and only that of the target
+is compiled:
+
+```scheme
+(cond-expand
+  (,(compilation-target? js) (define-host (title) string (js "document.title")))
+  (,(compilation-target? C) (define (title) "none")))
+```
 
 *WebAssembly* has no other language to write bodies in. There the body of a procedure or constant is one expression in the core language, with the
 operations of the compiler, and the parameters as variables:
@@ -404,29 +419,6 @@ operations of the compiler, and the parameters as variables:
 
 Strings are converted, as bytes; that an argument has its type shows only when the expression uses it. A declaration has the body `(wasm "")`, as there is nothing to
 declare. Types, structures and procedures for the host are not possible: an error says so.
-
-A back end for JavaScript would provide, in `src/host-js.scm`:
-
-- `host-target`, the tag: `js`. Then `(js "Math.hypot")` is chosen instead of `(c "hypot")`;
-- `(host-struct-forms name text fields)`: what `define-host-struct` stands for. For JavaScript, `make-point` could
-  give `{ x, y }`;
-- code for the operations `%host:...`, that `find-host-function` tells from others: name, parameters, types, text.
-  The conversions are its own: a `double` is a number, a `string` would be decoded, `bytes` a `Uint8Array`,
-  `function` a JavaScript function;
-- `%host-set-type` and `%host-set-export`, which tell the runtime about type descriptors and about procedures the
-  host can call;
-- something for `host-links`: imports.
-
-What the types *accept* is the same everywhere: `int8` is -128 to 127 also where there is no such type. A program
-has one signature and several bodies:
-
-```scheme
-(define-host (now) double (c "...") (js "Date.now() / 1000"))
-```
-
-Declarations and constants with only a `c` body do not compile for another target: better than code that is
-silently missing. `blocking` can be ignored where there is a single processor. Rules 3 and 6 are the difficult ones
-for a target with its own stack; it can refuse what it cannot do, with an error.
 
 ## Why it is like this
 

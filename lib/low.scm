@@ -139,3 +139,13 @@
                    (%same-bytes? (string-object-bytes (symbol-object-name s)) name n)))
           place
           (loop (+ i 1))))))
+
+;;; ---------------------------------------------------------------- Numbers in bytes
+
+;; The double or float whose bytes begin at byte k of a string or bytevector, in the order of the machine. No checks: k is a fixnum, and all bytes
+;; are inside. For libraries: lib/gambit/gambit-inline.scm.
+(define-primitive (%bytes-address (b value)) value (word->fixnum (string-object-bytes b)))
+(define-primitive (%bytes-double (b value) (k value)) double (load-double (+ (string-object-bytes b) (fixnum->word k))))
+(define-primitive (%set-bytes-double! (b value) (k value) (x double)) void (store-double! (+ (string-object-bytes b) (fixnum->word k)) x))
+(define-primitive (%bytes-float (b value) (k value)) double (load-float (+ (string-object-bytes b) (fixnum->word k))))
+(define-primitive (%set-bytes-float! (b value) (k value) (x double)) void (store-float! (+ (string-object-bytes b) (fixnum->word k)) x))

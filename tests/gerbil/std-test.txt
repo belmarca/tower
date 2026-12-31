@@ -1,0 +1,50 @@
+# Tests of Gerbil's library that fail on Tower or cannot run there, for std-test.py: target (C, js or both), fail or skip, test (skip: a pattern), why.
+# `slow': how many seconds one may take, if more than others.
+
+both skip interactive-test|make-test  they are about Gerbil's build
+both skip db/postgresql.*  wants a server
+both skip text/markup/djot-test  Gerbil itself does not run it
+both fail debug/heap-test  the heap of Gambit's C runtime
+both fail ensemble/svc/sys/repl-test  Gambit's REPL
+both skip C/(import-test|build-test)  C-target-only: header import and C build
+
+# In JavaScript, as in Gerbil's own src/gerbil/js/test/std.mjs, which runs them on Gambit's back end: what is left out, and what fails there, too.
+js skip (ffi|shell)\b.*  want C or processes
+js skip os/(?!socket|sockaddr).*  the same
+js skip net/(ssl|smtp|repl)\b.*  the same
+js skip ensemble/(network/tls|keystore/persistent)\b.*  the same
+js fail cli/getopt-test  std/os/pid and signal are C
+js fail ensemble/agent-test  write-ahead logs in SQLite
+js fail ensemble/client-test  write-ahead logs in SQLite
+js fail ensemble/client/shell-test  pseudo-terminals, and write-ahead logs in SQLite
+js fail ensemble/host/addrbook/db-test  write-ahead logs in SQLite
+js fail ensemble/host/components-test  write-ahead logs in SQLite
+js fail ensemble/host/resolver/resolver-test  write-ahead logs in SQLite
+js fail ensemble/server/runner-test  write-ahead logs in SQLite
+js fail ensemble/server/server-test  write-ahead logs in SQLite
+js fail ensemble/server/util-test  write-ahead logs in SQLite
+js fail ensemble/svc/sys/cap-test  write-ahead logs in SQLite
+js fail ensemble/svc/sys/exec-test  signals
+js fail ensemble/svc/sys/fs-test  write-ahead logs in SQLite
+js fail ensemble/svc/sys/inspect-test  write-ahead logs in SQLite
+js fail ensemble/svc/sys/loader-test  processes
+js fail ensemble/svc/sys/resolver-test  write-ahead logs in SQLite
+# And what fails only here
+js fail crypto/cipher-test  its AEAD is only there for C, so upstream cannot either
+js fail crypto/libcrypto-test  C of OpenSSL, so upstream cannot either
+js fail net/http/server/ban-test  shared memory, in C
+js fail net/http/server/rate-limit-test  shared memory, in C
+js fail net/http/server/proxy-tls-test  a broken pipe of TLS is a text in JavaScript, not the number of OpenSSL
+both slow cli/multicall-test 400
+both slow ensemble/host/host-test 400
+both slow ensemble/host/outbound-test 400
+both slow ensemble/host/resolver-integration-test 400
+both slow ensemble/host/supervisor-test 400
+both slow ensemble/network/connection-framed-test 600
+both slow ensemble/network/connection-opening-test 400
+both slow ensemble/network/connection-transport-test 600
+both slow ensemble/network/connector-test 400
+both slow ensemble/network/handshake-test 400
+both slow ensemble/network/network-api-test 400
+both slow ensemble/network/renewal-protocol-test 400
+both slow ensemble/network/renewal-test 400

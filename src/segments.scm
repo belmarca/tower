@@ -48,6 +48,18 @@
         ((pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v)))
         (else (name-for-people v))))
 
+;; ---- Quiet code ----------------------------------------------------------------------------------------
+
+;; Code under (declare (not interrupts-enabled)), which src/declare.scm marks: the body of a procedure or of a loop that starts with
+;; %uninterrupted, and what belongs to it, as its joins and what its calls return to. Its tests look for space only (vm.h), so that
+;; nothing gets in until other code tests. When tests are counted (REPLAY in vm.h), they are the usual ones: see `quiet-body?' in cut.scm.
+(define quiet-joins '())                 ; the joins of this procedure that are in such code
+(define (marked-quiet? t)
+  (case (car t)
+    ((let) (marked-quiet? (cadddr t)))
+    ((do) (or (eq? (car (cadr t)) '%uninterrupted) (marked-quiet? (caddr t))))
+    (else #f)))
+
 ;; ---- Size and calls ------------------------------------------------------------------------------------
 
 (define (more-than? n t call) (< (left-of n t call) 0))      ; does this tail expression have more than n operations?
@@ -255,7 +267,7 @@
     ((goto return) #t)
     (else #f)))
 (define (repeatable? s)                  ; can s be done twice without anybody noticing? (%line and %blame! are for us)
-  (or (atom? s) (memq (car s) '(free self global %global cell-ref %line %blame!)) (op-flag? (car s) 'pure) (op-flag? (car s) 'fails)))
+  (or (atom? s) (memq (car s) '(free self global %global cell-ref %line %blame! %uninterrupted %inlining)) (op-flag? (car s) 'pure) (op-flag? (car s) 'fails)))
 
 (define (operation-cost x s)             ; for x = s
   (define (result) (if (and x (flonum-var? x)) 0 2))

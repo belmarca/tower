@@ -220,11 +220,12 @@
    (() void eof-object %dynamic)
    ((a) car cdr pair? null? fixnum? bignum? ratio? flonum? char? symbol? string? vector? procedure? record?
         fixnum->flonum flonum->fixnum flsqrt flfloor flonum-high flonum-low
+        %special? %special %special-number
         char->integer integer->char string-length vector-length f64vector? f64vector-length
         symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic! %dynamic-binding)
    ((a b) cons set-car! set-cdr! eq? + - * / = < > <= >= quotient remainder
           bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*
-          %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap* %root? %index?  ; src/arithmetic.scm, src/r7rs.scm
+          %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap* %root? %index? %vector-index? %bytes-index?  ; src/arithmetic.scm, src/r7rs.scm
           make-flonum byte-ref vector-ref f64vector-ref set-symbol-value! %record? %record-ref)
    ((a b c) byte-set! vector-set! f64vector-set! %record-set!)))
 
@@ -250,11 +251,17 @@
                     (%char->integer . char->integer) (%integer->char . integer->char)))
          => (lambda (checked) (%gen-primitive (cdr checked) args)))
         ((memq op '(%promised-flonum %any-order)) (car args))              ; whoever uses it checks
-        ((memq op '(%unchecked %inlining)) (lambda (e) #f))
+        ((memq op '(%unchecked %inlining %uninterrupted)) (lambda (e) #f))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))
         ((symbol-bound? op) (%gen-global-call op args))      ; made with define-primitive: also a procedure
+        ;; C of (tower host), in a library that the compiler runs for a transformer. Constants, and what tells the back end of types, are #f;
+        ;; what a module asks of C while it is loaded, with the flag `at-load', is 0.
+        ((string-prefix? "%host" (symbol-name op))
+         (cond ((string-prefix? "%host-at-load:" (symbol-name op)) (lambda (e) 0))
+               ((or (memq op '(%host-set-type %host-set-export %host-watch)) (and (null? args) (not (string-prefix? "%host-call:" (symbol-name op))))) (lambda (e) #f))
+               (else (lambda (e) (error "C can be called only in the compiled program:" op)))))
         (else (error "eval-core: unknown primitive:" op))))
 
 ;;; ---------------------------------------------------------------- For debuggers

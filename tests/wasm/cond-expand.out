@@ -1,0 +1,13 @@
+js 1.5 interpreted 
+#f #t #t 
+#t #f #f #f 
+#t #t #f 
+#f #f #f 
+(#t #f #t #t #f) 
+(#f #f) 
+js 8.0 then 
+#f #t #t #f 
+#t #f #t 
+2 js 
+(#t #f) 
+status 0

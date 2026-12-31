@@ -132,6 +132,7 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 **     0011 0101  0x35  void            0000 1101  0x0D  object header
 **     0100 0101  0x45  eof                0111 0101  0x75  clauses
 **                                         1001 0101  0x95  open end
+**                                         1010 0101  0xA5  special
 */
 #define FALSE    ((word)0x05)
 #define TRUE     ((word)0x15)
@@ -165,6 +166,13 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define CHAR_CODE(w)   ((sword)((word)(w) >> 8))
 #define IS_CHAR(w)     (LOW_BYTE(w) == CHAR_BYTE)
 #define CHAR_MAX_CODE  0x10FFFF
+
+
+/* Special objects, of which there is one for each number: #!optional and others of Gambit. Their names are in lib/output.scm. */
+#define SPECIAL_BYTE       ((word)0xA5)
+#define MAKE_SPECIAL(n)    (((word)(n) << 8) | SPECIAL_BYTE)
+#define SPECIAL_NUMBER(w)  ((sword)((word)(w) >> 8))
+#define IS_SPECIAL(w)      (LOW_BYTE(w) == SPECIAL_BYTE)
 
 
 /* ---- Pairs:  [car][cdr], no header ------------------------------------- */

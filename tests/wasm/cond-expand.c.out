@@ -1,0 +1,13 @@
+C 1.5 interpreted 
+#t #f #f 
+#f #t #f #f 
+#f #f #f 
+#f #f #f 
+(#t #t #f #f #f) 
+(#f #f) 
+C 8.0 then 
+#t #f #f #f 
+#f #f #t 
+2 C 
+(#t #f) 
+status 0

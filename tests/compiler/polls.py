@@ -3,7 +3,8 @@
 src/ir-check.scm) sees where tests are, but not that cut.scm leaves out the first one of a loop, and backend-c.scm repeats the body of a tiny loop between
 two of them, and that counted.scm makes many rounds without. (After a review by Astra, December 2026, who asked for this test.)
 
-1. In each function of C: no way from a label back to it that has no test.
+1. In each function of C: no way from a label back to it that has no test. (In code under (declare (not interrupts-enabled)) the test asks only
+   for collections: QUIET_ and NO_COLLECT in vm.h.)
 2. Between two tests, the space of one round is not taken twice: a round that allocates is not repeated.
 3. Counted rounds stop at FAST_ROUNDS.
 4. The test at the start of a segment restarts this segment, not another one of the same procedure, whose arguments are no longer in the registers.
@@ -15,7 +16,7 @@ import os, re, subprocess, sys, tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 RESTART = re.compile(r'\b(?:LABEL_)?POLL(?:_MORE|_POPPED)?\((\w+),')
-POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT|HEAP_LEFT)\b')
+POLL = re.compile(r'\b(NO_INTERRUPT|NO_COLLECT|(QUIET_)?SPACE_FOR|(QUIET_)?POLL\w*|STACK_LEFT|HEAP_LEFT)\b')
 LABEL = re.compile(r'\s*(\w+):(?!:)')
 MATTERS = re.compile(r'[{}:]|goto|return|RETURN|JUMP|TAIL|CALL_|NO_INTERRUPT|SPACE_FOR|POLL|_LEFT')     # four lines of five do not: that saves half of the time
 LEAVES = re.compile(r'(goto|return|RETURN\w*|JUMP\w*|TAIL\w*|CALL_\w*)\b')       # CALL_2 is a JUMP2: see vm.h

@@ -104,12 +104,13 @@
       type))
 
 (define (find-host-type name) (find (lambda (t) (eq? (host-type-name t) name)) host-types))
-(define (pointer-type? base) (or (eq? base 'pointer) (and (symbol? base) (find-host-type base) #t)))
+(define (pointer-type? base) (or (eq? base 'pointer) (and wasm? (eq? base 'js)) (and (symbol? base) (find-host-type base) #t)))
 (define (scalar-type? base) (and (memq (type-value base) '(fix flo bool char)) #t))
 (define (type-value base)                ; #f if there is no such type
   (cond ((not (symbol? base)) 'any)
         ((assq base basic-types) => cdr)
         ((find-host-type base) 'any)
+        ((and wasm? (eq? base 'js)) 'any)        ; anything of JavaScript: src/host-js.scm
         (else #f)))
 
 ;; Check that the type makes sense in this position: parameter result
@@ -122,9 +123,9 @@
   (define (check base)
     (cond ((eq? base 'void) (if (not (within? 'result 'callback-result)) (bad "void is only for results")))
           ((eq? base 'buffer) (if (not (within? 'parameter)) (bad "buffer is only for parameters")))
-          ((eq? base 'bytes) (if (not (within? 'parameter 'result)) (bad "not possible here")))
+          ((eq? base 'bytes) (if (not (or wasm? (within? 'parameter 'result))) (bad "not possible here")))
           ((eq? base 'string)
-           (if (within? 'callback-result) (bad "a callback cannot return a string, which may move"))
+           (if (and (not wasm?) (within? 'callback-result)) (bad "a callback cannot return a string, which may move"))
            (if (within? 'element) (bad "not possible in a list")))
           ((eq? base 'any) (if (not (within? 'parameter 'result)) (bad "not possible here")))))
   (cond
@@ -156,7 +157,10 @@
        (if (> (length (cadr type)) 16) (bad "at most 16 parameters"))
        (for-each (lambda (t) (check-type t 'callback-parameter form)) (cadr type))
        (check-type (caddr type) 'callback-result form)
-       (check-if-escape (cdddr type) (caddr type) form))
+       (check-if-escape (delete 'sync (cdddr type)) (caddr type) form))
+      ((promise)
+       (if (not (and wasm? (within? 'result) (well-formed? 2) (null? (cddr type)))) (bad "promise is only for results of js bodies"))
+       (check-type (cadr type) position form))
       ((list)
        (if (not (within? 'result)) (bad "list is only for results"))
        (for-each (lambda (e)
@@ -179,13 +183,16 @@
                       (else (eq? value #f))))
                    (_ #f))))
         (if (not ok?) (host-error "bad (if-escape value):" form)))))
-(define (if-escape-value rest) (and (pair? rest) (cdr (car rest))))      ; (value) or #f
+(define (if-escape-value rest) (let ((e (find pair? rest))) (and e (cdr e))))      ; (value) or #f. Among what follows the result may be `sync': src/host-js.scm
 
 ;; ---- Parsing ---------------------------------------------------------------------------------------
 
 (define (host-syntax ok? message form)
   (if (not ok?) (host-error message form)))
 
+;; host-target: for a body in the language of another target than the one we compile for: src/host-js.scm.
+(define host-target #f)
+(define (body-tag) (or host-target (target-name)))
 ;; From bodies (target text ...) ..., the one for our target. Several strings are
 ;; as many lines.
 (define (select-body bodies form)
@@ -193,9 +200,9 @@
               (host-syntax (and (pair? b) (list? b) (symbol? (car b)) (pair? (cdr b)) (every host-text (cdr b)))
                            "expected a body like (c \"text\"):" form))
             bodies)
-  (let ((body (assq (target-name) bodies)))
+  (let ((body (assq (body-tag) bodies)))
     (if (not body)
-        (host-error (string-append "no body for the target `" (symbol->string (target-name)) "':") form))
+        (host-error (string-append "no body for the target `" (symbol->string (body-tag)) "':") form))
     (let ((place (or (host-place body) (cons source-file #f))))
       (make-host-code (string-join (map host-text (cdr body)) "\n") (car place) (cdr place)))))
 
@@ -228,17 +235,22 @@
 
 ;; ---- define-host ------------------------------------------------------------------------------------------
 
+;; Does the call block, or call us back? The flag `at-load' says neither.
+(define (blocks-or-calls-back? flags) (or (memq 'blocking flags) (memq 'calls-back flags)))
+
 ;; Can the call be made in the middle of our code? Then during the call nothing
 ;; else happens, and its result takes a bounded amount of memory.
 (define (direct-call? f)
-  (and (not (memq 'blocking (host-function-flags f)))
-       (not (memq 'calls-back (host-function-flags f)))
+  (and (not (blocks-or-calls-back? (host-function-flags f)))
        (not (memq (type-base (host-function-result f)) '(string bytes)))))
 
 ;; Returns the operation, after telling the compiler about it.
+;; The name of a call without arguments says what it is, for lib/eval.scm, which cannot make it: a constant, what a module asks of C while it
+;; is loaded (the flag `at-load'), or else a call.
 (define (add-host-function! name params result flags body)
   (let ((op (let loop ((n 1))
-              (let ((op (symbol-append '%host: name (string->symbol (if (= n 1) "" (string-append "-" (number->string n)))))))
+              (let ((op (symbol-append (cond ((or (pair? params) (memq 'constant flags)) '%host:) ((memq 'at-load flags) '%host-at-load:) (else '%host-call:))
+                                       name (string->symbol (if (= n 1) "" (string-append "-" (number->string n)))))))
                 (if (find-host-function op) (loop (+ n 1)) op))))
         (n (length params)))
     (let ((f (make-host-function name op params result flags body #f)))
@@ -256,17 +268,23 @@
          (result (cadr form))
          (flags (filter symbol? (cddr form)))
          (bodies (filter (lambda (x) (not (symbol? x))) (cddr form)))
-         (body ((if (text-bodies?) select-body select-expression) bodies signature)))
+         (js? (js-body? bodies))
+         (body (and (not js?) ((if (text-bodies?) select-body select-expression) bodies signature))))
     (check-type result 'result signature)
-    (for-each (lambda (flag) (host-syntax (memq flag '(blocking calls-back)) "expected blocking, calls-back or a body:" signature))
+    (for-each (lambda (flag) (host-syntax (memq flag '(blocking calls-back at-load)) "expected blocking, calls-back or a body:" signature))
               flags)
     (let ((flags (if (any (lambda (p) (type-is? (type-base (cdr p)) 'function)) params) (adjoin-flag 'calls-back flags) flags))
           (types (cons result (map cdr params))))
-      (host-syntax (not (and (pair? flags) (any (lambda (t) (eq? t 'any)) types)))
+      (host-syntax (not (and (blocks-or-calls-back? flags) (any (lambda (t) (eq? t 'any)) types)))
                    "`any' is not possible if the call blocks or calls back, as values may move:" signature)
-      `(define (,(theirs name) ,@(map car params))
-         ,(from-host result (cons (if (text-bodies?) (add-host-function! name params result flags body) `(lambda ,(map car params) ,body))
-                                  (map (lambda (p) (to-host name (car p) (cdr p) (car p))) params)))))))
+      (if js?
+          (let ((js (js-expand-function signature name params result bodies #f (and (memq 'calls-back (filter symbol? (cddr form))) #t))))
+            `(define (,(theirs name) ,@(car js)) ,(from-host (js-settled-type result) (cadr js))))
+          `(define (,(theirs name) ,@(map car params))
+             ,(from-host result (cons (if (text-bodies?) (add-host-function! name params result flags body) `(lambda ,(map car params) ,body))
+                                      (map (lambda (p) (to-host name (car p) (cdr p) (car p))) params))))))))
+;; For WebAssembly: a (js "...") body, if there is no (wasm "...") one, which needs no JavaScript.
+(define (js-body? bodies) (and wasm? (assq 'js bodies) (not (assq 'wasm bodies))))
 (define (adjoin-flag flag flags) (if (memq flag flags) flags (cons flag flags)))
 
 ;; ---- Constants, types, structures ---------------------------------------------------------------------------
@@ -274,15 +292,27 @@
 (define (expand-define-constant form)
   (host-syntax (and (list? form) (>= (length form) 3) (symbol? (car form))) "bad define-host-constant:" form)
   (let ((name (car form)) (type (cadr form)))
-    (check-type type 'result form)
-    (host-syntax (not (eq? type 'void)) "a constant has a value:" form)
-    `(define ,(theirs name)
-       ,(from-host type (if (text-bodies?) (list (add-host-function! name '() type '(constant) (select-body (cddr form) form)))
-                            (select-expression (cddr form) form))))))
+    (if (and (pair? type) (eq? (car type) 'js-function))
+        (begin
+          (host-syntax (and (js-body? (cddr form)) (list? type) (= (length type) 2) (list? (cadr type)))
+                       "expected (define-host-constant name (js-function (parameter ...)) (js ...)):" form)
+          `(define ,(theirs name) ,(js-add-text! (cadr type) (js-select-body (cddr form) form))))
+        (expand-constant-of name type form))))
+(define (expand-constant-of name type form)
+  (check-type type 'result form)
+  (host-syntax (not (eq? type 'void)) "a constant has a value:" form)
+  `(define ,(theirs name)
+     ,(from-host type (cond ((js-body? (cddr form)) (cadr (js-expand-function form name '() type (cddr form) #t #f)))
+                            ((text-bodies?) (list (add-host-function! name '() type '(constant) (select-body (cddr form) form))))
+                            (else (select-expression (cddr form) form))))))
 
 (define (set-type-form number descriptor) `(define ,(gensym "%host-type") (%host-set-type ,number ,descriptor)))
 
 (define (expand-define-type form)
+  (if (and (list? form) (>= (length form) 2) (symbol? (car form)) wasm? (assq 'js (filter pair? (cdr form))))
+      (js-expand-type form)
+      (expand-c-type form)))
+(define (expand-c-type form)
   (only-with-text form)
   (host-syntax (and (list? form) (>= (length form) 2) (symbol? (car form))) "bad define-host-type:" form)
   (let* ((name (car form))
@@ -359,6 +389,9 @@
 (add-primitive! '%host-set-type 2 'none)
 (add-primitive! '%host-set-export 2 'none)
 (add-primitive! '%host-watch 1 'none)
+(add-primitive! '%kind-of 1 'any)        ; for WebAssembly: the kind of an object (docs/VALUES.md), or 0
+(add-primitive! '%set-kind! 2 'none)
+(add-primitive! '%set-length! 2 'none)      ; the same, for bytevectors that become shorter
 
 (register-macro! 'define-host (lambda form (expand-define-host form)))
 (register-macro! 'define-host-constant (lambda form (expand-define-constant form)))
