@@ -383,6 +383,11 @@
   (wasm-out! `(return_call ,(wasm-runtime-function '$trap) ,wasm-sp ,wasm-hp ,(wasm-blamed-tree) ,op ,a ,b)))
 (define (wasm-check! c failed) (wasm-out! `(if (i32.eqz ,c) ,(wasm-collected failed))))
 
+;; --level small: operands that are no two fixnums go to a function of the runtime (wasm-slow-arithmetic), but not where the result or an
+;; operand is known to be a flonum: that is what numeric loops are made of. Not in a module for the side, which would have to import them.
+(define wasm-slow-calls? #f)             ; --level small
+(define (wasm-slow-calls-here?) (and wasm-slow-calls? (not low-level?) (not wasm-side-module)))
+
 ;; The operands of generic arithmetic as doubles.
 (define (wasm-operand-double a failed)
   (if (double-atom? a) (wasm-double-of a)
@@ -415,7 +420,13 @@
                                            (let ((q `(f64.div (f64.convert_i64_s ,(wasm-unfix va)) (f64.convert_i64_s ,(wasm-unfix vb)))))
                                              (wasm-set-local! r (if double? q (wasm-boxed q)))))))))
                   (else (wasm-emit-fixnum-operation n op va vb (lambda () (fail 'overflow))) (finish!)))))
-        (wasm-out! `(if ,(wasm-both-fixnums va vb) ,(wasm-collected on-fixnums) ,(wasm-collected on-doubles))))))
+        (define (by-helper)
+          (define helper (cdr (assq op '((+ . $slow-add) (- . $slow-subtract) (* . $slow-multiply) (/ . $slow-divide) (%negate . $slow-multiply)))))
+          (wasm-set-local! r `(call ,(wasm-runtime-function helper) ,wasm-hp ,va ,vb))
+          (wasm-out! `(if (i64.eqz ,r) ,(wasm-collected (lambda () (fail name)))))
+          (wasm-set-local! wasm-hp `(i32.add ,wasm-hp (i32.shl (i64.eq ,r ,(wasm-object-at wasm-hp)) (i 4)))))
+        (wasm-out! `(if ,(wasm-both-fixnums va vb) ,(wasm-collected on-fixnums)
+                      ,(wasm-collected (if (and (not double?) (wasm-slow-calls-here?)) by-helper on-doubles)))))))
 (define (wasm-quotient-overflows a b) (wasm-both `(i64.eq ,b (l (fix -1))) `(i64.eq ,a (l (raw #x80000000 0)))))
 
 (define (wasm-emit-comparison-tree s)         ; -> i32
@@ -426,8 +437,12 @@
   (define (on-doubles) (let* ((p (wasm-operand-double a fail)) (q (wasm-operand-double b fail))) (list (operation 'D) p q)))
   (if (or (double-atom? a) (double-atom? b)) (on-doubles)
       (let ((va (wasm-word-of a)) (vb (wasm-word-of b)) (c (wasm-new-local 'i)))
+        (define (by-helper)
+          (define helper (cdr (assq (car s) '((= . $slow-equal) (< . $slow-less) (> . $slow-greater) (<= . $slow-not-greater) (>= . $slow-not-less)))))
+          (wasm-set-local! c `(call ,(wasm-runtime-function helper) ,va ,vb))
+          (wasm-out! `(if (i32.eq ,c (i 2)) ,(wasm-collected fail))))
         (wasm-out! `(if ,(wasm-both-fixnums va vb) ,(wasm-collected (lambda () (wasm-set-local! c (list (operation 'L) va vb))))
-                   ,(wasm-collected (lambda () (wasm-set-local! c (on-doubles))))))
+                   ,(wasm-collected (if (wasm-slow-calls-here?) by-helper (lambda () (wasm-set-local! c (on-doubles)))))))
         c)))
 
 ;; ---- Operations ----------------------------------------------------------------------------------------------------------------

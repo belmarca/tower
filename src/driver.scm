@@ -63,6 +63,7 @@
          (set! wasm-function-names? #f)
          (set! wasm-debug 'file)          ; --backtraces separate
          (set! wasm-return-credit? #t)
+         (set! wasm-slow-calls? #t)
          (set! wasm-whole-rounds? #f)
          (set! no-eval-if-unused? #t))
         (else (write-string (string-append "error: --level is small or balanced, not " name "\n") stderr) (exit 64))))
