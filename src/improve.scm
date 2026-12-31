@@ -199,7 +199,7 @@
                => (lambda (d) (result! 'bool (list 'quote (eq? d 'yes)))))
               ((and (assq op type-tests) (none-exists? (cdr (assq op type-tests)))) (result! 'bool ''#f))
               ((and (eq? op 'f64vector-set!) (eq? (type-of (cadddr s)) 'flo)) (specialize-op (cons '%f64vector-store! (cdr s))))
-              ((table-ref checked-operations op #f) => (lambda (e) (let ((s (specialize-checked s e))) (result! (result-fact s) s))))
+              ((table-ref checked-operations op #f) => (lambda (e) (let ((s (specialize-checked s e))) (result! (result-fact s) (easy-division s)))))
               ((fixnum-test op) => (lambda (e) (result! 'bool (specialize-fixnum-test e (cadr s) (caddr s)))))
               ((eq? op '%index?)
                (result! 'bool (if (and (at-least? (cadr s) 0) (less? (cadr s) (caddr s))) ''#t s)))
@@ -226,7 +226,16 @@
               ((eq? op '%promised-flonum) (if (eq? (type-of (cadr s)) 'flo) (result! 'flo (cadr s)) (begin (learn! (cadr s) 'flo) (result! 'flo s))))
               ((eq? op '%any-order) (let ((fact (fact-of (cadr s)))) (result! fact (if (eq? fact 'flo) s (cadr s)))))
               ((table-ref trusting-operations op #f) => (lambda (types) (learn-from-trust! s types) (specialize-trusting s)))
-              (else (result! (result-fact s) s))))))
+              (else (result! (result-fact s) (easy-division s)))))))
+
+;; A number that is not negative, divided by a power of 2.
+(define (easy-division s)
+  (define (power-of-2 a)                 ; its logarithm, or #f
+    (and (constant? a) (fixnum? (cadr a)) (> (cadr a) 0) (let loop ((n (cadr a)) (k 0)) (cond ((= n 1) k) ((odd? n) #f) (else (loop (quotient n 2) (+ k 1)))))))
+  (let ((k (and (memq (car s) '(%fxquotient %fxremainder)) (at-least? (cadr s) 0) (power-of-2 (caddr s)))))
+    (cond ((not k) s)
+          ((eq? (car s) '%fxremainder) (list '%fxand (cadr s) (list 'quote (- (cadr (caddr s)) 1))))
+          (else (list '%shift-right (cadr s) (list 'quote k))))))
 
 ;; The answer of a comparison may be known; and the result of the others can have a range.
 (define (specialize-trusting s)

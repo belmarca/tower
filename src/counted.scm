@@ -116,7 +116,7 @@
     ((let)
      (let* ((s (caddr step)) (op (car s)))
        (case op
-         ((%select %wrap+ %wrap- %wrap* %fxand %fxor %fxxor %char->integer %integer->char %fixnum->flonum) step)
+         ((%select %wrap+ %wrap- %wrap* %fxand %fxor %fxxor %shift-right %char->integer %integer->char %fixnum->flonum) step)
          ((%fxquotient %fxremainder) (and (constant-operand? s) step))
          ((%fl+ %fl- %fl* %fl/ %flsqrt %flfloor %any-order) (and (every double-atom? (cdr s)) step))
          ((vector-ref %vector-ref %element) (list 'let (cadr step) (cons 'vector-ref (cdr s))))
@@ -172,8 +172,8 @@
       ((%select)
        (let* ((a (excursion (caddr s))) (b (and a (excursion (cadddr s))))) (and b (eq? (car a) (car b)) (range (car a) (min (cadr a) (cadr b)) (max (cddr a) (cddr b))))))
       ((byte-ref %byte-ref %byte) (cons* #f 0 255))
-      ((%fxand) (let ((n (or (small-count (cadr s)) (small-count (caddr s))))) (and n (cons* #f 0 n))))
-      ((%fxremainder) (let ((n (small-count (caddr s)))) (and n (cons* #f (- 1 n) (- n 1)))))
+      ((%fxand) (let ((n (or (small-count (cadr s)) (small-count (caddr s))))) (and n (>= n 0) (cons* #f 0 n))))
+      ((%fxremainder) (let ((n (small-count (caddr s)))) (and n (> n 0) (cons* #f (- 1 n) (- n 1)))))
       (else #f)))
   (define (next-value p) (cdr (assq p (map cons params arguments))))
   (define (drifts? p)                      ; does this parameter grow or fall by little in each round?

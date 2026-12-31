@@ -1,8 +1,9 @@
 ;; One merge sort for any order: points by x, by y, and by their distance from the origin.
-(import (scheme base) (scheme write))
+(import (scheme base) (scheme write) (tower declare))
 
 (define-record-type point (make-point x y) point? (x x) (y y))
 
+(declare (inlining-limit 1000))          ; so each order gets a version of its own
 (define (merge-sort v less?)
   (let ((n (vector-length v)))
     (let pass ((from (vector-copy v)) (to (make-vector n)) (width 1))
@@ -20,8 +21,11 @@
               ((>= low n) (pass to from (* 2 width)))
             (merge! low (min n (+ low width)) (min n (+ low width width))))))))
 
-(define (by key) (lambda (a b) (< (key a) (key b))))
 (define (distance p) (+ (* (x p) (x p)) (* (y p) (y p))))
+
+(define (by-x a b) (< (x a) (x b)))
+(define (by-y a b) (< (y a) (y b)))
+(define (by-distance a b) (< (distance a) (distance b)))
 
 (define (random-points n)
   (define seed 42)
@@ -30,11 +34,12 @@
     (do ((i 0 (+ i 1))) ((= i n) v)
       (let* ((a (random)) (b (random))) (vector-set! v i (make-point a b))))))
 
-(define (checksum v)
+(define (show v)                         ; a number that depends on the order
   (do ((i 0 (+ i 1))
        (sum 0 (remainder (+ (* sum 31) (* 3 (x (vector-ref v i))) (y (vector-ref v i)) 100000) 1000000007)))
-      ((= i (vector-length v)) sum)))
+      ((= i (vector-length v)) (display sum) (newline))))
 
 (let ((points (random-points 200000)))
-  (for-each (lambda (key) (display (checksum (merge-sort points (by key)))) (newline))
-            (list x y distance)))
+  (show (merge-sort points by-x))
+  (show (merge-sort points by-y))
+  (show (merge-sort points by-distance)))

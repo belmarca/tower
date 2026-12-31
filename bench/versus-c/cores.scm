@@ -1,5 +1,6 @@
 ;; The longest of all Collatz sequences that start below n, on all cores: a thread for each part, and the scheduler does the rest.
-(import (scheme base) (scheme write) (tower threads))
+(import (scheme base) (scheme write) (tower threads) (tower declare))
+(declare (fixnum))                       ; an error if a number gets larger
 
 (define (steps n)
   (let loop ((n n) (k 0))
