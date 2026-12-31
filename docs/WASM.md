@@ -213,7 +213,7 @@ What is decided there is the same for C; `src/direct-wasm.scm` only prints it. T
 **How deep?** Who overflows the engine's stack is dead: there is no handler. And nobody tells us how much there is: 984 KB in node, less elsewhere. So a target says how much direct functions may use at most (`host-stack` in `src/target.scm`): 262144 bytes.
 A frame of the engine has at most 192 bytes and 8 for each local, we assume; the compiler takes the worst relation between that and our frame, over all functions that can be reached from an entry, and gives the entry so much less room (`wasm-direct-bytes`).
 Deeper recursion stops, and its next call starts again with an engine's stack that is empty. Measured with `--stack-size`: `tests/wasm/deep.scm`, eight shapes of recursion, needs less than 160 KB with V8's compiler that does not optimize, and less than 60 KB
-with the other; these numbers include what node itself takes, which does not start with 40. With an allowance of 1 MB it still passes in node and gjs, with 2 MB both overflow.
+with the other; these numbers include what node itself takes, which does not start with 40. With an allowance of 1 MB it still passes in node and gjs, with 2 MB both overflow. In Firefox, in a page and in a worker, it passes, too.
 
 **What pays.** In C only recursion that branches is worth it. Here a segment costs more, so any recursion gets a direct function (`direct-recursion`): to add up a list takes half the time if it has 10 to 300 elements. With 1000 it takes a third *more*, as each time the
 recursion comes to the end of its room, and all frames are written after all; with a million it is 7% more. Of the twelve programs of `bench/real` none changes by more than the noise of 3%, whichever way it is.
@@ -481,9 +481,9 @@ one run each, good for the order of magnitude:
 | `binary-trees 20` | 3.0 | 7.8 | 3.8 | allocation and collector |
 | `closures 3000000` | 4.3 | 24.5 | 25.3 | unknown calls: `return_call_indirect` |
 | `fib 40` | 0.33 | 3.2 | 0.82 | calls that are not tail calls. gcc also inlines the recursion |
-| `ack 11` | | 1.05 | 1.15 | recursion so deep that direct functions stop again and again |
+| `ack 11` | | 1.05 | 1.15 | recursion so deep that direct functions stop again and again; 9 more runs: 5% slower |
 
-`quicksort` takes 0.8 of the time. The twelve programs of `bench/real` are the same within the noise: 1.006 on average, from 0.97 to 1.06. Most of what they call are procedures that are not known, or not recursive. The modules are 1 to 2.5% larger, the compiler 0.7%.
+`quicksort` takes 0.7 of the time, `word-count`, `list-ops` and `bytecode` are as they were. The twelve programs of `bench/real` are the same within the noise: 1.006 on average, from 0.97 to 1.06. Most of what they call are procedures that are not known, or not recursive. The modules are 1 to 2.5% larger, the compiler 0.7%.
 
 - **Loops are good, calls are expensive.** What helps most is what the compiler does before the back end: inlining, known calls, loops in one segment, doubles without boxes.
 - The smallest program has about 310 KB, the compiler 11 MB. (28 December: 330 KB, of which 210 were code, 96 data with descriptions, 22 names; with gzip 84 KB, and the compiler 2.1 MB.)

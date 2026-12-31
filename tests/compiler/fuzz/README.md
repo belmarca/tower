@@ -233,6 +233,14 @@ where every third test that can stop a direct function does:
 | direct-space | no: nothing goes wrong unless more than the reserve of 1024 words is allocated at once, and no program does. `wide-tree` in `../direct.scm` does | no |
 | returned-value | 1 of 30, number 20 | 7 of 30, number 0 |
 
+Three more are in src/direct-wasm.scm, and run in the modes `wasm` and `wasm-stops-3`:
+
+| Bug | Found |
+|---|---|
+| wasm-late-variable | 17 of 30, the first is number 0 |
+| wasm-shared-frames | 22 of 30, number 0 |
+| wasm-returned-value | 7 of 30, number 0 |
+
 ## Planted bugs: leaves
 
 Six in src/leaves.scm and what it adds to src/backend-c.scm (docs/DIRECT.md). `planted.py` hunts them with `../leaves.scm`, not with random programs: of 480, 2 found
