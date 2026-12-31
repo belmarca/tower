@@ -298,7 +298,14 @@
 
 ;; To be called when the direct functions and leaves are known. What is a leaf depends on what is a double, too: a double that is returned takes no box.
 (define (find-doubles! procs)
-  (define refused '())                   ; labels of leaves that are none with their signature
+  (define refused '())                   ; labels of functions that cannot be what they must be with their signature
+  ;; A last call finds only the places for words in memory that the function has got itself (`direct-callee?'), and has fewer if some of its arguments are doubles.
+  (define (words-passed label) (let ((s (table-ref direct-signatures label #f))) (- (direct-args-of label) (if s (length (filter (lambda (x) x) (signature-params s))) 0))))
+  (define (needs-more-places? label)
+    (define places (max args-in-registers (words-passed label)))
+    (some-part? (lambda (t) (and (eq? (car t) 'tail) (direct-callee? (cadr t) #t label) (> (words-passed (cadr (cadr t))) places)))
+                (list-ref (assoc-proc label) 5)))
+  (define (assoc-proc label) (car (filter (lambda (p) (eq? (cadr p) label)) procs)))
   (define (of-flonums procs) (filter (lambda (p) (and (has-flonums? p) (not (for-programs? (cadr p))))) procs))
   (define (leaf-functions)
     (append-map (lambda (p)
@@ -309,14 +316,18 @@
                 (of-flonums procs)))
   (define (direct-functions)
     (append-map (lambda (p)
-                  (if (not (memq (direct-version (cadr p)) '(entry inner))) '()
+                  (if (or (not (memq (direct-version (cadr p)) '(entry inner))) (memq (cadr p) refused)) '()
                       (begin (look-for-doubles! (cadr p) (list-ref p 5))
                              (if doubles-stop? '() (list (cons p (reached (list-ref p 5))))))))
                 (of-flonums procs)))
   (forget-signatures!)
   (when (any has-flonums? procs)
     (find-flonums-passed! procs)
-    (set! direct-signatures (find-signatures (direct-functions) #f))
+    (let again ()
+      (set! direct-signatures (find-signatures (direct-functions) #f))
+      (let ((none (filter needs-more-places? (table-keys direct-signatures))))
+        (when (pair? none) (set! refused (append none refused)) (again))))
+    (set! refused '())
     (when leaves?
       (let again ()
         (set! leaf-signatures (make-table))
