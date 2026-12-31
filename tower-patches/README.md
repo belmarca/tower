@@ -41,10 +41,11 @@ compilers would be back ends of a shared Gerbil kernel.
 | The next collection waits for 4 times the size of the static data: much faster with large programs | `runtime/c/heap.c` | [#10](https://github.com/belmarca/tower/pull/10), open |
 | Builds with clang 18 or later, and on ARM64 Linux | `Makefile`, `bin/tower`, `runtime/c/vm.h`, `src/direct.scm` | [#11](https://github.com/belmarca/tower/pull/11), draft |
 | Native modules: `--loadable-module` compiles a shared object that a program built `--with-modules` loads, in R7RS and Gambit mode; in Gambit mode also an object to link into an executable | `lib/modules-native.scm`, `src/r7rs-compile.scm`, `src/run.scm`, `runtime/c/module.c`, `bin/tower`, `docs/MODULES.md` | not submitted yet |
+| A back end for JavaScript, a prototype: `build/tower-compiler --library lib/ --js` writes a script for node, Deno or a page. The core language only: no R7RS, so no `--gambit --js`; no threads; `tower` has no `--js` yet | `src/backend-js.scm`, `runtime/js/`, `lib/js-integers.scm` | [#7](https://github.com/belmarca/tower/pull/7), draft |
 
 The states are those of 2026-12-30. #1 shows the Gambit mode and what goes with it in one diff; what is left of it when the others are merged will be split, too.
 
-Not yet in this branch: the smaller-WebAssembly work on the fork's `gerbil-app`, and the JavaScript back end ([#7](https://github.com/belmarca/tower/pull/7), draft).
+Not yet in this branch: the smaller-WebAssembly work on the fork's `gerbil-app`.
 
 When you add a change, commit it with its tests, and add it to this table. When upstream merges one, write that here: the next
 merge of upstream may conflict with our version, and then upstream's is the one to keep.
