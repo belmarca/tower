@@ -213,13 +213,13 @@ file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript 
 One program in two files. `--cold-record` makes a program that notes which procedures run (`TOWER_PROFILE=names node tower.js p.wasm ...`);
 `--cold names` puts the others in `p.cold.wasm`, loaded when the first of them is called: a stub in the first file stands in their slot. A thread
 that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran. A list of such lines alone says what is cold, and everything else is hot: what a library knows of all programs that are built on it. `tests/gerbil/cold-runtime.txt` is one for Gerbil's runtime and our (gambit): what a program of two lines does not call (`GERBIL=directory make gerbil-cold-list` writes it anew). A web app's start runs more of the runtime; `cold-runtime-web.txt` is the list for it. A list's names have none of the numbers that gxc and the compiler make, so another build of the program keeps them; `name 2/5 file.scm` is the second of five procedures of one name from that file. Where the program has another number of them, the one of the list may be any of those as far from its place as the numbers differ, and these are all taken as it says; the build says so. A list of before has no file: it is read too. Names of the list that the program does
+not have mean that it is stale: the build says how many of how many, with the first of them, goes on with the others, and is an error only if
+it has none of them.
 
 A build removes the files that the build before left beside its first file and that it does not write itself, those that carry that build's digest, and
 warns of files of older builds of the same name. It touches no other file.
 
 A big constant table of the top level that nothing assigns, say one of `lib/r7rs/unicode.scm` or a vector of yours, would stay in the first file, as the top level gives the variable its value. With `--cold` and `--no-eval` the compiler makes it a procedure that is not inlined, named as the variable, unless the list says that it is read at a start: then the data go to the second file unless something of the first one needs them. Reading such a table costs a call, so float functions in two files are up to 30% slower; one file and the C back end are as before.
-not have mean that it is stale: the build says how many of how many, with the first of them, goes on with the others, and is an error only if
-it has none of them.
 
 The first file has what its own procedures lead to. A procedure of the second file has a stub only if something in the first one calls it or
 holds its slot; the second file fills the other slots when it comes, and its "any arguments" function goes with the procedure. Static data that
@@ -251,7 +251,7 @@ it is opened, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7, the secon
 **eval on demand.** A program built without `--no-eval`, split by a profile of a run that never evaluates, has the evaluator in the second file, and
 `eval` works as ever. What it costs today is in the first file: names, texts and data of the library. The small app above, brotli: 1,649 KB first
 against 681 with `--no-eval` (second 961 against 442), start 107 against 77 ms in node, 101 against 82 MB; in chromium as above, first render 1,039
-against 573 ms, the first `eval` 534 ms (45 ms with `coldAtIdle`), the next under 1 ms. Chromium refuses to compile more than 8 MB at once in a page,
+against 573 ms, the first `eval` 534 ms (45 ms when the second file had been fetched at idle), the next under 1 ms. Chromium refuses to compile more than 8 MB at once in a page,
 so there a call from JavaScript that cannot wait needs such a second file to be compiled already.
 
 To deploy: build with `--cold-digest-name`; leave the second files of earlier builds on the server for a while, as open and cached pages still ask
