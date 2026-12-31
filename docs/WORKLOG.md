@@ -466,3 +466,4 @@ Newest entries at the bottom, under the day they were written. Times are local (
 - 07:33 CHECKED make -k check-long at e3faa43c: exit 0, in under an hour beside two helpers.
 - 07:49 DONE docs/VECTORS.md: (tower vectors), with rules and examples that make check-tutorial runs. Seen on the way: abs, min, max and floor keep a loop from being computed with vectors.
 - 08:07 DONE (subagent, branch wasm-direct) WebAssembly has direct functions: src/direct.scm decides, src/direct-c.scm and src/direct-wasm.scm print. fib 3.23 -> 0.82 s in node, binary-trees 7.8 -> 3.8, quicksort 0.67; bench/real unchanged; ack 5% slower; a list of 1000 summed by recursion 1.3 times slower, as the engine's stack is small. The compiler refused some valid programs with doubles behind effects: fixed, for C too.
+- 08:51 CHECKED make -k check check-generational at 8636ea64 (direct functions in WebAssembly): exit 0. With this, work on WebAssembly stops for now: it is kept working, nothing new.
