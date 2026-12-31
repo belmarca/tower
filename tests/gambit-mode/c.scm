@@ -52,3 +52,7 @@
 (define at-address (c-lambda (unsigned-int64) (pointer "void" (void*)) "___return((void *)(unsigned long)___arg1);"))
 (define address-of (c-lambda ((pointer "void" (void*))) unsigned-int64 "___return((unsigned long)___arg1);"))
 (show 11 (list (foreign? (allocate 8)) (foreign-tags (allocate 8)) (address-of (at-address 4096))))
+;; std/ffi gives a pointer another type by setting its tags.
+(define retag (c-lambda (scheme-object scheme-object) scheme-object "___FOREIGN_TAGS_FIELD(___arg1) = ___arg2; ___return(___arg1);"))
+(define make-tags (c-lambda (scheme-object) scheme-object "___return(___EXT(___make_pair)(0, ___arg1, ___NUL));"))
+(show 12 (let ((p (allocate 8))) (list (foreign-tags (retag p (make-tags 'int*))) (foreign-tags p))))

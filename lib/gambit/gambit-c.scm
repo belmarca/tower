@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 typedef word ___SCMOBJ;
+typedef uint64_t ___U64;
 typedef sword ___WORD;
 typedef unsigned char ___U8;
 typedef int64_t ___S64;
@@ -171,8 +172,17 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
 (define-for-syntax numbered (r7:lambda (prefix i) (string-append prefix (number->string i))))
 
 ;; (c-lambda parameters result code), as forms: the last one is the procedure, which is `name' if that is all it takes; declarations before it.
+;; Two c-lambdas of std/ffi build Gambit's own objects; they are procedures here.
+(define-for-syntax of-gambit-objects
+  (r7:lambda (x name code)
+    (cond ((contains? code "___FOREIGN_TAGS_FIELD(___arg1) = ___arg2;")
+           (with-syntax ((name name) (retag (datum->syntax x 'foreign-retag!))) #'((r7:define name retag))))
+          ((contains? code "___make_pair)(0, ___arg1, ___NUL)")
+           (with-syntax ((name name) (make (datum->syntax x 'foreign-tag-list))) #'((r7:define name make))))
+          (else #f))))
 (define-for-syntax c-lambda-forms
   (r7:lambda (x name parameters result code)
+    (or (of-gambit-objects x name code)
     (let* ((n (length parameters))
            (code (map-words (r7:lambda (w) (if (and (> (string-length w) 6) (string=? (substring w 0 6) "___ARG") (char-numeric? (string-ref w 6))) (string-append "___arg" (substring w 6 (string-length w))) w))
                             (renamed code)))
@@ -250,7 +260,7 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
                                           (body (cond (wide (with-syntax ((whole (datum->syntax x 'ffi-whole)) (call call)) #'(whole call)))
                                                       (process (with-syntax ((device (datum->syntax x 'process-device)) (call call)) #'(device call)))
                                                       (else call))))
-                              #'(r7:define name (r7:lambda formals body)))))))))))
+                              #'(r7:define name (r7:lambda formals body))))))))))))
 
 ;; ---- The forms ----
 (define-syntax c-declare
