@@ -384,9 +384,12 @@
 (define (wasm-check! c failed) (wasm-out! `(if (i32.eqz ,c) ,(wasm-collected failed))))
 
 ;; --level small: operands that are no two fixnums go to a function of the runtime (wasm-slow-arithmetic), but not where the result or an
-;; operand is known to be a flonum: that is what numeric loops are made of. Not in a module for the side, which would have to import them.
+;; operand is known to be a flonum: that is what numeric loops are made of. In the procedures of the program it stays inline, too: there it
+;; is a small part of the code, and the flonums that come out of records and vectors are not known to be any (bench/nbody.scm was 40%
+;; slower). Not in a module for the side, which would have to import them.
 (define wasm-slow-calls? #f)             ; --level small
-(define (wasm-slow-calls-here?) (and wasm-slow-calls? (not low-level?) (not wasm-side-module)))
+(define wasm-in-program? #f)             ; is the procedure that is written one of the program's, not of the library?
+(define (wasm-slow-calls-here?) (and wasm-slow-calls? (not wasm-in-program?) (not low-level?) (not wasm-side-module)))
 
 ;; The operands of generic arithmetic as doubles.
 (define (wasm-operand-double a failed)
@@ -924,6 +927,7 @@
   (match proc
     ((_ label params rest? nfree body info)
      (set! wasm-procedure-name (symbol->string label))
+     (set! wasm-in-program? (let ((place (car (cadddr info)))) (and place (not (in-library? place)) #t)))
      (set! wasm-return-points '()) (set! wasm-label-functions '()) (set! label-code '())
      (set! with-clauses '()) (set! clause? (table-has? clause-of label)) (set! captured-by-all (if clause? nfree 0))
      (table-clear! join-costs) (table-clear! join-heaps)
