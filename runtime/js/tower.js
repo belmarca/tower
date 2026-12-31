@@ -151,12 +151,12 @@ const $list = (...xs) => { let l = xs.pop(); while (xs.length) l = new $P(xs.pop
 
 // ---- Fixnums of 61 bits.
 const $MAX = 9007199254740991, $LOW = -(1n << 60n), $HIGH = (1n << 60n) - 1n;
-const $isfix = a => typeof a === "number" || typeof a === "bigint";
+const $isfix = a => typeof a === "number" || typeof a === "bigint" && a >= $LOW && a <= $HIGH;
 const $norm = r => r <= 9007199254740991n && r >= -9007199254740991n ? Number(r) : r;
 const $check = (r, a, b) => r < $LOW || r > $HIGH ? $trap("overflow", a, b) : $norm(r);
 const $big = x => typeof x === "bigint" ? x : BigInt(x);
 const $num = a => typeof a === "number" ? a : a instanceof $F ? a.v : Number(a);
-const $isnum = a => typeof a === "number" || typeof a === "bigint" || a instanceof $F;
+const $isnum = a => $isfix(a) || a instanceof $F;
 
 // Generic arithmetic: the usual case here, all others in the slow one.
 const $add = (a, b) => { if (typeof a === "number" && typeof b === "number") { const r = a + b; if (r <= $MAX && r >= -$MAX) return r; } return $arith("+", a, b); };
@@ -225,6 +225,69 @@ const $sumfits = (a, b) => $isfix(a) && $isfix(b) && (typeof a === "number" && t
 const $difffits = (a, b) => $isfix(a) && $isfix(b) && (typeof a === "number" && typeof b === "number" || $fits($big(a) - $big(b)));
 const $prodfits = (a, b) => $isfix(a) && $isfix(b) && $fits($big(a) * $big(b));
 const $index = (i, n) => typeof i === "number" && i >= 0 && i < n;
+
+// ---- Exact numbers (lib/exact.scm, lib/js-integers.scm). A large integer, one beyond 61 bits, is a BigInt: so are the
+// fixnums beyond 2^53, and all of them go through the same operations. The caller has checked that they are integers.
+class $Q { constructor(n, d) { this.n = n; this.d = d; } }
+const $isbig = a => typeof a === "bigint" && (a < $LOW || a > $HIGH);
+const $abs = a => a < 0 ? -a : a;
+// Bits needed for a BigInt that is not negative.
+const $length = x => { if (x === 0n) return 0; const h = x.toString(16); return 4 * h.length - Math.clz32(parseInt(h[0], 16)) + 28; };
+const $bits = a => $length($big(a < 0 ? -1n - $big(a) : a));
+// Digits of the absolute value in base 2^60, as lib/digits.scm has them: hashes are the same as in C.
+const $digits = a => Math.ceil($length($big($abs(a))) / 60);
+const $digit = (a, i) => $norm(BigInt.asUintN(60, $big($abs(a)) >> BigInt(60 * i)));
+function R__25integer_2b() { if (typeof a0 === "number" && typeof a1 === "number") { const r = a0 + a1; if (r <= $MAX && r >= -$MAX) return $ret(r); } return $ret($norm($big(a0) + $big(a1))); }
+function R__25integer_() { if (typeof a0 === "number" && typeof a1 === "number") { const r = a0 - a1; if (r <= $MAX && r >= -$MAX) return $ret(r); } return $ret($norm($big(a0) - $big(a1))); }
+function R__25integer_2a() { if (typeof a0 === "number" && typeof a1 === "number") { const r = a0 * a1; if (r <= $MAX && r >= -$MAX) return $ret(r + 0); } return $ret($norm($big(a0) * $big(a1))); }
+function R__25integer_quotient() { return $ret(typeof a0 === "number" && typeof a1 === "number" ? (a0 - a0 % a1) / a1 + 0 : $norm($big(a0) / $big(a1))); }
+function R__25integer_remainder() { return $ret(typeof a0 === "number" && typeof a1 === "number" ? a0 % a1 + 0 : $norm($big(a0) % $big(a1))); }
+function R__25compare_integers() { return $ret(a0 < a1 ? -1 : a0 > a1 ? 1 : 0); }
+function R__25integer_gcd() {
+  let a = $abs(a0), b = $abs(a1);
+  if (typeof a === "number" && typeof b === "number") { while (b !== 0) [a, b] = [b, a % b]; return $ret(a); }
+  a = $big(a); b = $big(b); while (b !== 0n) [a, b] = [b, a % b]; return $ret($norm(a));
+}
+// floor(n 2^s)
+function R__25integer_shift() {
+  if (a1 === 0 || a0 === 0) return $ret(a0);
+  return $ret($norm(a1 > 0 ? $big(a0) << BigInt(a1) : $big(a0) >> -BigInt(a1)));
+}
+function R__25integer_bits() {
+  const x = $big(a1), y = $big(a2);
+  return $ret($norm(a0 === $sym("and") ? x & y : a0 === $sym("or") ? x | y : x ^ y));
+}
+// Of ones if a0 >= 0, of zeros if it is negative.
+function R__25bit_count() { let n = 0; for (const c of $big(a0 < 0 ? -1n - $big(a0) : a0).toString(2)) if (c === "1") n++; return $ret(n); }
+function R__25integer_length() { return $ret($bits(a0)); }
+function R__25digit_bits() { return $ret($bits(a0)); }
+function R__25trailing_zeros() { const x = $big(a0); return $ret($length(x & -x) - 1); }
+function R__25integer_power() { return $ret($norm($big(a0) ** $big(a1))); }
+// The greatest s with s s <= n: Newton's method, from the root of the upper half of the bits.
+const $root = n => {
+  if (n < 4503599627370496n) return BigInt(Math.floor(Math.sqrt(Number(n))));
+  const k = BigInt($length(n) >> 2);
+  let x = ($root(n >> 2n * k) + 1n) << k;
+  for (let y; (y = (x + n / x) >> 1n) < x; ) x = y;
+  return x;
+};
+function R__25integer_sqrt() { const n = $big(a0), s = $root(n); return $ret(new $P($norm(s), $norm(n - s * s))); }
+// a^n modulo m, not negative, for n >= 0 and m > 0.
+function R__25power_modulo() {
+  const m = $big(a2); let b = $big(a0) % m, n = $big(a1), r = 1n % m;
+  if (b < 0n) b += m;
+  for (; n > 0n; n >>= 1n, b = b * b % m) if (n & 1n) r = r * b % m;
+  return $ret($norm(r));
+}
+function R__25integer__3estring() { return $ret($str(a0.toString(a1))); }
+// The natural number written in a0 from a1 to a2, in radix a3; all characters are digits.
+function R__25text__3einteger() {
+  const s = $latin1(a0.subarray(a1, a2)), prefix = { 2: "0b", 8: "0o", 16: "0x" }[a3];
+  if (a3 === 10 || prefix) return $ret($norm(BigInt((prefix || "") + s)));
+  let r = 0n;
+  for (let i = 0; i < s.length; i += 8) { const t = s.slice(i, i + 8); r = r * BigInt(a3 ** t.length) + BigInt(parseInt(t, a3)); }
+  return $ret($norm(r));
+}
 
 // ---- Flonums.
 const $needfl = (a, op) => a instanceof $F ? a : $trap("%need-flonum", a, op);

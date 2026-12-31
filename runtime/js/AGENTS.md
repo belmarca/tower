@@ -26,6 +26,17 @@ registers and frames; it gets a box where it is used as a word. So the back end 
 flonum fields of a record are raw too, in an array of their own, `e`. A string of the core language is a `Uint8Array`; a character an object, one
 for each code point.
 
+**Exact numbers** (`(exact-numbers)`, `lib/exact.scm`). A large integer, beyond 61 bits, is a BigInt too: `$isfix` tells
+them apart by their size, and a ratio is a `$Q`. So for `--js` the compiler takes `lib/js-integers.scm` in the place of
+`lib/digits.scm` and `lib/integers.scm`, and the operations on whole numbers are procedures of the runtime, done by the
+engine; `src/driver.scm` lists them, and `src/kinds.scm` knows which of them may make a large integer. `%digit-ref`
+still gives digits in base 2^60, so hashes are those of C. Tested by `tests/numbers/calculator.scm` against Python:
+
+    build/tower-compiler tests/numbers/calculator.scm --library lib/ --js -o calc.js
+    printf '#!/bin/sh\nexec node %s "$@"\n' "$PWD/calc.js" >calc && chmod +x calc && python3 tests/numbers/compare.py ./calc 1 600
+
+`tests/numbers/numbers.scm` passes without its three forms that need threads.
+
 **What 61 bits cost** (2026-12-30, node 22 on a busy machine, fastest of three; `bench/js/variants.js` patches the runtime
 of a compiled script to try the other ways):
 
@@ -44,6 +55,7 @@ are not described, so a backtrace shows none.
 
 **Tests.** `tests/lib/run.sh tools/compile-and-run-js`: all pass but `test-files`, which starts other programs.
 
-**Missing** (the program says so when it needs one): starting other programs, directories, signals, threads, exact numbers, R7RS, modules, host code, the REPL and
+**Missing** (the program says so when it needs one): starting other programs, directories, signals, threads, complex numbers, R7RS (its libraries have 65 low-level procedures, in
+`lib/r7rs/utf-8.scm`, `strings.scm`, `buffers.scm`, `data.scm` and `decimals.scm`, and it needs threads), modules, host code, the REPL and
 `eval` of modules, the debugger's view of frames and names, `lib/low.scm` for anything but `string=?`, `string-hash`,
 `string-copy!` and `%find-byte`.
