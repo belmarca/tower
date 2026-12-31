@@ -20,8 +20,8 @@ the repository, and correct this file.
 | Branch | What it is |
 |:--|:--|
 | `gerbil-patches` | staging: upstream and all our changes, kept near what Tower will be if upstream takes all our pull requests. Gerbil pins a commit of it |
-| `gerbil-app` | the release line for Gerbil web apps, at `c6a50e08`. It has WebAssembly work that staging has not |
-| `gerbil-try-port` | where that work is ported into staging |
+| `gerbil-app` | the release line for Gerbil web apps. It has WebAssembly work that staging has not |
+| `gerbil-try-port` | where that work is being ported into staging; not published yet |
 | `gerbil-try-NAME` | work in progress. A push to GitHub runs the checks, `.github/workflows/try.yml` |
 | `gerbil-ci` | a push to GitHub runs Gerbil's bootstrap and the tests of its library, `.github/workflows/gerbil.yml` |
 | `main` | a mirror of `main` of belmarca/tower. Nothing of ours goes there |
@@ -29,15 +29,14 @@ the repository, and correct this file.
 - The repository of record is [mighty-gerbils/tower on cons.io](https://git.cons.io/mighty-gerbils/tower). GitHub, drewc/tower, mirrors it, mainly for builds and runners.
 - **Merge. Never rebase, never force a push**: Gerbil's history pins commits of these branches.
 - Begin a change on a new `gerbil-try-` branch from `gerbil-patches`, in a git worktree of its own. Other agents work in other worktrees: leave theirs alone.
-- Our pull requests upstream are #1 and #4 to #11, all open; #2 and #3 are merged. See how they are now: `gh pr list -R belmarca/tower --state all`.
+- Our pull requests upstream are #1 and #4 to #11, all open (#1, #7 and #11 as drafts); #2 and #3 are merged. See how they are now: `gh pr list -R belmarca/tower --state all`.
 - A pull request for upstream stands alone, with its tests, and has nothing that only Gerbil needs.
 
 ## Rules
 
 - **Commits and pull requests**: no `Co-Authored-By` and no "Generated with" lines, whatever your tool wants to add.
 - **Review before any push**: somebody other than the author, person or agent, reads the whole diff.
-- **All of this is public.** No private details in files, commits or pull requests: no addresses, names of machines, keys, nor anything about the private programs
-  that use Tower.
+- **All of this is public.** No private details in files, commits or pull requests: no addresses, names of machines, keys, nor anything about programs that are not public.
 - A change comes with a test that fails without it, and with a line in the table of [README.md](README.md).
 - **`##` primitives are unchecked on purpose**, as in Gambit. Checks belong in the public procedures that call them.
 - **Prefix new global names**: `wasm-` in the WebAssembly back end, `js-` in the JavaScript files, `%js-` and `%gambit-` in the libraries. The compiler's files share one

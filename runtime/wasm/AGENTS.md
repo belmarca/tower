@@ -34,6 +34,5 @@ Tests, after `make`; they need node:
     make check-gambit-mode      # Gambit mode, in WebAssembly too
 
 **A change is coming.** The release line `gerbil-app` has much that is not here: a `--cold` that writes several files, packed code, evaluation that is loaded when
-it is needed, snapshots (`src/wasm-pack.scm`, `src/lazy-eval.scm`, `runtime/wasm/snapshot.mjs`, `runtime/wasm/compiler.mjs`). It is being ported on
-`gerbil-try-port`, and that may change the internals of the writer, the runtime and `tower.js`. Before a larger change in these files, look at that branch; after the port,
+it is needed, snapshots (`src/wasm-pack.scm`, `src/lazy-eval.scm`, `runtime/wasm/snapshot.mjs`, `runtime/wasm/compiler.mjs`). It is being ported into `gerbil-patches` (branch `gerbil-try-port`, not published yet), and that may change the internals of the writer, the runtime and `tower.js`. Before a larger change in these files, look at `gerbil-app`, and ask whoever does the port; after the port,
 check this file and the guide again. `gerbil-app` has the old guide under this file's name: in the merge keep this file, and put what is new there into `docs/WASM.md`.
