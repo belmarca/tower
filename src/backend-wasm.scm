@@ -370,8 +370,8 @@
      (%index? t ,(wasm-both (wasm-tag? '$1 0) '(i64.lt_u $1 $2)))
      ;; Flonums
      ,@(map (lambda (op tree) (list op 'd tree))
-            '(%fl+ %fl- %fl* %fl*alone %fl/ %flonum %promised-flonum %fixnum->flonum %flsqrt %flfloor)
-            `((f64.add %1 %2) (f64.sub %1 %2) (f64.mul %1 %2) (f64.mul %1 %2) (f64.div %1 %2) %1 %1 (f64.convert_i64_s ,(wasm-unfix '$1)) (f64.sqrt %1) (f64.floor %1)))
+            '(%fl+ %fl- %fl* %fl*alone %fl/ %flonum %promised-flonum %any-order %fixnum->flonum %flsqrt %flfloor)
+            `((f64.add %1 %2) (f64.sub %1 %2) (f64.mul %1 %2) (f64.mul %1 %2) (f64.div %1 %2) %1 %1 %1 (f64.convert_i64_s ,(wasm-unfix '$1)) (f64.sqrt %1) (f64.floor %1)))
      (%fl= t (f64.eq %1 %2)) (%fl< t (f64.lt %1 %2)) (%fl> t (f64.gt %1 %2)) (%fl<= t (f64.le %1 %2)) (%fl>= t (f64.ge %1 %2)) (%root? t (f64.eq %1 %1))
      (fixnum->flonum d (f64.convert_i64_s ,(wasm-unfix '$1)))
      (flonum->fixnum w ,(wasm-fix '(i64.trunc_f64_s %1)))

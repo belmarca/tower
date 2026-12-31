@@ -249,7 +249,7 @@
                     (%f64-element . f64vector-ref) (%set-f64-element! . f64vector-set!) (%f64vector-length . f64vector-length)
                     (%char->integer . char->integer) (%integer->char . integer->char)))
          => (lambda (checked) (%gen-primitive (cdr checked) args)))
-        ((eq? op '%promised-flonum) (car args))              ; whoever uses it checks
+        ((memq op '(%promised-flonum %any-order)) (car args))              ; whoever uses it checks
         ((memq op '(%unchecked %inlining)) (lambda (e) #f))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))

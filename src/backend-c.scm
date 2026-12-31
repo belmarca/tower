@@ -128,7 +128,7 @@
 ;; one of `global-prefixes', and no variable does.
 (define local-names (make-table))        ; id -> C identifier; and x -> how many there are
 (define (forget-local-names!) (set! local-names (make-table)) (set! temporary-counter 0))
-(define global-prefixes '("f_" "d_" "l_" "p_" "c_" "h_" "k_" "s_" "v_" "rt_"))
+(define global-prefixes '("f_" "d_" "l_" "p_" "c_" "h_" "k_" "s_" "v_" "w_" "rt_"))
 (define (local-name name id)
   (or (table-ref local-names id #f)
       (let* ((s (c-name name)) (x (if (any (lambda (p) (string-prefix? p s)) global-prefixes) (string-append "v_" s) s))
@@ -346,7 +346,7 @@
         (%fl<= t "#1 <= #2") (%fl>= t "#1 >= #2") (%root? t "#1 == #1") ; is (flsqrt #2) a number?
         (fixnum->flonum d "(double)UNFIX($1)")
         (flonum->fixnum w "FIX((sword)#1)")
-        (%flonum d "#1") (%promised-flonum d "#1") (%fixnum->flonum d "(double)UNFIX($1)") (%flsqrt d "__builtin_sqrt(#1)") (%flfloor d "__builtin_floor(#1)")
+        (%flonum d "#1") (%promised-flonum d "#1") (%any-order d "#1") (%fixnum->flonum d "(double)UNFIX($1)") (%flsqrt d "__builtin_sqrt(#1)") (%flfloor d "__builtin_floor(#1)")
         (%need-flonum d "#1")
         (%flcomplex? t "IS_COMPLEX($1)") (%flreal d "complex_part($1, 1)") (%flimag d "complex_part($1, 2)")
         (%flquotient-real d "quotient_real(#1, #2, #3, #4)") (%flquotient-imag d "quotient_imag(#1, #2, #3, #4)")
@@ -1127,6 +1127,7 @@
        (table-clear! join-costs)
        (table-clear! join-heaps)
        (forget-local-names!)
+       (forget-wide-functions! name)
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))
          (define (describe! e) (set! debug-entries (cons (list e (data-word this-info) (if (assembler-data?) "5" "FALSE")) debug-entries)))

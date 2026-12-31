@@ -348,7 +348,31 @@ _Noreturn void space_error(const char *segment);
         word left = ((limit) - (a)) / FIX(step);                          \
         if (left < rounds) rounds = left;                                 \
     } while (0)
+/* The same if the step is a variable, a fixnum. (Without a division, if there are many rounds.) */
+#define LIMIT_ROUNDS_BY(a, limit, step, otherwise)                        \
+    do {                                                                  \
+        if (!((sword)(a) < (sword)(limit) && (sword)(step) > 0)) goto otherwise; \
+        if (((limit) - (a)) / FAST_ROUNDS < (step)) {                     \
+            word left = ((limit) - (a)) / (step);                         \
+            if (left < rounds) rounds = left;                             \
+        }                                                                 \
+    } while (0)
 #define ROOM_FOR_ROUNDS(a)  ((a) + ((word)1 << 62) < (word)1 << 63)   /* |a| < 2^62; it grows or falls by less than 2^20 * 2^10 */
+
+/* The same rounds as a function, for processors with vectors of 256 bits. Others, and all if we compile for such a processor anyway,
+** do them where they are. Not with "fma": one rounding instead of two would give other results than elsewhere. */
+#define WIDE_ROUNDS  16
+#if defined(__x86_64__) && !defined(__AVX2__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+# define WIDE          static __attribute__((noinline, target("avx2")))
+# define WIDE_VECTORS  __builtin_cpu_supports("avx2")
+#else
+# define WIDE          static __attribute__((unused, noinline))
+# define WIDE_VECTORS  0
+#endif
+/* Sums side by side, where the program allows any order. To start from -0. changes no sum, not even that of nothing but -0. */
+#define LANES       16
+#define NO_SUM      { -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0. }
+#define NO_PRODUCT  { 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1. }
 
 /*
 ** With -DREPLAY, for programs whose run is recorded or replayed (replay.c): the
