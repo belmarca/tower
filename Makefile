@@ -133,7 +133,7 @@ install: all
 	cp -p bin/tower "$(DESTDIR)$(TOWERDIR)/bin"
 	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a "$(DESTDIR)$(TOWERDIR)/build"
 	cp -R lib/. "$(DESTDIR)$(TOWERDIR)/lib"
-	cp -R runtime/c runtime/wasm "$(DESTDIR)$(TOWERDIR)/runtime"
+	cp -R runtime/c runtime/wasm runtime/js "$(DESTDIR)$(TOWERDIR)/runtime"
 	# lib/ includes some of the compiler's files: eval and the front end
 	cp src/*.scm src/cfg.html "$(DESTDIR)$(TOWERDIR)/src"
 	cp COPYRIGHT LICENSE-* VERSION "$(DESTDIR)$(TOWERDIR)"

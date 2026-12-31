@@ -61,4 +61,15 @@ if command -v node > /dev/null; then
 fi
 "$prefix/bin/tower" eval.scm -o e > log 2>&1 || fail "a program with eval" log
 [ "$(./e)" = 3 ] || fail "eval in the executable does not do what it should"
+# For JavaScript the compiler reads runtime/js, and for large integers lib/js-integers.scm. Only the compiler itself has --js, not bin/tower.
+cat > big.scm <<'END'
+(exact-numbers)
+(define (factorial n) (if (= n 0) 1 (* n (factorial (- n 1)))))
+(display "installed ") (display (factorial 25)) (newline)
+END
+"$prefix/lib/tower/build/tower-compiler" big.scm --library "$prefix/lib/tower/lib/" --js -o big.js > log 2>&1 || fail "tower-compiler --js" log
+nowhere big.js
+if command -v node > /dev/null; then
+    [ "$(node big.js 2>&1)" = "installed 15511210043330985984000000" ] || fail "big.js does not do what it should"
+else echo "install: the script was not run, there is no node"; fi
 echo "install: ok"
