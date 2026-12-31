@@ -86,5 +86,17 @@
   (let ((environment (if (pair? environment) (car environment) (r7:interaction-environment)))
         (saved source-file))
     (set! source-file (%utf8 path 'load))
-    (for-each (lambda (x) (r7:eval x environment)) (read-source-file source-file #f))
+    (if (%extension? source-file) (%run-extension source-file)
+        (for-each (lambda (x) (r7:eval x environment)) (read-source-file source-file #f)))
     (set! source-file saved)))
+;; What `tower --extension' has made: a shared object. docs/EXTENSIONS.md
+;; A path without a slash would be looked for where the system has its libraries.
+(define (%extension? path)               ; does it start as such a file does? With 127, "ELF"
+  (let* ((p (open-input-file path)) (first (read-byte p))) (close-port p) (eqv? first 127)))
+(define (%run-extension path)
+  (let ((parts (%load-module (if (string-index path #\/) path (string-append "./" path)))))
+    (if (symbol? parts) (error "cannot load the extension:" parts))
+    (for-each (lambda (part) (part)) parts)))
+;; It says at its start which variables of the program it assigns. As for `eval': the compiler has relied on it if the program itself never does.
+(define (%check-assigned names)
+  (for-each (lambda (g) (if (constant-of-program? g) (error "the extension assigns a variable that the program never assigns:" (string->symbol (substring (symbol-name g) 5 (string-length (symbol-name g))))))) names))

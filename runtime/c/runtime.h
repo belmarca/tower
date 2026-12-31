@@ -23,6 +23,7 @@
 #define RUNTIME_H
 
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #define TESTS_DO_NOT_COUNT                              /* see vm.h, REPLAY */
@@ -126,8 +127,10 @@ void  visit_waiters(void (*visit)(word *));
 
 /* ---- Modules ---- */
 
-void  visit_modules(void (*visit)(word *start, word *end));
-void  visit_module_values(void (*visit)(word *));        /* only the global variables; for GENERATIONAL */
+void  visit_module_values(void (*visit)(word *));        /* the global variables */
+void  add_constants(word *start, word *end);             /* pairs and vectors of the program that are not in the heap */
+void  written_to(int signal, siginfo_t *info, void *context);     /* heap.c: what handles SIGSEGV, perhaps; and what does if it is none of ours */
+extern struct sigaction segv_action;
 /* The tables that the linker makes from IN_TABLE in vm.h. There may be no bindings. */
 #define TABLE_OF(type, name)  extern type __start_##name[] __attribute__((weak, visibility("hidden"))), \
                                           __stop_##name[] __attribute__((weak, visibility("hidden")))

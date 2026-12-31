@@ -43,7 +43,7 @@
       (generate-c program port)
       (close-output-port port)
       (write-file (string-append path ".leaves")     ; for `program-linker'
-                  (with-output-to-string (lambda () (write (leaves-for-programs (remove low? (cddr program))))))))))
+                  (with-output-to-string (lambda () (write (functions-for-programs (remove low? (cddr program))))))))))
 
 ;; --to STAGE program.scm [-o file]: what there is after this stage of `stage' in src/compile.scm, without the library: as the executable gets it.
 (define (stage-writer compile-program report)
@@ -56,7 +56,7 @@
         (if (not (eq? name 'segments)) (write-data (stage->data name x) port)
             (begin
               (set! cut-done (lambda (label segments) (write-segments label segments port) segments))
-              (generate-c x (open-output-string) '())))
+              (if (target-is? 'host-bodies 'text) (generate-c x (open-output-string) '()) (write-for-target x (open-output-string)))))
         (close-output-port port)
         (exit 0)))
     (if (not (and name path (or file (null? (cdr arguments))))) (begin (write-string "usage: --to core|optimized|lowered|ir|segments program.scm [-o file]\n" stderr) (exit 64)))
@@ -104,6 +104,8 @@
     (write-file (string-append stem ".json")
                 (string-append "{\"program\": " (quoted output) ", \"files\": [" (quoted output)
                                (apply string-append (map (lambda (f) (string-append ", " (quoted f))) (cdr files))) "]}\n"))))
+(define (write-for-target program port)          ; for the target
+  (case (target-name) ((wasm) (wasm-generate program port)) (else (generate-c program port))))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
@@ -138,7 +140,7 @@
                    (native-module? (if (not output) (usage))
                                    (or-exit report (lambda () (write-loadable-module program output))))
                    (js-target? (js-writer program port))
-                   (else (generate-c program port)))
+                   (else (write-for-target program port)))
              (if (not native-module?) (close-output-port port))
              (cond (wasm-hashed-names? (hash-names! output))
                    ((and wasm? output (not ir?) (not wasm-cold-digest-name?) (or old (wasm-splitting?)))
@@ -153,7 +155,7 @@
            (before-command)
            (if (string=? (car l) "--debug") (set! always-safe? #t))
            ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
-          ((string=? (car l) "--wasm") (set! wasm? #t) (set! host-target 'wasm) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--wasm") (set! target wasm-target) (set! wasm? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--cold") (pair? (cdr l))) (set! wasm-cold-names (cadr l))    ; docs/SIDE-MODULES.md
            (set! keep-procedures? #t)
            (if (not wasm-files-list) (add-runtime-procedure! '%wasm-cold-load 2)) (loop (cddr l) input output ir?))

@@ -154,26 +154,27 @@ build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADER
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
 
+# Several bin/tower at once may each make these, while others link with them. So an archive or object file has its name only when it is complete.
+define make-archive
+	new=$@.$$$$ && trap "rm -f $$new" EXIT && ar rcs $$new $^ && mv $$new $@
+endef
 build/runtime.a: $(RUNTIME:%=build/%.o)
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 	@# The GNU ld of some systems, as binutils 2.42 on ARM64, does not pack relative relocations, and says so at every link: then we do not ask for it
 	@if LC_ALL=C $(CC) -Wl,-z,pack-relative-relocs -shared -x c /dev/null -o build/relr.so 2>&1 | grep -q 'pack-relative-relocs ignored'; \
 	    then : >build/no-relr; else rm -f build/no-relr; fi; rm -f build/relr.so
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 
 # The runtime with the generational collector, and compilers that run with it, for the programs that they load: docs/GENERATIONS.md.
 # bin/tower makes them when they are needed.
 build/runtime-generational.a: $(RUNTIME:%=build/%.generational.o)
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 
 build/%.generational.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@
+	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 generational: build/tower-compiler-generational build/tower-r7rs-generational
 build/tower-compiler-generational: build/tower-compiler build/runtime-generational.a
@@ -187,10 +188,10 @@ define make-generational
 endef
 
 build/%.explore.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@
+	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 build/%.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 build:
 	mkdir -p build
@@ -198,11 +199,11 @@ build:
 # ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm
-MORE = check-install check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
+CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm check-extensions check-targets
+MORE = check-install check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-stand-in
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler debug modules numbers generational smp
+WITH_PARTS = cli compiler debug modules numbers generational smp targets
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 unexport parts long-parts                # bin/tower has a variable `parts' in its environment when it calls us: make would run these for its value
@@ -261,6 +262,9 @@ check-seed: build/seed
 
 # check-debug: backtraces, descriptions of values, the REPL
 
+check-stand-in: all             # what takes the place of Gambit for Gerbil, by itself: no Gerbil is needed
+	tests/gerbil/same/same.py
+
 check-cfg: all                  # control-flow graphs, as DOT and as a page
 	@tests/part cfg all
 
@@ -285,6 +289,9 @@ check-http: all                # the web server of bench/http, with good and bad
 check-low: all                 # procedures on words and memory
 	@tests/part low all
 
+check-extensions: all          # programs that load others in machine code
+	@tests/part extensions all
+
 check-projects: all            # projects of others: versions, hashes, vendor
 	@tests/part projects all
 # check-cli: bin/tower: mistakes of all kinds must give helpful messages
@@ -300,6 +307,8 @@ check-threads: all
 
 # check-generational: the other garbage collector: the other suites once more, most of them in `make check-long'
 $(call parts,generational) $(call long-parts,generational): generational
+# All its parts are long ones, and they are what this name means: without this line it did nothing, and said that this was right.
+check-generational: $(call long-parts,generational)
 
 check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
 	@tests/part schedules all
@@ -310,6 +319,8 @@ explore: all build/explore.a           # the same with many more schedules; take
 # check-modules: programs in several files, compiled at once and separately
 
 # check-numbers: exact numbers of any size, compared with Python's
+
+# check-targets: each primitive on each target, compared with a table: tests/targets/README.md
 
 check-r7rs-whole: all         # each program compiled with its library
 	@tests/r7rs/run.sh --whole

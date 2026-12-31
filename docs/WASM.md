@@ -46,8 +46,8 @@ Break one of these and something fails far away from what you have changed.
    all that is needed, and the compiler can compile itself there. (Using such a tool to look at our output is fine.)
 2. **No Scheme value lives only in a WebAssembly local across something that may collect.** The collector sees memory and a few named globals, never locals or the engine's stack.
 3. **The test for space comes before any effect** of a function. If it fails, the function starts again from its beginning.
-4. **Every call between Scheme procedures is a tail call** (`return_call`, `return_call_indirect`). The engine's stack does not grow with the program's.
-   Only leaf helpers of the runtime and low-level procedures are called with plain `call`, and they never collect, never suspend, and never call Scheme.
+4. **Every call between segments is a tail call** (`return_call`, `return_call_indirect`). The engine's stack does not grow with the program's.
+   Direct functions call each other with plain `call`, but [only so deep](#direct-functions), never what is not one, and they stop before anything collects or suspends. Besides them only leaf helpers of the runtime and low-level procedures are called with plain `call`, and they never collect, never suspend, and never call Scheme.
 5. **A frame starts with a return address, with tag `100`; nothing else on the stack has this tag.** That is how frames are told apart.
 6. **The program imports only `wasi_snapshot_preview1`**, unless it has `js` bodies. (A side module or a cold file imports from its program, too.) The older way to JavaScript, `%javascript`, is a second meaning of `path_readlink`, not a new import: such a module
    still runs where there is no JavaScript.
@@ -62,6 +62,7 @@ Break one of these and something fails far away from what you have changed.
 |:--|:--|
 | `src/wasm.scm` | the assembler: from trees (S-expressions) to the bytes of a module. 365 lines, knows nothing about Scheme |
 | `src/backend-wasm.scm` | the code generator: from the IR ([IR.md](IR.md)) to such trees |
+| `src/direct-wasm.scm` | the printer for [direct functions](#direct-functions); what they are, `src/direct.scm` decides for all back ends |
 | `src/wasm-runtime.scm` | the runtime, written as trees: start, memory, collector's frame, objects, symbols, continuations, threads, system calls, inspection |
 | `src/wasm-module.scm`, `src/wasm-cold.scm` | side modules (`--with-modules`, `--base`) and the second file of a program (`--cold`): [SIDE-MODULES.md](SIDE-MODULES.md) |
 | `lib/collector.scm` | the inner loop of the collector, in low-level Tower ([LOWLEVEL.md](LOWLEVEL.md)) |
@@ -91,14 +92,15 @@ integers without a box; our fixnums have 61 bits, and most doubles need no box);
 static data, `lib/low.scm`, descriptions for debuggers and the tests are shared. This is reasoning, not a measurement: nobody here has built the other one.
 
 **Our own stack in linear memory, not the engine's.** The engine's stack cannot be read, copied, or searched for roots. With our own, `call/cc`, threads, deep recursion, exact
-roots and backtraces are all easy, and each for the same reason: the stack is data. The price is loads and stores around calls that are not tail calls.
+roots and backtraces are all easy, and each for the same reason: the stack is data. The price is loads and stores around calls that are not tail calls,
+where no [direct function](#direct-functions) avoids them.
 
-**`return_call` for everything.** This is what makes the last point possible. The proposal is in V8 (node, deno, Chromium), SpiderMonkey (Firefox, gjs) and JavaScriptCore. Before it
+**`return_call` between segments.** This is what makes the last point possible. The proposal is in V8 (node, deno, Chromium), SpiderMonkey (Firefox, gjs) and JavaScriptCore. Before it
 existed one needed a trampoline: return to a loop, which calls the next function through a table. We never had one. If you must support an engine without tail calls, that is the way, and
 it will be slow.
 
 **No exception handling, no stack switching, no threads of WebAssembly.** Exits, continuations and green threads are all made of our own stack. The fewer proposals one
-needs, the more engines work. We need: tail calls, bulk memory (`memory.copy`, `memory.fill`), and nothing else beyond the first version.
+needs, the more engines work. We need: tail calls, bulk memory (`memory.copy`, `memory.fill`), functions with two results (for direct functions), and nothing else beyond the first version.
 
 **WASI preview 1 for the system, but the loader is ours.** WASI is a small and frozen interface, and other systems know it. We do not rely on an engine's own
 implementation of it, as they differ, some engines have none, and we want more: `/proc/self/environ`, the real path of a file, promises.
@@ -182,10 +184,10 @@ A call that is not in tail position:
 
 What the frame that was just popped had at the same place is not stored again (`in-place?`), and what a segment does not use is not loaded.
 
-A return is `(return_call_indirect "iiL>" sp hp value slot)` where the slot is read from the top of the stack. The return function loads its variables from the frame, pops it and goes on. No function of WebAssembly ever returns while
-the program runs, except helpers. `_start` returns only when the program ends or leaves.
+A return is `(return_call_indirect "iiL>" sp hp value slot)` where the slot is read from the top of the stack. The return function loads its variables from the frame, pops it and goes on. No segment ever returns while
+the program runs; helpers and direct functions do. `_start` returns only when the program ends or leaves.
 
-**What this costs and what it buys.** Each non-tail call is a store of a frame, an indirect call, and loads. Engines are good at direct calls on their own stack, and we do not use that: `fib` is 8 times slower than
+**What this costs and what it buys.** Each non-tail call is a store of a frame, an indirect call, and loads. Engines are good at direct calls on their own stack, and only [direct functions](#direct-functions) use that: without them `fib` was 8 times slower than
 C (see [Speed](#21-speed-and-size)). In return, the program's stack is a plain array.
 
 **Loops** within a segment are real `loop`s with locals, and as fast as WebAssembly is. A loop whose body makes a non-tail call that then jumps back must be a function of its own (`loops-after-call?`), since nobody can jump into
@@ -198,6 +200,29 @@ the middle of another function. In C the segment behind the call has a copy of t
 **Doubles.** A variable that is always a double is an `f64` local, `flonum-var?`. In frames it is a word, so it may need a box: this allocation must be in the cost for the space test.
 
 **After the last instruction there is an `unreachable`** (`wasm-define-function!` puts it there). All our code ends by a jump, but the validator wants a function's end to have the right stack: an unreachable end fits any type.
+
+### Direct functions
+
+A recursive procedure that calls only known ones is written a second time, as an ordinary function with ordinary calls that can stop at any time and leave its frames on our stack: the idea, and what it keeps, is in [DIRECT.md](DIRECT.md).
+What is decided there is the same for C; `src/direct-wasm.scm` only prints it. The first segment of the procedure is then a function that tries the direct one (`wasm-write-direct-entry!`), and the segment itself is called `fib slow`.
+
+    room [end of the heap] [closure] argument ... -> [end of the heap] value
+
+- **`room`**, an `i32`, says how many bytes for frames are left. Each call passes on what its frame would have taken, and below 0 the function stops. A frame that must be written after all has its place at `floor + room`, so each function knows it without asking anybody.
+- **The end of the heap** goes in and comes back only where something allocates (`allocating?`). This is the only use that we make of functions with two results.
+- **To stop** is to return the word 4, a return address without a function, which is no value. Before that the function writes a frame that starts its segment again (one function for each signature, `stop iiLL>`), or that returns the value of the last call to the segment
+  behind it (`$stop-returning`). Each caller sees the 4, writes its frame, and returns 4, too. The entry goes on at the top of our stack, `stopped-sp`.
+- **What stops**: no room, no heap, an alarm for threads (then `lacks` is 1), and any operand that needs more than the short way. In the second case the entry does not try again for 1000 calls (a global `pause fib` for each procedure).
+- **The clock.** In a program with threads, the test for room also moves `limit` by 16 bytes, as segments do, and stops when it has passed what was free at the entry (`ceiling`).
+- **Heads.** V8 13.6 does not inline functions of a module without WasmGC, so the printer does it: the short way out of a callee is written in the place of the call, with variables of the caller, and only the rest is a function.
+
+**How deep?** Who overflows the engine's stack is dead: there is no handler. And nobody tells us how much there is: 984 KB in node, less elsewhere. So a target says how much direct functions may use at most (`host-stack` in `src/target.scm`): 262144 bytes.
+A frame of the engine has at most 192 bytes and 8 for each local, we assume; the compiler takes the worst relation between that and our frame, over all functions that can be reached from an entry, and gives the entry so much less room (`wasm-direct-bytes`).
+Deeper recursion stops, and its next call starts again with an engine's stack that is empty. Measured with `--stack-size`: `tests/wasm/deep.scm`, eight shapes of recursion, needs less than 160 KB with V8's compiler that does not optimize, and less than 60 KB
+with the other; these numbers include what node itself takes, which does not start with 40. With an allowance of 1 MB it still passes in node and gjs, with 2 MB both overflow. In Firefox, in a page and in a worker, it passes, too.
+
+**What pays.** In C only recursion that branches is worth it. Here a segment costs more, so any recursion gets a direct function (`direct-recursion`): to add up a list takes half the time if it has 10 to 300 elements. With 1000 it takes a third *more*, as each time the
+recursion comes to the end of its room, and all frames are written after all; with a million it is 7% more. Of the twelve programs of `bench/real` none changes by more than the noise of 3%, whichever way it is.
 
 ## 7. The test for space
 
@@ -405,7 +430,7 @@ What we learned here:
 - **To sleep without a turn of the event loop**: `Atomics.wait` on a private `SharedArrayBuffer`. Allowed in node and in workers, not on a page.
 - `process.exit` ends node at once, also in the middle of a pipe's output, unless output is written with `writeSync`. We do that.
 - After `exit` the code of the program must not go on: the host throws. So nothing in the loader may catch everything.
-- The engine's stack is hardly used: a recursion 3 million deep and a loop of 100 million tail calls need no `--stack-size`. (The tests of Gerbil's library are run with this option of node; Scheme does not need it.)
+- Of the engine's stack at most a quarter of a megabyte is used, by [direct functions](#direct-functions): a recursion a million deep and a loop of 100 million tail calls need no `--stack-size`. (The tests of Gerbil's library are run with this option of node; Scheme does not need it.)
 
 ### `js` bodies
 
@@ -478,20 +503,24 @@ How to look for such things: take all names that should exist, ask each program 
 
 ## 21. Speed and size
 
-Seconds of processor time, C with `gcc -O2`, node 22, on a machine that did other things as well (2026-12-28, one run each). Good for the order of magnitude, no more:
+Seconds of processor time in node 24 (V8 13.6), without and with [direct functions](#direct-functions), run in turn, the least of 5 (`closures`: of 3); 2026-12-31, on a machine that did other things as well, so differences below 5% say nothing. C with `gcc -O2` is from 28 December,
+one run each, good for the order of magnitude:
 
-| | C | node | |
-|:--|--:|--:|:--|
-| `mandelbrot 2000` | 0.99 | 1.39 | loops over doubles in locals |
-| `sha256 200` | 0.14 | 0.24 | loops over fixnums and bytes; includes the start |
-| `nqueens 12` | 0.23 | 0.48 | |
-| the compiler compiles itself | 2.3 | 5.3 | includes compiling 10.5 MB of WebAssembly |
-| `binary-trees 20` | 3.0 | 7.7 | allocation and collector |
-| `closures 3000000` | 4.3 | 19.9 | unknown calls: `return_call_indirect` |
-| `fib 40` | 0.33 | 2.7 | calls that are not tail calls: frames in memory. gcc also inlines the recursion |
+| | C | node, before | node | |
+|:--|--:|--:|--:|:--|
+| `mandelbrot 2000` | 0.99 | 1.48 | 1.48 | loops over doubles in locals |
+| `sha256 200` | 0.14 | 0.32 | 0.31 | loops over fixnums and bytes; includes the start |
+| `nqueens 12` | 0.23 | 0.65 | 0.51 | |
+| the compiler compiles itself | 2.3 | 6.8 | 6.3 | includes compiling 11 MB of WebAssembly |
+| `binary-trees 20` | 3.0 | 7.8 | 3.8 | allocation and collector |
+| `closures 3000000` | 4.3 | 24.5 | 25.3 | unknown calls: `return_call_indirect` |
+| `fib 40` | 0.33 | 3.2 | 0.82 | calls that are not tail calls. gcc also inlines the recursion |
+| `ack 11` | | 1.05 | 1.15 | recursion so deep that direct functions stop again and again; 9 more runs: 5% slower |
+
+`quicksort` takes 0.7 of the time, `word-count`, `list-ops` and `bytecode` are as they were. The twelve programs of `bench/real` are the same within the noise: 1.006 on average, from 0.97 to 1.06. Most of what they call are procedures that are not known, or not recursive. The modules are 1 to 2.5% larger, the compiler 0.7%.
 
 - **Loops are good, calls are expensive.** What helps most is what the compiler does before the back end: inlining, known calls, loops in one segment, doubles without boxes.
-- The smallest program has 330 KB: 210 of code, 96 of data with descriptions, 22 of names. The compiler has 10.5 MB. With gzip they are 84 KB and 2.1 MB.
+- The smallest program has about 310 KB, the compiler 11 MB. (28 December: 330 KB, of which 210 were code, 96 data with descriptions, 22 names; with gzip 84 KB, and the compiler 2.1 MB.)
 - Engines compile lazily or in two stages; a program that runs for less than a second is mostly running slow code. Measure long enough.
 - An `i32.wrap_i64` costs nothing on x86-64. An indirect call costs a bounds check and a comparison of the signature.
 - Look at a profile before you believe anything: `node --cpu-prof`. In one test of 89 seconds, 18 were sleep in our loader, and 24 were scrypt, which is JavaScript of Gerbil's library and not ours at all.
@@ -542,7 +571,9 @@ What each finds:
 
 - **The compiler by itself, the same bytes.** Millions of objects, deep recursion, much `case-lambda`. If something is wrong with calls, closures or the collector, this fails. Do it first.
 - **The same output as with C.** Not a file with expected output, which one would adapt.
-- `collector.scm`, `threads.scm`, `memory.scm` (more memory than there is), `backtraces.scm`, `javascript.scm` (bridge, promises, answers of several threads, addresses above 2 GB), `eval.scm`, `numbers.scm`, `host.scm`, `files.scm`.
+- **Direct functions that stop everywhere.** With `TOWER_STOPS=n` in the environment of the compiler, each nth test fails that can stop one. `run.sh` does that with `tests/compiler/direct.scm`, with `deep.scm` (recursion of eight shapes, a million deep, and errors, exits and continuations down
+  there), and with programs of the fuzzer, whose modes `wasm`, `wasm-stops-n` and `r7rs-wasm-stops` need no C compiler: `tests/compiler/fuzz/fuzz.py --direct --modes wasm-stops-3` runs 1000 programs in a minute.
+- `collector.scm`, `threads.scm` (also as in a page), `memory.scm` (more memory than there is), `backtraces.scm`, `javascript.scm` (bridge, promises, answers of several threads, addresses above 2 GB), `eval.scm`, `numbers.scm`, `host.scm`, `files.scm`.
 - **Gerbil**: 500 files of its compiler and 3853 of its library, byte for byte the same as natively; and the tests of its library, with sockets, TLS and SQLite of JavaScript ([GERBIL.md](GERBIL.md)). It found what no small test has found.
 
 Test in more than one engine. V8 and SpiderMonkey agree about WebAssembly itself; they differ in all that is around it.
@@ -554,7 +585,7 @@ A new test must fail without the change. Try it: `git stash push FILE`, build, r
 **The module is invalid.** The engine names the function and an offset: `Compiling function #1234:"loop 17" failed: ... @+0x3f21`. The name is ours (names section), so look at the procedure of that name with `--ir`. Usual causes: a value left on the stack (an operation with a result used as a statement: `drop`), `i32` where `i64` is wanted, a signature that does
 not fit, a wrong count of arguments. `wasm-objdump -d` or `wasm2wat`, if you have them, show the rest; they are not needed for anything else.
 
-**A trap.** The engine's stack trace shows only the current segment and `_start`: there are no other frames, all is tail calls. Our own stack has the rest. From the loader: `sp` is not visible, but one can add a `call` to an imported function, or `(call $fatal-string (constant "here\n"))`, in the tree.
+**A trap.** The engine's stack trace shows only the current segment, `_start`, and between them direct functions if we are in one: all else is tail calls. Our own stack has the rest. From the loader: `sp` is not visible, but one can add a `call` to an imported function, or `(call $fatal-string (constant "here\n"))`, in the tree.
 
 **Wrong results after a while.** Suspect the collector. Make the first space tiny (`wasm-first-space` in `wasm-runtime.scm`: `#x20000` works, 128 KB), so that it collects much more often. No build is needed for that: copy `src/` and `lib/`, change the copy, let `build/tower-compiler` compile its `src/main.scm` with `--wasm`, and run this compiler in node. If the failure comes earlier or moves, it is a value that was not in memory when a collection happened, or an effect before a test. Then halve the program.
 
@@ -600,7 +631,7 @@ Missing, and said so at run time: other programs, signals, sockets (but by way o
 
 Ideas, roughly by what they would bring. None has been tried, but for a part of 4.
 
-1. **Fewer frames for non-tail calls** to known procedures that cannot collect, capture or switch: these could be plain calls with a result. For C this exists, as *leaves* (`src/leaves.scm`, docs/DIRECT.md): it would help `fib` and `closures` most.
+1. **Leaves**: known procedures that cannot collect, capture or switch, called with a plain call from a segment. For C this exists (`src/leaves.scm`, docs/DIRECT.md).
 2. **Static data only as roots if they can change.** Each collection goes through all of them.
 3. **Generations**, with the write barrier that the C target has.
 4. **Smaller programs**: a finer choice of what the library brings along. Descriptions and names are options already: `--small`, `--no-eval`, `--no-function-names`, `--short-backtraces`, `--backtraces` ([BACKENDS.md](BACKENDS.md#webassembly)), `--cold` ([SIDE-MODULES.md](SIDE-MODULES.md)).

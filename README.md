@@ -134,6 +134,8 @@ For programs in Scheme:
 
 - [R7RS](docs/R7RS.md): how standard Scheme is built on the core, what deviates; the extensions, `(tower threads)` and others
 - [HINTS](docs/HINTS.md): declarations and promises, `(tower declare)`
+- [VECTORS](docs/VECTORS.md): `(tower vectors)`, expressions about whole vectors of flonums
+- [VERSUS-C](docs/VERSUS-C.md): twelve small programs in Tower and in C, their times, and what the compiler does for them
 - [COMPLEX](docs/COMPLEX.md): fast complex numbers
 - [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
 
@@ -141,7 +143,7 @@ For all languages:
 
 - [REPL](docs/REPL.md): its commands, from a macro to the machine code; [DEBUGGING](docs/DEBUGGING.md): looking at running programs
 - [HOST](docs/HOST.md): calling C, and being called by it
-- [GERBIL](docs/GERBIL.md): Gerbil, a language on top of Gambit, builds itself on Tower
+- [GERBIL](docs/GERBIL.md): Gerbil, a language on top of Gambit, builds itself on Tower; its HTTP server on several cores, against Gambit's
 - [THREADS](docs/THREADS.md): who runs when, what is promised; time limits, priorities, SRFI 18 and 21, and Gambit
 - [REPLAY](docs/REPLAY.md): repeating a run; checking concurrent programs under all schedules
 
@@ -149,6 +151,7 @@ For programs in the core language:
 
 - [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors; [LIBRARY](docs/LIBRARY.md): its procedures
 - [MODULES](docs/MODULES.md): programs in several files, compiled together or separately
+- [EXTENSIONS](docs/EXTENSIONS.md): machine code that a running program loads
 - [NUMBERS](docs/NUMBERS.md): integers of any size and ratios, which are an option there
 - [REGEXP](docs/REGEXP.md): regular expressions, in linear time, compiled if they are constants
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
@@ -160,11 +163,11 @@ How Tower works:
 - [GENERATIONS](docs/GENERATIONS.md): the two garbage collectors, and which one is good for what
 - [COMPILER-LIBRARY](docs/COMPILER-LIBRARY.md): the compiler for programs: linters, passes of your own, compilers for other languages
 - [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): frames, sharing, and the design of a second IR
-- [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [DIRECT](docs/DIRECT.md): fast calls
+- [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [UNIVERSAL-BACKEND](docs/UNIVERSAL-BACKEND.md): a design, one back end for all; [DIRECT](docs/DIRECT.md): fast calls
 - [HOST-JS](docs/HOST-JS.md): calling JavaScript, from programs for WebAssembly
 - [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how programs compute with flonums, and what it costs; [EXPANDER](docs/EXPANDER.md): hygiene
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
-- [REPORT-2026-12-29](docs/REPORT-2026-12-29.md): the latest measurements against Chez, Gambit and Bigloo, and what changed; [REPORT-2026-12-27](docs/REPORT-2026-12-27.md) also has C
+- [REPORT-2026-12-30](docs/REPORT-2026-12-30.md): Gerbil's HTTP server on Tower and on Gambit; [REPORT-2026-12-29](docs/REPORT-2026-12-29.md): the latest measurements against Chez, Gambit and Bigloo, and what changed; [REPORT-2026-12-27](docs/REPORT-2026-12-27.md) also has C
 - [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
 - [CREDITS](docs/CREDITS.md): whose ideas and code are in it
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened

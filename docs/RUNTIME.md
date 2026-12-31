@@ -114,6 +114,11 @@ where they are. Every word says itself if it is a pointer, so all the collector
 needs to know about objects is their size, which their header tells (pairs have
 none: whatever does not start with a header is a pair).
 
+Buffers and vectors of numbers from 8 KB on, which have no pointers, are copied only once, to blocks for such objects; from then on they are marked where they are, as large ones are (`copy_still`).
+If less than half of what was put into such a block is alive, what is left is copied once more. They do not count for the size of the heap either (below): whoever has 100 MB of them needs no space in
+proportion, as a collection does not touch them. Gerbil's HTTP server under load has 7.5 MB alive, 4 of them in 129 buffers of its connections: with this it takes 82 to 85 MB of memory instead of 98 to 100,
+and answers no fewer requests. (Not with the generational collector, where what is old stays where it is anyway.)
+
 Processors that stop for a collection help with it. What is still to be scanned is
 represented by ranges of addresses, which the workers share when somebody has
 nothing to do. To claim an object, a worker copies it, then replaces its first word
@@ -123,6 +128,34 @@ A stack that has been captured stays in one piece, though the program returns fr
 frames that have been returned to, nor what only they refer to: it puts what is left behind the frames of the stack (`without_old_frames`). Before, a
 loop over a lazy structure could keep all of it alive, if the first collection had come in the middle of making a part of it. A stack of more than half a block,
 and those of threads that wait, are left as they are.
+
+**Constants** cost nothing unless they are changed. A program can change the pairs and vectors that are quoted in it, and then they may refer to the heap; but hardly any does it, and
+a large one has megabytes of them. (Strings and numbers are elsewhere, as they refer to nothing.) So a collection looks only at the pages of them that have been written (heap.c, `struct constants`).
+The generational collector has marks for that. For the copying one, a store does not say anything, and shall not: so after a collection that has found nothing in a page, the page is protected (`mprotect`). The first store there
+is a SIGSEGV, whose handler notes the page, makes it writable and goes on. That takes some 3 microseconds; to look at a page takes 0.1. Therefore a page that has been written is protected again
+only after 32 collections in which nothing in it referred to the heap: with that, no program does more than about twice the work of one that knows in advance what will be written. Nothing at all happens
+before the first collection. (After Appel and Li, 1991, and Boehm, Demers and Shenker, 1991.)
+
+Before → now, one processor, 60 million pairs made and some 180 collections, in ms: processor time of the whole program, and of the collector, the least of 9 runs by turns (load 10 to 17 of 16). The constant is a
+vector of 1200 pages.
+
+| | copying, all | its collector | generational, all | its collector |
+|---|--:|--:|--:|--:|
+| never written | 143 → 70 | 78 → 3 | 72 → 72 | 5 → 3 |
+| a number stored in each page, once | 149 → 89 | 79 → 10 | 78 → 76 | 6 → 3 |
+| a new pair stored in each page, once | 182 → 160 | 98 → 65 | 177 → 88 | 86 → 6 |
+| a number stored in each page, in every third round | 160 → 167 | 85 → 49 | 81 → 81 | 5 → 4 |
+| the same in every 33rd round | 147 → 113 | 78 → 25 | 75 → 75 | 5 → 3 |
+
+100,000 quoted lists in a program that makes 40 million pairs: 77 → 2.7 ms in the collector; none: 1.3 → 1.4.
+
+What to know about it: up to two pages for each module, at the ends of its constants, share a page with something else and are looked at each time. gdb stops at such a SIGSEGV: `handle SIGSEGV nostop noprint`.
+If a library in C sets its own handler for SIGSEGV, the next collection sees that, makes everything writable, and from then on all constants are scanned as before; a constant changed between the two is an error of that
+library's handler. A mistake in C is reported as always. The system itself would refuse to write into a protected page, but it is never asked to: it writes only into strings. The thread sanitizer cannot work with it, and then nothing
+is protected.
+
+Rejected: *to wait longer* for the next collection if there are many constants (Drew Crampsie found the problem so, and this made it four times smaller): each collection still reads all of them. *A test in each store*, whether the place is in
+the heap: four instructions in every store of every program, more than a mark. *To ask the compiler which constants can change*: any `set-car!` may get any pair.
 
 These things make copying fast (`scan_words` and `copy_list` in heap.c):
 
@@ -178,6 +211,12 @@ and at least for 4: a program that needs hardly any memory shall not take 16 MB 
 a program with some tables has alive, costs as much as allocating 4 MB. (It was 16 times until 29 December. Four benchmarks of Gerbil that carry its runtime along spent 37 to 55% of
 their time in the collector; with 64 they take 15 to 27% less, with 128 no less than that. Twelve of ecraven's programs take the same time and memory with both. At least 16 MB for all: slower, 12 MB more.)
 
+Between 1 and 64 MB alive, neither rule is good for a program that runs for long. More space means fewer collections and more memory, and the best compromise between the two is proportional to the *square root* of what is alive (Kirisame, Shenoy and Panchekha,
+[Optimal Heap Limits for Reducing Browser Memory Use](https://arxiv.org/abs/2204.10455), 2022). So for each processor it is 16 MB with 1 MB alive, 32 with 4, and 128 with 64, from where on it is twice what is alive.
+But only for those who stay: memory that is new from the system costs as much as what one collection less saves, and with this rule alone `json` of bench/real, which runs for 0.2 s, took 15% longer
+and 34 MB more. Therefore the space grows by 1 MB for each processor with each collection until it is what it should be. Then the short programs take what they took, and Gerbil's HTTP server (docs/GERBIL.md) answers
+6.5% more requests of its JSON page and 7.5% more of its file, for 29 MB more. (Measured with the rule and without it. At first it seemed to be 13%, as each collection also read 12 MB of constants for nothing; see *Code loaded while running*.)
+
 A program that needs too much memory gets an error of kind `memory` in the thread whose allocation led to
 the collection, at that place, like an interruption. There `try` can catch it, and the REPL
 starts a level. The limit is half of the memory of the machine, or `TOWER_MEMORY` in MB: that is all the
@@ -202,11 +241,13 @@ gcc make a shared object, and loads it (`runtime/c/module.c`). Library procedure
 be inlined in it, and are called directly otherwise. Everything else it shares with the running system goes through
 global variables, that is, through symbols: loading replaces the module's symbols by
 those already there; one that is new is used as it is. So compiled and evaluated procedures mix freely. The module's
-constants become part of what the collector scans.
+pairs and vectors, and the values of its symbols, become part of what the collector scans.
 
-The static data of a program is in several arrays, so that a collection looks only at what can have changed: `data` has
-pairs and vectors, all of which it scans, `symbols` the symbols, of which it scans the values, `names` strings and numbers, and
+The static data of a program or a module is in several arrays, so that a collection looks only at what can have changed: `data` has
+pairs and vectors, of which it scans the pages that have been changed, `symbols` the symbols, of which it scans the values, `names` strings and numbers, and
 `info`, a constant, the descriptions of procedures, which it never looks at. For that reason `procedure-source` returns a copy.
+(Modules had all of it in one array until 30 December, and each collection read all of it: 4 MB in a small program with a large library, 12 MB in Gerbil's HTTP server, while a few hundred KB were
+alive. Of six benchmarks of Gerbil, the three that allocate much take 12, 19 and 23% less time without that, the others the same. Of the 1 MB of pairs and vectors that was left to be read in such a program, only what has been changed is read now: see *Constants* above.)
 
 Modules ([MODULES.md](MODULES.md)) are the same thing. A shared object can contain several, and an executable, too:
 the program made from the library then ends by linking the modules it finds in its table `linked_modules`, and running

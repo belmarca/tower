@@ -399,6 +399,9 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] Large generated programs (found with Gerbil, 285,000 lines): all code at top level is one procedure, `%main` (145,000 lines of C, 81 s of gcc); part 0 holds all tables (1.5 GB of gcc, 3.3 before: docs/COMPILE-TIME.md), and the compiler keeps its 1.9 GB while gcc runs
 - [ ] `(define g h)` where h comes from another module: calls of g are still unknown there (with `--whole` they are not)
 - [x] Gerbil's expander and compiler on Tower: Gerbil builds itself, to a fixed point (docs/GERBIL.md), 28 December
+- [x] Gerbil's HTTP server on Tower, on one core and several, against Gambit (docs/GERBIL.md, bench/gerbil-httpd), 30 December
+- [ ] The rest of Gerbil's distribution: machine code for all modules, loaded by `gxi`; the library's own tests; `macro-character-port-...` for `std/parser/ebnf`
+- [ ] The slowest 1% of the answers of that server: find out whether it is the collector
 - [ ] The C is some 24 times as long as the Scheme (found with Gerbil: 6 MB, 145 MB): share paths that are now copied, shorter names, strings from a table
 - [ ] Before any port to ARM: gcc fuses a multiplication and an addition there by default. The library's low-level procedures are safe (`ROUNDED`), but the flonum results of programs may differ between machines
 
@@ -420,4 +423,6 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
   continuation that is entered twice breaks it, so none may be captured in between
 
 ## Later (the design allows for it, the user asked not to build it yet)
+- One back end for all targets: targets as data, segments in which nothing is left to decide, each primitive defined once: a design in
+  UNIVERSAL-BACKEND.md, in eight steps. The first four before any third target.
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

@@ -476,7 +476,15 @@ src/expand.scm, with `clauses-for` in src/clauses.scm, which did this for local 
 | `(biggest x 1 2)`, which loops over its list: as before | 2.7 | 2.7 |
 
 The procedure as it was written stays, for all other calls; messages and `procedure-parameters` show only that. The copies have at most 100 operations together; the C of the compiler
-grows by 0.4% (with 200: 3%). If the list is wanted for one argument already, there are no clauses. `tower --to core` shows the clauses.
+grows by 0.4% (with 200: 3%). (One thing was overlooked until 30 December: in the core `(exit 1)` then calls `exit:clause2`, and the analysis of types knew only by the name `exit` that it does not return. So
+`(if (flonum? x) x (exit 1))` could be anything, and fields of records that hold only such values were no longer raw doubles. `never-returns?` in src/places.scm.) If the list is wanted for one argument already, there are no clauses. `tower --to core` shows the clauses.
+
+## Types of records come first (30 December)
+
+After `(define table (make-table read-it))`, all that `read-it` mentions and that is defined later may be read too early, as far as the compiler can tell. Such a variable is read and tested each time, and what a
+test of a type has told is forgotten, as the variable with the type could change. But the type of a record is made of constants, and its constructor, predicate and accessors depend on nothing but the type. The program
+defines them first now (`types-first` in src/optimize.scm). In a small example, eleven tests of a type became one. It was found in our reader for Gerbil, which tested its port seven times for each character. ecraven's programs have
+no such definitions, and nine of them take the same time as before.
 
 ## Start-up of a page (30 December)
 

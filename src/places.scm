@@ -122,7 +122,7 @@
   (define fact (if (eq? (fact-of a) 'flo) 'any (fact-of a)))       ; such a field is never raw
   (define (store! fields)
     (cond ((not (and (pair? i) (fixnum? (cadr i)))) (for-each (lambda (p) (add-to-place! p 'any)) fields))
-          ((<= 1 (cadr i) (length fields)) (add-to-place! (list-ref fields (- (cadr i) 1)) fact))))     ; 0: of a vector
+          ((<= 1 (cadr i) (length fields)) (add-to-place! (list-ref fields (- (cadr i) 1)) fact))))      ; word 0 is the type, not a field
   (let ((t (and (var? type) (table-ref record-types (var-id type) #f))))
     (cond (t (store! (layout-fields t)))
           ((and searching? (not (var? type))) (for-each (lambda (t) (store! (layout-fields t))) library-layouts)))))
@@ -197,6 +197,21 @@
 
 ;; These never return: the first by what they are for, the others by R7RS, except for what the debugger does.
 (define never-return '(%trap r7:raise r7:error exit r7:exit r7:emergency-exit %exit))
+(define (never-returns? label) (one-of? label never-return))
+;; Is this one of these procedures, or a clause of one: r7:error:clause2 (src/clauses.scm)? The answers are kept, as each call asks.
+(define clause-answers (make-table))     ; label -> (name), or (#f)
+(define (one-of? label names)
+  (or (memq label names)
+      (let ((known (table-ref clause-answers label '())))
+        (define name (if (pair? known) (car known) (clause-owner label)))
+        (if (null? known) (table-set! clause-answers label (list name)))
+        (and name (memq name names)))))
+(define (clause-owner label)                ; the name of the procedure whose clause this is, or #f
+  (let* ((s (symbol->string label)) (n (string-length s)))
+    (let loop ((i 1))
+      (cond ((>= (+ i 7) n) #f)
+            ((and (char=? (string-ref s i) #\:) (string=? (substring s i (+ i 7)) ":clause")) (string->symbol (substring s 0 i)))
+            (else (loop (+ i 1)))))))
 
 ;; The type of what a call of f with these arguments returns; none: it never does.
 (define (call-fact f args)
@@ -204,7 +219,7 @@
     (if (and k searching?)
         (begin (reach! label) (for-each (lambda (p a) (add-to-place! p (fact-of a))) (notes-params k) args)))
     (if (and label (not k) searching?) (note-made-by-runtime! label))
-    (cond ((and places? (memq label never-return)) 'none)
+    (cond ((and places? label (never-returns? label)) 'none)
           (k (read-slot (notes-result k)))
           (else (fact-of-any-target f)))))
 

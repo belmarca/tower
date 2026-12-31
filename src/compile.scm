@@ -120,7 +120,7 @@
    (filter fixed-wrapper? primitive-list)))
 (define (fixed-wrapper? p)               ; of primitive-list
   (let ((name (car p)))
-    (not (or (not (cadr p)) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %uninterrupted %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
+    (not (or (not (cadr p)) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %any-order %unchecked %inlining %uninterrupted %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
              (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name))))))
 
 ;; ---- Two variables with one name ----------------------------------------------------------
@@ -221,7 +221,8 @@
                           (if steps? (expand-part "explore.scm") '())
                           (expand-part "eval.scm")
                           (if js-target? '() (expand-part "low.scm"))
-                          (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
+                          (if (target-is? 'collector 'library) (expand-part "collector.scm") '())
+                          (if wasm? (expand-part "js.scm") '())
                           (cond (js-target? '())
                                 (wasm? (if (or wasm-with-modules? wasm-side-module)
                                            (append (expand-part "modules.scm") (expand-part "modules-wasm.scm"))
@@ -412,7 +413,7 @@
       (lambda (items)
         (stage 'lowered (lower-program (remove constant-item? items))
           (lambda (procs) (finished (statics items) (improve procs (if steps? #f items) roots)
-                                   (cond (js-target? '()) (wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!)) (else '(%hash-bytes %find-symbol))))))))))      ; for system.c
+                                   (if js-target? '() (target-answer 'runtime-calls)))))))))      ; for system.c
 (define (finished statics procs low)     ; low: names of low-level procedures that must be there
   (stage 'ir (cons 'program (cons statics procs))
     (lambda (program) (append program (low-procedures-used (cddr program) low)))))

@@ -77,6 +77,8 @@ bench/spectral-norm.scm 30
 bench/word-count.scm 1000
 tests/compiler/calls.scm
 tests/compiler/exits.scm
+tests/compiler/direct.scm 20000
+tests/compiler/doubles.scm 20000
 tests/compiler/facts.scm
 tests/compiler/macro-names.scm
 tests/compiler/places.scm
@@ -91,6 +93,7 @@ tests/lib/test-macros.scm
 tests/lib/test-numbers.scm
 tests/wasm/collector.scm
 tests/wasm/rounds.scm
+tests/wasm/deep.scm 1000000
 tests/wasm/threads.scm
 tests/threads/priorities.scm
 tests/wasm/files.scm $tmp
@@ -197,6 +200,25 @@ for engine; do
     cp "$tmp/right.js" "$tmp/js.js"
     if [ -e "$tmp/threads.wasm" ] && [ ! -e "$tmp/threads.js" ]; then echo "no .js without js bodies: ok"; else echo "no .js without js bodies: FAILED"; : >"$tmp/failed"; fi
 done
+# Direct functions (docs/DIRECT.md) that stop now and then: every nth test fails that can stop one. Programs of the fuzzer, too, compared with the seed
+for n in 1 3 7; do
+    for program in direct doubles deep; do
+        [ -e "$tmp/$program.want" ] || continue
+        case $program in direct) source=tests/compiler/direct.scm size=20000 ;; doubles) source=tests/compiler/doubles.scm size=20000 ;; *) source=tests/wasm/deep.scm size=1000000 ;; esac
+        TOWER_STOPS=$n build/tower-compiler $source --library lib/ --wasm -o "$tmp/$program-$n.wasm" || : >"$tmp/failed"
+        for engine; do
+            case $engine in *jsc) end=-- ;; *) end= ;; esac
+            { timeout 60 $engine "$loader" $end "$tmp/$program-$n.wasm" $size 2>&1; echo "status $?"; } | sed '/^Exception: Error: the program ends with status /d' >"$tmp/$program-$n.got"
+            if cmp -s "$tmp/$program.want" "$tmp/$program-$n.got"; then echo "$source, every $n. test stops, $engine: ok"
+            else echo "$source, every $n. test stops, $engine: FAILED"; diff "$tmp/$program.want" "$tmp/$program-$n.got" | head -n 10 | cut -c 1-300; : >"$tmp/failed"; fi
+        done
+    done
+done
+if command -v python3 node >/dev/null; then
+    for kind in --direct --records; do
+        python3 tests/compiler/fuzz/fuzz.py --build "$tmp/fuzz" $kind --first 0 --count 90 --batch 30 --jobs "${JOBS:-4}" --modes wasm,wasm-stops-1,wasm-stops-3,wasm-stops-7 || : >"$tmp/failed"
+    done
+fi
 # In a page nobody can sleep: the program leaves while its threads wait, and comes back.
 for engine; do
     [ "$engine" = node ] || continue
@@ -832,8 +854,9 @@ for engine; do
     case $engine in *jsc) end=-- ;; *) end= ;; esac
     again=$tmp/again.wasm command=$engine
     case $engine in *browser.py*) again=again.wasm command=$(echo "$engine" | sed "s|browser.py|& -f src -f lib -o $again=$tmp/$again|") ;; esac
-    if timeout 120 $command "$loader" $end "$tmp/tower.wasm" src/main.scm --library lib/ --wasm -o "$again" && cmp "$tmp/tower.wasm" "$tmp/again.wasm"
-    then echo "the compiler by itself, $engine: ok"; else echo "the compiler by itself, $engine: FAILED"; : >"$tmp/failed"; fi
+    status=0 start=$(date +%s); timeout 120 $command "$loader" $end "$tmp/tower.wasm" src/main.scm --library lib/ --wasm -o "$again" || status=$?
+    if [ $status = 0 ] && cmp "$tmp/tower.wasm" "$tmp/again.wasm"
+    then echo "the compiler by itself, $engine: ok"; else echo "the compiler by itself, $engine: FAILED, status $status after $(($(date +%s) - start)) s"; : >"$tmp/failed"; fi
     rm -f "$tmp/again.wasm"
 done
 

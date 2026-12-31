@@ -3,21 +3,25 @@
 C is the target that has everything. A second one, WebAssembly, is being made: see the end. This describes what another
 one would need, to keep the design honest: when a change makes a line here false, that is a cost to weigh.
 
+How the back ends should share more than they do, and what JavaScript would need: [UNIVERSAL-BACKEND.md](UNIVERSAL-BACKEND.md), a design of which the first steps are built.
+
 ## What is shared
 
 Everything up to the IR ([IR.md](IR.md)) knows nothing about C: `expand`, `optimize`,
 `lower`, `improve`, and the checker `ir-check`, which runs on every compilation. So do
-the library (`lib/`), the evaluator and the REPL. What comes after that, and is not C either, is in four files that both back ends use:
+the library (`lib/`), the evaluator and the REPL. What comes after that, and is not C either, is in files that both back ends use:
 `live.scm` (which variables does each call have to save?), `blocks.scm` (at which place of the frame?), `segments.scm` (how much space does a segment
-take, where does a procedure test for it, what does a closure say about its arguments?) and `image.scm` (static data as an array of words; for targets with memory).
+take, where does a procedure test for it, what does a closure say about its arguments?) `cut.scm` and `settle.scm` (segments, and all that is to be decided about them), and `image.scm` (static data as an array of words; for targets with memory).
 
 ## What a target provides
 
+**0. A description of itself**: seven answers in `src/target.scm`.
+
 **1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port . linkage)`,
-where `program` is what `compile-file` returns. It walks each procedure body, which
-is made of nine kinds of tail expressions, a dozen simple operations, and the
-primitives of `src/prims.scm`. What a primitive tests first is given as data in
-`src/checks.scm`; the back end only has to know how to do each test. `main.scm` chooses the generator. For modules
+where `program` is what `compile-file` returns. For each procedure it asks for `finished-segments`, and writes what stands there: a dozen
+forms, in which nothing about the program is left to find out ([LOWER-IR.md](LOWER-IR.md#settled-nothing-left-to-decide)), and one line for each of the
+primitives of `src/prims.scm`. What a primitive tests first is made a form of its own, from `src/checks.scm`; the back end only has to
+know how to do each test. `write-for-target` in `src/driver.scm` chooses the generator. For modules
 ([MODULES.md](MODULES.md)), the last argument says what else there is: none, the program is complete;
 a symbol, this is the module of that name; a list, the program needs these modules. In both cases
 global variables not defined here are found by name.
@@ -34,7 +38,8 @@ global variables not defined here are found by name.
 | `%closure-parts` and `%stack-frame`, for debuggers. A minimal version answers "unknown" | `inspect.c` |
 
 The contract for primitives, in particular what each does with wrong arguments (call
-`%trap`), is in [LANGUAGE.md](LANGUAGE.md). The tests in `tests/lib` check it.
+`%trap`), is in [LANGUAGE.md](LANGUAGE.md). The tests in `tests/lib` check it, and one table of cases, with the operands where it matters, has what
+each primitive gives on every target: [tests/targets](../tests/targets/README.md). A new back end should pass that first.
 
 **3. Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)), some thirty operations on words and memory. The C target
 needs 150 lines for them. A target without words in memory leaves them out and provides `string=?`, `string-hash`,
@@ -92,7 +97,7 @@ needs an engine. The library is compiled with each program, as with `--whole`.
 The compiler writes the bytes of the module itself: no C compiler, assembler or linker takes part. `src/backend-wasm.scm` makes trees of
 WebAssembly from the IR, `src/wasm.scm` turns them into bytes, and `src/wasm-runtime.scm` is the runtime, written as such trees. Values, objects,
 frames and continuations are those of the C target, on a stack of our own in memory; segments are functions that call each other with
-`return_call`. So the engine must have tail calls and bulk memory operations. What a program wants from the system are functions of WASI, preview 1;
+`return_call`. A recursive procedure also has a *direct function* (`src/direct-wasm.scm`, [WASM.md](WASM.md#direct-functions)), which uses ordinary calls, to a limited depth. So the engine must have tail calls, functions with two results and bulk memory operations. What a program wants from the system are functions of WASI, preview 1;
 `runtime/wasm/tower.js` provides the few that we use, in any JavaScript engine.
 
 *Memory.* The collector copies (`lib/collector.scm`, a low-level procedure; the rest is in `wasm-runtime.scm`). There are two spaces of the same

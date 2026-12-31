@@ -488,6 +488,8 @@ while [ $# -gt 0 ]; do
         --backtraces|--path-map) [ $# -gt 1 ] || fail "$1 needs a value"
             options="$options $1 $2"; shift ;;
         --whole) whole=1 ;;
+        --extension) extension=1 ;;
+        --extensible) link="$link -rdynamic -Wl,--gc-keep-exported" ;;    # what an extension calls must be there, and have a name
         --wasm) wasm=1 ;;
         --with-modules) host=1; options="$options $1" ;;     # docs/MODULES.md
         --loadable-module) loadable=1; options="$options $1" ;;
@@ -547,6 +549,15 @@ fi
 if [ -n "$only_c" ]; then
     check_built
     exec "$compiler" "$input" $steps $options --library "$root/lib/" ${output:+-o "$output"}
+fi
+
+if [ -n "$extension" ]; then
+    case $compiler in *r7rs) ;; *) fail "--extension is for R7RS programs, and those in Tower's own language" ;; esac
+    [ -z "$whole$debug$steps$only_c" ] || fail "--extension does not go with --whole, -g, -c or tower explore"
+    check_built
+    name=${input##*/}
+    export OPT="${OPT:--O3}" CFLAGS="$CFLAGS$define" LINK="$link $LDFLAGS"
+    exec "$compiler" --library "$root/lib/" $options --extension "$input" "${output:-${name%.*}.so}"
 fi
 
 output=${output:-a.out}

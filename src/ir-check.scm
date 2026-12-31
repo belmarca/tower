@@ -49,10 +49,10 @@
        (define (with-claim x s scope) (if (and x (claimed-value? s)) (cons (list 'flonum x) scope) scope))
        (define (returned! s scope)       ; s: an atom, or the procedure whose result this is
          (let ((k (notes-of name)))
-           (if (and k (claimed? (notes-result k)) (not (if (and (pair? s) (eq? (car s) 'known)) (or (memq (cadr s) never-return) (claimed-value? s) (never-returns? s))
+           (if (and k (claimed? (notes-result k)) (not (if (and (pair? s) (eq? (car s) 'known)) (or (never-returns? (cadr s)) (claimed-value? s) (seen-not-to-return? s))
                                                            (flonum-value? s scope))))
                (complain "said to return flonums, but returns" s))))
-       (define (never-returns? f) (let ((k (notes-of (cadr f)))) (and k (eq? (slot-fact (notes-result k)) 'none))))
+       (define (seen-not-to-return? f) (let ((k (notes-of (cadr f)))) (and k (eq? (slot-fact (notes-result k)) 'none))))
        (define (called-by-anybody label)
          (let ((k (notes-of label))) (if (and k (any claimed? (notes-params k))) (complain "a value, but its parameters are said to be flonums:" label))))
 
@@ -128,7 +128,7 @@
          (number a scope)
          (if (not (flonum-value? a scope)) (complain "a raw double, but maybe no flonum:" a where)))
        (define (computes-doubles? s scope)
-         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>= %promised-flonum))
+         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>= %promised-flonum %any-order))
              (and (memq (car s) '(+ - * %negate / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))
 
        (define (condition c scope)

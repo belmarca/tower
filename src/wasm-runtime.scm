@@ -66,7 +66,7 @@
   '(argc who high dynamic thread gambit-beat open-end chosen limit quiet alarms leaving turns polls ranked here root kept checkpoint-sp
     space spare size wanted collections live table slots known-symbols free-place free-place-end data-end symbols symbol-count
     crowded back-sp back-hp inside depth wasm-callback wasm-callbacks base idle aside held lingers descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
-(define wasm-snapshot-reset '(wish since gambit-beat-at breathed long-breath))
+(define wasm-snapshot-reset '(wish since gambit-beat-at breathed long-breath floor heap-end ceiling lacks stopped-sp stops))
 (define (wasm-packed-globals at) `((wasm-packed-at i ,at #f)))     ; the run of the static data that is not unpacked yet: see wasm-pack.scm
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
 (define (wasm-cold-globals record) `((wasm-profile i ,record #f)))
@@ -115,6 +115,7 @@
     (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0) (checkpoint-sp i 0)            ; threads
     (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0) (live i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
+    (floor i 0) (heap-end i 0) (ceiling i 0) (lacks i 0) (stopped-sp i 0) (stops i 0)         ; direct functions: src/direct-wasm.scm
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (not (js-bridged?)) '()
           '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (wasm-callback i 0) (wasm-callbacks i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L 5) (long-breath L 0) (lingers i 0)))
@@ -166,6 +167,9 @@
 (define (wasm-test-fails? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (global.get limit)))
 (define wasm-alarm '(global.set limit (i #x7FF00000)))          ; the next test fails: no space is that large, and a few more bytes do not overflow
 (define (wasm-no-room? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (i ,wasm-reserve)))
+;; Each test in a program with threads takes 16 bytes from the room (`wasm-emit-tick!'). $pause must leave room for these, too: else the function that it returns to
+;; fails again at its next test, and the program goes round for ever. Not more than wasm-reserve, as that is what $collect leaves at least.
+(define wasm-ticks 4096)
 (define (wasm-push-frame name . words)        ; name: of a function that is returned to
   `(seq (set sp (i32.sub sp (i ,(* 8 (+ 1 (length words))))))
         (i64.store 0 sp (code ,name))
@@ -388,7 +392,10 @@
      ;; A test has failed. On top of the stack is a frame that starts again what needs so many bytes. Returns into it, with that much space.
      ($pause ((sp i) (hp i) (bytes i)) "" ((f L) (now L))
        (if (i32.lt_s bytes (i 0)) ((return_call $wait-for-file sp hp (i32.sub (i -1) bytes))))
-       (if ,(if (not (js-bridged?)) (wasm-no-room? 'bytes) `(i32.or ,(wasm-no-room? 'bytes) (global.get crowded))) ((return_call $collect sp hp bytes)))
+       (if ,(if (not (js-bridged?))
+                (wasm-no-room? `(i32.add bytes (i ,wasm-ticks)))
+                `(i32.or ,(wasm-no-room? `(i32.add bytes (i ,wasm-ticks))) (global.get crowded)))
+           ((return_call $collect sp hp bytes)))
        ;; The test was one of quiet code, so it was room that was lacking. What else waits goes on waiting, for a test of other code.
        (if (global.get quiet) ((global.set quiet (i 0)) ,wasm-alarm ,(wasm-return-word '(l #x35))))
        (global.set limit (i ,wasm-reserve)) (global.set alarms (i 0))
@@ -520,6 +527,10 @@
      ;; What a function that is returned to does if its test fails.
      ($retry-return ((sp i) (hp i) (x L) (bytes i)) "" () ,(wasm-push-frame '$return-again 'x) (return_call $pause sp hp bytes))
      (segment $return-again () (set x ,(wasm-saved 1)) ,(wasm-pop-frame 1) ,(wasm-return-word 'x))
+     ;; A direct function stops behind a call that has returned x. The frame for that is at sp; this one, on top of it, returns x again.
+     ($stop-returning ((sp i) (x L)) "L" () ,(wasm-push-frame '$return-again 'x) (global.set stopped-sp sp) (return (l 4)))
+     ;; For tests: is this one of those tests that fail for no reason?
+     ($stop-now () "i" () (global.set stops (i32.add (global.get stops) (i 1))) (return (i32.eqz (i32.rem_u (global.get stops) (i ,(or stop-often? 1))))))
      ;; The same for a function whose arguments are in `more'; slot: its number, as a fixnum. For others see `wasm-retry-function' in backend-wasm.scm.
      ($retry-general ((sp i) (hp i) (self L) (slot L) (bytes i)) "" ((n i))
        (set n (i32.shl (global.get argc) (i 3)))
@@ -688,7 +699,7 @@
        ,(wasm-fill-words 'from 'hp '(l 5))
        ,(wasm-return-word 'r))
      (procedure (make-f64vector n x) ((v L) (from i))
-       ,(wasm-unless-ok (wasm-both (wasm-count-ok? 'n) (wasm-flonum-word? 'x)) (wasm-trap 'make-f64vector 'n 'x))
+       ,(wasm-unless-ok (wasm-both (wasm-count-ok? 'n) (wasm-flonum-tree? 'x)) (wasm-trap 'make-f64vector 'n 'x))
        ,(wasm-check-fits 'n)
        ,(wasm-allocate-object 'v (wasm-address 'n) (wasm-header 20 (wasm-unfix 'n)))
        (set from (i32.add ,(wasm-address 'v) (i 6)))
@@ -885,7 +896,7 @@
        (if (f64.lt x y) ((set q x) (set x y) (set y q)))   ; x is the larger one
        (set q (f64.div (d 1.) (d 0.)))
        (if (i32.or (f64.eq x q) (f64.eq y q)) ((return q)))
-       (if (f64.eq x (d 0.)) ((return x)))
+       (if (f64.eq x (d 0.)) ((return y)))                 ; 0, or a nan
        (set q (f64.div y x))
        (return (f64.mul x (f64.sqrt (f64.add (d 1.) (f64.mul q q))))))
      ($now () "L" () (drop (call clock_time_get (i 1) (l 1) (i 24))) (return (i64.load 0 (i 24))))
@@ -966,7 +977,7 @@
      (procedure (%wait-for-fd fd write? t until) ()
        ,(wasm-unless-ok (wasm-tag? 'fd 0) (wasm-trap '%wait-for-fd 'fd 'write?))
        (if (i64.lt_s fd (l 0)) (,(wasm-return-word '(l 5))))
-       (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) (i64.add (i64.shl fd (l 1)) (select (l 0) (l 8) (i64.eq write? (l 5)))) t)
+       (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) (i64.add (i64.shl fd (l 1)) (select (l 0) (l 8) (i32.or (i64.eq write? (l 5)) (i64.eqz write?)))) t)
        (if (i64.ne until (l 5)) ((call $sleep t until)))
        ,(wasm-return-word '(l #x15)))
      (procedure (%cancel-wait-for-fd fd t) ()

@@ -44,6 +44,8 @@
 
 ;;; ---------------------------------------------------------------- Buffering
 
+(define (%wait-to-read port) (if (and (%thread) (input-port-fd port)) (%wait-for (input-port-fd port) #f #f)))
+
 ;; Read more bytes after those in the buffer, keeping what is unread. Return #f
 ;; at the end of the file.
 (define (%refill! port)
@@ -52,8 +54,9 @@
       #f
       (let ((buffer (input-port-buffer port)) (pos (input-port-pos port)))
         (let ((unread (- (input-port-end port) pos)) (size (string-length buffer)))
-          ;; Slide to the start of the buffer; grow it if more than half is unread.
-          (let ((new (if (> (* 2 unread) size) (make-string (* 2 size) 0) buffer)))
+          ;; Slide to the start of the buffer. Grow it if more than half is unread; or if the last read has filled it, so that a large file
+          ;; is read in large pieces, and a small one or a terminal needs no more than at first.
+          (let ((new (if (or (> (* 2 unread) size) (and (= (input-port-end port) size) (< size 65536))) (make-string (* 2 size) 0) buffer)))
             (string-copy! new 0 buffer pos unread)
             (set-input-port-buffer! port new)
             (set-input-port-pos! port 0)

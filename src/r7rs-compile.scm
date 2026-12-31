@@ -543,6 +543,19 @@
           (if wasm-with-modules?
               (note-facts (library-mentions (append library module-theirs) (append library program) #t) (defined-names (append module-theirs program))))
           (compile-module (append library (without-definitions (defined-again theirs-elsewhere) theirs-elsewhere)) (then-exit (if (pair? module-objects) program (set-uncaught program)))))))))
+;; tower --extension: code that a running program loads. The libraries which it imports are in that program already, with all their state: for us they are what the
+;; standard library is, something to check calls and to inline. And a name that is not defined here is a variable of the program, as for `eval'.
+(define extension? #f)
+(define (compile-r7rs-extension path)
+  (set! extension? #t)
+  (set! literal-prefix (string-append "literal:" (hash-name (string-append path (read-file path))) ":"))      ; the program has its own
+  (set! warn-unbound (lambda (symbol where) (void)))
+  (expand-r7rs-file path #f
+    (lambda (library literals program exported)
+      (define assigned (filter (lambda (name) (string-prefix? "main:" (symbol-name name)))
+                               (remove (lambda (name) (memq name (defined-names program))) (delete-duplicates (assigned-names program)))))
+      (set! kept-names (defined-names program))                                         ; other extensions, and `eval', may ask for them
+      (compile-module library (append (if (null? assigned) '() `((call (global %check-assigned) (quote ,assigned)))) literals program)))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
   (compile-library-items (r7rs-library (expand-library #t))))
@@ -592,7 +605,7 @@
   (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator)
   (provide-compiler!))
 (define evaluator                        ; the procedures of lib/r7rs/environments.scm
-  (list (cons 'r7:eval r7:eval) (cons 'r7:load r7:load) (cons 'r7:environment r7:environment)
+  (list (cons 'r7:eval r7:eval) (cons 'r7:load r7:load) (cons 'r7:environment r7:environment) (cons '%check-assigned %check-assigned)
         (cons 'r7:interaction-environment r7:interaction-environment) (cons '%note-program! %note-program!)
         (cons 'r7:null-environment r7:null-environment)
         (cons 'r7:scheme-report-environment r7:scheme-report-environment)))
@@ -651,7 +664,7 @@
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
       (let* ((items (expand-program forms main))
-             (evaluates? (and (or (not (loadable-module?)) (and wasm-side-module with-eval?)) (or external-eval? (uses-eval? items))))
+             (evaluates? (and (not extension?) (or (not (loadable-module?)) (and wasm-side-module with-eval?)) (or external-eval? (uses-eval? items))))
              ;; --level small, a program in Scheme: here we know what it reaches.
              (decided (if (and no-eval-if-unused? (not gambit-program?) with-eval? (not wasm-side-module))
                           (if evaluates? (say-eval-stays (list (cons "the program" "eval"))) (set! no-eval? #t))))
@@ -682,7 +695,6 @@
                                                          (remove (lambda (name) (string-prefix? "%" (symbol-name name)))
                                                                  (delete-duplicates (defined-names items))))))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
-        (set! optional-names (if evaluates? '() (defined-names (if (or lazy? (and with-eval? no-eval?)) (append theirs items) theirs))))
         (when (and gambit-program? (not evaluates?))
           (set! items (with-class-variables items (append library-items items))))
         (when (and wasm? wasm-cold-names gambit-program?) (note-unnamed-methods! (append theirs items)))
@@ -691,11 +703,15 @@
         (if (and (eq? object-part 'gambit) (not no-eval?)) (set! module-note (what-we-contain forms items theirs main)))
         (when (loadable-module?)
           (set! module-items (split-clauses (at-run-time items))))
-        (f (%with-static-types library)
+        ;; Literals that nobody mentions are not made: the names of those that are optional, with those of the library that nobody calls.
+        (set! optional-names
+              (append (defined-names (append (%literal-table-items literal-texts) (%literal-table-items literal-keywords) (reverse literal-items)))
+                      (if evaluates? '() (defined-names (if (or lazy? (and with-eval? no-eval?)) (append theirs items) theirs)))))
+        (f (if extension? (append (%with-static-types library) theirs) (%with-static-types library))
            (append (%literal-table-items literal-texts) (%literal-table-items literal-keywords) (reverse literal-items))
            (append (%static-keyword-items) (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
                    (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '())
-                   (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
+                   (if evaluates? (list (what-we-contain forms items theirs main)) '()) (if extension? '() theirs) (split-clauses (at-run-time items)))
            (delete-duplicates (append (kept-for-others (append library theirs items))
                                       (cond ((or lazy? stubs? (null? eval-items)) '()) (else (append kept-names (standard-globals)))))))))))
 
