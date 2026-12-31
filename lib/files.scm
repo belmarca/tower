@@ -38,14 +38,14 @@
 
 ;; These are #f if there is no such file. Symbolic links are followed.
 (define (file-type path)                ; file, directory or other
-  (let ((n (%status path 0 'file-type))) (and n (vector-ref '#(file directory other) n))))
+  (let ((n (%status path 0 'file-type))) (and n (case n ((#x8000) 'file) ((#x4000) 'directory) (else 'other)))))
 (define (file-exists? path) (if (file-type path) #t #f))
-(define (file-size path) (%status path 1 'file-size))
+(define (file-size path) (%status path 2 'file-size))
 (define (file-time path)                ; of the last change: seconds since 1970, a flonum
-  (let ((t (%status path 2 'file-time))) (and t (/ t 1e6))))
+  (let ((sec (%status path 3 'file-time))) (and sec (+ sec (/ (%status path 4 'file-time) 1e9)))))
 
 (define (%status path what who)
-  (let ((n (%file-status (%check-path path who) what)))
+  (let ((n (%file-status (%check-path path who) what 1)))
     (if (or (= n -2) (= n -20))         ; ENOENT, ENOTDIR
         #f
         (%checked n "cannot find out about file:" path))))

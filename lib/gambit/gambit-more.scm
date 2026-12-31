@@ -187,7 +187,7 @@
   (or (login-name) (if (= (in-javascript?) 1) (getenv "USER" "user") (raise (make-gambit-exception 'os-exception 'procedure user-name 'arguments '() 'message #f 'code -2)))))
 (define-same (|##host-name| host-name) (|##user-name| user-name)
   (|##file-info-device| file-info-device) (|##file-info-inode| file-info-inode) (|##file-info-number-of-links| file-info-number-of-links) (|##file-info-owner| file-info-owner)
-  (|##file-info-group| file-info-group) (|##file-info-creation-time| file-info-creation-time) (|##file-info-last-change-time| file-info-last-change-time)
+  (|##file-info-group| file-info-group) (|##file-info-creation-time| file-info-creation-time) (|##file-info-last-change-time| file-info-last-change-time) (|##file-last-access-and-modification-times-set!| file-last-access-and-modification-times-set!) (|##system-version| system-version)
   (|##serial-number->object| serial-number->object) (|##object->serial-number| object->serial-number) (|##setenv| setenv))
 
 ;; ---- The rest

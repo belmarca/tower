@@ -98,14 +98,15 @@
   "                    case 10: return s.st_atim.tv_sec; default: return s.st_ctim.tv_sec; }"
   "}") (wasm ""))
 (define-host (os:file-stat (path string) (follow int) (what int)) long (c "file_stat")
-  (wasm "(let ((n (if (< what 5) (%file-status path (+ (vector-ref '#(0 0 1 2 2) what) (if (= follow 1) 0 8))) (if (= what 7) 1 0))))"      ; WASI does not tell the permissions, and we do not ask for the rest
-        "  (if (< n 0) -1"
-        "      (vector-ref (vector (vector-ref '#(#x8000 #x4000 #x2000 #xa000) (if (= what 0) n 0)) 420 n (quotient n 1000000) (* 1000 (remainder n 1000000)) n n n n n n n) what)))"))
+  (wasm "(%file-status path what follow)"))
 (host-declare (c "#include <fcntl.h>") (wasm ""))
+(define-host (os:set-file-times (path string) (asec long) (ansec int) (msec long) (mnsec int)) int
+  (c "struct timespec t[2] = {{asec, ansec}, {msec, mnsec}}; return utimensat(AT_FDCWD, path, t, 0) < 0 ? -errno : 0;")
+  (wasm "(if (and (fixnum? asec) (fixnum? ansec) (fixnum? msec) (fixnum? mnsec)) (%set-file-times path (+ (* asec 1000000) (quotient ansec 1000)) (+ (* msec 1000000) (quotient mnsec 1000))) -22)"))
 (define-host (os:make-directory (path string) (mode int)) int (c "mkdir(path, mode) ? -errno : 0") (wasm "(%change-files 2 path \"\")"))
 (define-host (os:make-file (path string) (mode int) (new int)) int       ; 0, or a negative number for the error
   (c "int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | (new ? O_EXCL : 0), mode); if (fd < 0) return -errno; close(fd); return 0;")
-  (wasm "(if (and (= new 1) (>= (%file-status path 0) 0)) -17 0)"))
+  (wasm "(if (and (= new 1) (>= (%file-status path 0 1) 0)) -17 0)"))
 (define-host (os:rename-path (from string) (to string)) int (c "rename(from, to)") (wasm "(%change-files 3 from to)"))
 (define-host (os:link-path (from string) (to string)) int (c "symlink(from, to)") (wasm "(%change-files 4 from to)"))
 (define-host (os:remove-path (path string)) int (c "remove(path)") (wasm "(let ((n (%change-files 0 path \"\"))) (if (= n 0) 0 (%change-files 1 path \"\")))"))

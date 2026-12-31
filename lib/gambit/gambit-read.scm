@@ -296,7 +296,10 @@
       (let ((x (read-item re)))
         (cond ((eq? x end-marker) (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re))
               ((eq? x none-marker) (end! (reverse l)))
-              ((eq? x dot-marker) (let ((x (|##read-datum-or-label| re))) (end! (append-reverse l x))))
+              ((eq? x dot-marker)
+               (if (null? l)            ; (. x): the symbol "." first, as Gambit reads it
+                   (loop (cons (wrap-at re (macro-readenv-filepos re) (string->symbol ".")) l))
+                   (let ((x (|##read-datum-or-label| re))) (end! (append-reverse l x)))))
               (else (loop (cons x l))))))))
 
 (define (read-text s re close)            ; what is between quotes or bars
