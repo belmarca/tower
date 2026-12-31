@@ -10,7 +10,19 @@
 # such C, compiles the compiler again, giving stage2.c, which must be the same. docs/COMPILE-TIME.md, "The development loop", has a picture.
 
 CC      = gcc
-CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
+# An option of GCC that another compiler may not have: only if this one knows it
+known   = $(shell $(CC) -Werror $(1) -E -x c /dev/null >/dev/null 2>&1 && echo $(1))
+CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter $(call known,-Wno-maybe-musttail-local-addr)
+# Segments jump to each other with `musttail': say so at once if the compiler has none
+ifneq ($(shell printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | $(CC) -std=gnu23 -Werror -S -x c - -o /dev/null >/dev/null 2>&1 && echo yes),yes)
+$(error $(CC) cannot compile Tower: it needs GCC 15, clang 18 or Apple clang 21 or later)
+endif
+# clang works from 18 on; without these (before 20) executables are three times as large and calls slower
+ifneq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
+ifeq ($(call known,-fseparate-named-sections),)
+$(warning $(CC) builds Tower, but clang 20 or later is recommended: older ones make executables three times as large)
+endif
+endif
 unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
 # Tests and compilers write a lot, and /tmp is often memory.
 export TMPDIR ?= $(CURDIR)/build/tmp
@@ -145,6 +157,9 @@ build/seed: seed/seed.c | build
 build/runtime.a: $(RUNTIME:%=build/%.o)
 	rm -f $@
 	ar rcs $@ $^
+	@# The GNU ld of some systems, as binutils 2.42 on ARM64, does not pack relative relocations, and says so at every link: then we do not ask for it
+	@if LC_ALL=C $(CC) -Wl,-z,pack-relative-relocs -shared -x c /dev/null -o build/relr.so 2>&1 | grep -q 'pack-relative-relocs ignored'; \
+	    then : >build/no-relr; else rm -f build/no-relr; fi; rm -f build/relr.so
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
