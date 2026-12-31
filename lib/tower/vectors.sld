@@ -4,6 +4,8 @@
 ;;;     (each! r (x y) (+ (* a x) y))       the same into the vector r, which may be x or y; its value is r
 ;;;     (sum (x y) (* x y))                 the sum over all places: here the dot product
 ;;;
+;;; With examples and rules: docs/VECTORS.md.
+;;;
 ;;; In place of the name of a vector there can be (name expression). All must have the same length.
 ;;;
 ;;; However long the expression is, this is one loop, and there are no vectors in between; what is not about elements, as a here, is the same for all.

@@ -347,8 +347,7 @@ Expressions about whole vectors of flonums, those of `(srfi 160 f64)`. In them t
     (each! r (x y) (+ (* a x) y))    ; the same into r, which may be x or y
     (sum (x y) (* x y))              ; the dot product, summed in any order
 
-In place of a name there can be `(name expression)`. All vectors must have the same length, or it is an error. Each of these is one loop, however long the expression, without vectors in between; what is not about elements, like `a`, is the same for all.
-It is a library of 50 lines, macros only: lib/tower/vectors.sld. It has to be imported.
+All rules, more examples, and what is fast: [VECTORS](VECTORS.md). It has to be imported.
 
 ## (tower time)
 
