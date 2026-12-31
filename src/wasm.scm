@@ -261,6 +261,13 @@
                     (loop (+ i 1))))))
             wasm-late-calls))
 
+(define (wasm-type-runs types)               ; ((n . type) ...)
+  (if (null? types) '()
+      (let ((rest (wasm-type-runs (cdr types))))
+        (if (and (pair? rest) (= (cdr (car rest)) (car types)))
+            (cons (cons (+ (car (car rest)) 1) (car types)) (cdr rest))
+            (cons (cons 1 (car types)) rest)))))
+
 ;; locals: their types, after the parameters. names: of all, or '().
 (define wasm-prologue #f)                 ; --cold-record: f -> statements that come first in it
 (define wasm-note-calls #f)               ; with --cold: f and the late calls before it was assembled
@@ -272,8 +279,10 @@
   (define spilled (if (> (wasm-parameters signature) wasm-max-parameters)
                       (list-tail (string->list (substring signature 0 (wasm-parameters signature))) wasm-max-parameters)
                       '()))
-  (wasm-put-unsigned! code (+ (length spilled) (length locals)))
-  (for-each (lambda (t) (wasm-put-byte! code 1) (wasm-put-byte! code (wasm-value-type t))) (append spilled locals))
+  ;; Locals are declared as runs, (how many, of what type): equal neighbours are one.
+  (let ((runs (wasm-type-runs (map wasm-value-type (append spilled locals)))))
+    (wasm-put-unsigned! code (length runs))
+    (for-each (lambda (run) (wasm-put-unsigned! code (car run)) (wasm-put-byte! code (cdr run))) runs))
   (set! wasm-asm-code code) (set! wasm-asm-labels '()) (set! wasm-asm-refs '())
   (set! wasm-asm-locals (map cons names (iota (length names))))
   (for-each (lambda (t i)
