@@ -241,7 +241,7 @@ run, and then nobody finds double-untested (480 programs). With them:
 | double-untested | 11 of 30, number 8 |
 | double-stopped | 2 of 30, number 24 |
 | double-boxes-lost | 2 of 30, number 11 |
-| double-dead-way | not in 120: the programs with only arithmetic had no `fixnum?`. They have now, but the hunt was not repeated; `asks` in `../doubles.scm` is such a program |
+| double-dead-way | 1 of 120, number 53, since the programs with only arithmetic ask `fixnum?`, too; none of 120 before. `asks-later` in `../doubles.scm` finds it for certain |
 
 Three more are in src/direct-wasm.scm, and run in the modes `wasm` and `wasm-stops-3`:
 

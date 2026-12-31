@@ -39,6 +39,11 @@
 ;; A test for a fixnum, and calls that pass one where flonums are meant.
 (define (asks x n) (if (fixnum? x) (+ x 1) (if (= n 0) (* x 1.) (+ (asks (* x 1.) (- n 1)) (asks (- x 1.) (- n 1))))))
 (check 'asks (list (asks 1. 3) (asks 1 3)) '(-4. 2))
+;; The same where x is a double in the function, as it computes with x before the test, and the way for fixnums does not need the word.
+(define (asks-later x n)
+  (let ((y (* x 2.)))
+    (if (fixnum? x) (- y 100.) (if (= n 0) y (+ (asks-later y (- n 1)) (asks-later (- x 1.) (- n 1)))))))
+(check 'asks-later (list (asks-later 1. 0) (asks-later 1. 1) (asks-later 1. 3) (asks-later 1 3)) '(2. 4. 16. -98.))
 (define (passes x n) (if (= n 0) (* x 1.) (+ (passes (* x 1.) (- n 1)) (passes n (- n 1)))))
 (check 'passes (list (passes 1. 1) (passes 1. 2) (passes .5 3)) '(2. 5. 11.5))
 

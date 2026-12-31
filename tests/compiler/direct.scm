@@ -158,9 +158,18 @@
     (check 'parallel (map thread-join (map (lambda (i) (spawn (lambda () (check-trees 12 5) (sum 3000 i)))) (iota 20)))
            (map (lambda (i) (+ (total 3000) i)) (iota 20)))))
 
+;; A function that is split: its rest gets a double that its head has computed. This was once passed as an integer in C.
+(define (double-for-rest x n)
+  (let ((y (* x 2.)))
+    (if (fixnum? x) (- y 100.) (if (= n 0) y (+ (double-for-rest y (- n 1)) (double-for-rest (- x 1.) (- n 1)))))))
+(define (double-in-closure k)
+  (define (h x n) (let ((y (* x 1.5))) (if (= n 0) (+ y k) (begin (h y (- n 1)) (h (- y 1.) (- n 1))))))
+  h)
+
 (for-each (lambda (n) (check-sums n) (check-lists n) (check-effects n)) '(1 10 500 1000 5000))
 (let ((n (size-argument 200000))) (check-sums n) (check-lists n) (check-effects n))
 (check-trees 16 10)
+(check 'double-for-rest (list (double-for-rest 1. 3) (double-for-rest 1 3) ((double-in-closure 10.) 1. 4)) '(16. -98. 5.40625))
 (check 'doubles-behind-effects (doubles-behind-effects 5 1e300 2) -7.)
 (check 'wide (sum-wide (wide-tree 8 1)) 2560)
 (check-threads 26)

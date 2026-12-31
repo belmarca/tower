@@ -68,6 +68,7 @@ bench/word-count.scm 1000
 tests/compiler/calls.scm
 tests/compiler/exits.scm
 tests/compiler/direct.scm 20000
+tests/compiler/doubles.scm 20000
 tests/compiler/facts.scm
 tests/compiler/macro-names.scm
 tests/compiler/places.scm
@@ -109,9 +110,9 @@ for engine; do
 done
 # Direct functions (docs/DIRECT.md) that stop now and then: every nth test fails that can stop one. Programs of the fuzzer, too, compared with the seed
 for n in 1 3 7; do
-    for program in direct deep; do
+    for program in direct doubles deep; do
         [ -e "$tmp/$program.want" ] || continue
-        case $program in direct) source=tests/compiler/direct.scm size=20000 ;; *) source=tests/wasm/deep.scm size=1000000 ;; esac
+        case $program in direct) source=tests/compiler/direct.scm size=20000 ;; doubles) source=tests/compiler/doubles.scm size=20000 ;; *) source=tests/wasm/deep.scm size=1000000 ;; esac
         TOWER_STOPS=$n build/tower-compiler $source --library lib/ --wasm -o "$tmp/$program-$n.wasm" || : >"$tmp/failed"
         for engine; do
             case $engine in *jsc) end=-- ;; *) end= ;; esac
