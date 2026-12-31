@@ -484,7 +484,7 @@
 (define (main-object shell program units exact? directory file kept)
   (define leaves (string-append directory file ".leaves"))
   (shell (library-archive exact?) "cp \"$library.leaves\" " (quoted leaves))
-  (set! library-leaves (car (read-from-string (read-file leaves))))
+  (set! library-functions (car (read-from-string (read-file leaves))))
   (shell "rm " (quoted leaves))
   (write-c program (string-append directory file ".c") (map unit-name units))
   (compile-object directory file shell kept #t))

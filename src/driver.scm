@@ -43,7 +43,7 @@
       (generate-c program port)
       (close-output-port port)
       (write-file (string-append path ".leaves")     ; for `program-linker'
-                  (with-output-to-string (lambda () (write (leaves-for-programs (remove low? (cddr program))))))))))
+                  (with-output-to-string (lambda () (write (functions-for-programs (remove low? (cddr program))))))))))
 
 ;; --to STAGE program.scm [-o file]: what there is after this stage of `stage' in src/compile.scm, without the library: as the executable gets it.
 (define (stage-writer compile-program report)

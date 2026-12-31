@@ -426,6 +426,7 @@
 (define generational? #f)
 (define (choose-collector!)
   (set! tell-calls? (and (environment-variable "TOWER_CALLS") #t))
+  (set! stop-often? (and (environment-variable "TOWER_STOPS") #t))
   (set! generational? (equal? (environment-variable "TOWER_GC") "generational"))
   (if generational? (table-set! op-templates 'store-value! '(n "STORE_VALUE_AT($1, $2)"))))
 (define (store-template template args)
@@ -510,7 +511,7 @@
               ";\n")))
   (define (object kind words)            ; words: C expressions
     (let ((n (length words)) (name (if x (var-c x) "ignored")))
-      (emit "    word " name "; " (if current-stop "WITH_HP(" "") "OBJECT(" name ", " kind ", " n ")" (if current-stop ")" "") ";")
+      (emit "    word " name "; " "OBJECT(" name ", " kind ", " n ");")
       (let loop ((i 0) (l words))
         (if (pair? l) (begin (emit " INIT(" name ", " i ", " (car l) ");") (loop (+ i 1) (cdr l)))))
       (emit "\n")))
@@ -559,10 +560,9 @@
        (else
         (case op
           ((cons) (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
-                    (emit "    word " r "; " (if current-stop "WITH_HP(" "") "CONS(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ")"
-                          (if current-stop ")" "") ";\n")))
+                    (emit "    word " r "; " "CONS(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ");\n")))
           ((%open-pair) (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
-                          (emit "    word " r "; " (if current-stop "WITH_HP(" "") "CONS(" r ", " (atom-c (car args)) ", vm.open_end)" (if current-stop ")" "") ";\n")))
+                          (emit "    word " r "; " "CONS(" r ", " (atom-c (car args)) ", vm.open_end);\n")))
           ((vector) (object "KIND_VECTOR" (map atom-c args)))
           ((%record) (object "KIND_RECORD" (map atom-c args)))
           ((%record-with-flonums)        ; the doubles are an object inside of the record
@@ -1153,7 +1153,7 @@
       (let ((s (request-entry! params tested first?)))
         (set-segment-name! s (need! entry))
         (if direct                       ; it calls other direct functions, not leaves
-            (emit-direct-procedure name label entry s params closure? (annotate-live plain)))
+            (emit-direct-procedure name label entry s params closure? (annotate-live (with-resumptions plain))))
         (if (and (not direct) (not rest?) (or (not closure?) (own-closure body))) (know-self! label s closure? body))))
     (for-each emit-segment (finished-segments label))
     (set! self-label #f) (set! self-variable #f)

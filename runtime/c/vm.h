@@ -65,7 +65,7 @@ struct processor {
     long fuel;                  /* tests to pass before the next event: see replay.c */
     int  enough;                /* what the last test found about space, whatever it found about fuel */
 #endif
-    word *floor;                /* see TRY_DIRECT */
+    word *floor, *heap_end;     /* see TRY_DIRECT */
     word direct_bytes;          /* the same */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word blamed;                /* who makes a tail call: see TAIL_CALL_1 */
@@ -584,25 +584,30 @@ static inline double complex_magnitude(double x, double y)
 ** Some procedures also become an ordinary C function d_..., which calls others
 ** with the calls of C: this is faster than segments. See docs/DIRECT.md.
 **
-**     inline word d_f(word *sp, word x)
+**     inline word d_f(word room, word x)
+**     inline value_and_hp d_g(word room, word *hp, word x)            if it, or what it calls, allocates
 **
-** Here `sp` is where our own stack would end, but nothing is written there. When
+** Here `room` says where our own stack would end: so many bytes above vm.floor. But nothing is written there. When
 ** something happens that such functions cannot do, they stop: they leave on our stack a
 ** frame that starts the current segment again, and return STOPPED. The callers see
-** this, save the frames that they did not push before, each at its `sp`, and return
+** this, save the frames that they did not push before, each at its place, and return
 ** STOPPED too. Then the segments go on as if they had come here themselves.
 **
 ** STOP_AT(segment, self, n, arguments) is for a segment that is jumped to,
 ** STOP_RETURNING(value, segment, n, saved words) for one that is returned to.
 */
 #define STOPPED  ((word)TAG_CODE)                           /* not a value */
+/* What a direct function returns that may allocate. It gets the end of the heap as a parameter, too, so this stays in registers. */
+typedef unsigned __int128 value_and_hp;                     /* a struct is in the same registers, but then GCC cannot always make a jump of a tail call */
+#define WITH_HP(v)   ((value_and_hp)(uintptr_t)hp << 64 | (v))
+#define VALUE_OF(b)  ((word)(b))
+#define HP_OF(b)     ((word *)(uintptr_t)((b) >> 64))
 
 __attribute__((cold, noinline)) word rt_stop(word *sp, segment s, word self, int n, ...);
 __attribute__((cold, noinline)) word rt_stop_returning(word *sp, word value, segment back, int n, ...);
 __attribute__((cold)) void rt_stopped(int *pause);
-#define STOP_AT(...)         return rt_stop(sp, __VA_ARGS__)
-#define STOP_RETURNING(...)  return rt_stop_returning(sp, __VA_ARGS__)
-#define LATE_FRAME(n, back)  (sp -= (n) + 1, sp[0] = CODE(back))        /* for a caller; then SAVED(i) */
+#define STACK_END(n)             word *sp = (word *)((char *)vm.floor + room) - (n)
+#define LATE_FRAME(n, back)  STACK_END((n) + 1); sp[0] = CODE(back)         /* for a caller; then SAVED(i) */
 
 /*
 ** Call a direct function from the first segment of its procedure, and return what it
@@ -621,45 +626,61 @@ __attribute__((cold)) void rt_stopped(int *pause);
 #else                                                       /* the frames of C are much larger: up to 67 times */
 # define DIRECT_BYTES   (vm.direct_bytes / 8)
 #endif
-#define DIRECT_PAUSE    1000                                /* calls */
+/* For tests: with -DSTOP_EVERY=n, each n-th test of a direct function fails, and with TOWER_STOPS in the environment of the compiler, each operation that can stop
+** one also makes such a test. So everything stops everywhere, at some time. */
+#ifdef STOP_EVERY
+# define DIRECT_PAUSE   2
+static _Thread_local unsigned tests_before_stop;
+# define STOP_NOW       UNLIKELY(++tests_before_stop % STOP_EVERY == 0)
+#else
+# define DIRECT_PAUSE   1000                                /* calls */
+# define STOP_NOW       0
+#endif
 #define DIRECT_MINIMUM  1024                                /* bytes for frames: less is not worthwhile */
 
-#define TRY_DIRECT(call)                                                  \
+#define TRY_DIRECT_(call_and_result)                                      \
     do {                                                                  \
         static int pause_;                  /* so many calls without it */ \
         int p_ = __atomic_load_n(&pause_, __ATOMIC_RELAXED);              \
-        word room_ = SPACE_LEFT / 2 & ~(word)7;    /* so there is as much for the heap */ \
-        if (room_ > DIRECT_BYTES) room_ = DIRECT_BYTES;                   \
+        word room = SPACE_LEFT / 2 & ~(word)7;     /* so there is as much for the heap */ \
+        if (room > DIRECT_BYTES) room = DIRECT_BYTES;                     \
         if (UNLIKELY(p_)) __atomic_store_n(&pause_, p_ - 1, __ATOMIC_RELAXED); \
-        else if (LIKELY((sword)room_ >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + DIRECT_MINIMUM))) { \
-            vm.floor = (word *)((char *)sp - room_);                      \
-            vm.hp = hp;                                                   \
-            word result_ = call;                                          \
-            hp = vm.hp;                                                   \
+        else if (LIKELY((sword)room >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + DIRECT_MINIMUM))) { \
+            vm.floor = (word *)((char *)sp - room);                       \
+            vm.heap_end = (word *)((char *)vm.floor - RESERVE_BYTES);     \
+            HP_IN_VM;                                                     \
+            word result_;                                                 \
+            call_and_result;                                              \
             if (LIKELY(result_ != STOPPED)) RETURN(result_);              \
+            vm.hp = hp;                                                   \
             rt_stopped(&pause_);                                          \
             sp = vm.sp;                                                   \
             RETURN(VOID);                   /* to the frame of rt_stop */ \
         }                                                                 \
     } while (0)
+#define TRY_DIRECT(call)     TRY_DIRECT_(result_ = call)
+#define TRY_DIRECT_HP(call)  TRY_DIRECT_(value_and_hp both_ = call; result_ = VALUE_OF(both_); hp = HP_OF(both_))
 
-/* The space tests of direct functions: before the first call, and before allocating. They
-** also notice interrupts, as those of segments do. */
-#define STACK_ENOUGH                                                      \
-    LIKELY((sword)((char *)sp - (char *)vm.floor) >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
-#define HEAP_ENOUGH(words)                                                \
-    LIKELY((sword)((char *)vm.floor - (char *)vm.hp) >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + (words) * sizeof(word)))
+/*
+** The tests of direct functions. STACK_LEFT: is there space for the frames of this function? That stays so until it returns, as the heap
+** does not grow beyond the floor. It also notices interrupts, as the tests of segments do; NO_INTERRUPT does only that. HEAP_LEFT does not.
+*/
+#define STACK_ENOUGH      LIKELY(!STOP_NOW && (sword)room >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
+#define HEAP_ENOUGH(words)  LIKELY(!STOP_NOW && hp + (words) <= vm.heap_end)
 #ifdef CHECK_HEAP
-# define UNTOUCHED(words)  (vm.untouched = (word)((char *)sp - (char *)vm.hp) - RESERVE_BYTES - (words) * sizeof(word), 1)
+# define UNTOUCHED(words)  (vm.untouched = (word)((char *)sp - (char *)hp) - RESERVE_BYTES - (words) * sizeof(word), 1)
 # define STACK_LEFT        (STACK_ENOUGH && UNTOUCHED(0))
 # define HEAP_LEFT(words)  (HEAP_ENOUGH(words) && UNTOUCHED(words))
+# define HP_IN_VM          (vm.hp = hp)                     /* for functions without hp */
+# define IN_DIRECT         STACK_END(0); (void)sp
+# define IN_DIRECT_NO_HP   IN_DIRECT; word *hp = vm.hp; (void)hp
 #else
 # define STACK_LEFT        STACK_ENOUGH
 # define HEAP_LEFT(words)  HEAP_ENOUGH(words)
+# define HP_IN_VM          ((void)0)
+# define IN_DIRECT         ((void)0)
+# define IN_DIRECT_NO_HP   ((void)0)
 #endif
-
-/* The end of the heap is in memory, but the macros above expect it in a variable. */
-#define WITH_HP(...)    do { word *hp = vm.hp; __VA_ARGS__; vm.hp = hp; } while (0)
 
 /* The word of a double, or else, if it needs a box, do what follows. */
 #define UNBOXED(d, ...) \
