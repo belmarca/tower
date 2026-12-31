@@ -17,7 +17,7 @@ compilers would be back ends of a shared Gerbil kernel.
 
 | Change | Where | Upstream |
 |---|---|---|
-| Correctly rounded `exp`, `log`, `expt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `sqrt`, without libm | `lib/elementary.scm` | [#2](https://github.com/belmarca/tower/pull/2), merged on 2026-12-29 |
+| Correctly rounded `exp`, `log`, `expt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `sqrt`, without libm; native Gambit mode uses C's libm, as Gambit does (`lib/gambit/gambit-libm.scm`) | `lib/elementary.scm` | [#2](https://github.com/belmarca/tower/pull/2), merged on 2026-12-29 |
 | A back end for WebAssembly that needs nothing but a JavaScript engine: `--wasm` | `src/backend-wasm.scm`, `src/wasm.scm`, `src/wasm-runtime.scm`, `runtime/wasm/tower.js` | [#3](https://github.com/belmarca/tower/pull/3), merged on 2026-12-29 |
 | `eval` finds what a library passes on under another name, and what comes from `(tower core)` | `src/r7rs-compile.scm` | [#4](https://github.com/belmarca/tower/pull/4), open |
 | JavaScript as a host: `(js "...")` bodies of `define-host`, promises, callbacks, `(tower js)` | `src/host-js.scm`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5), open |
@@ -40,7 +40,7 @@ compilers would be back ends of a shared Gerbil kernel.
 | C: a compare-and-swap whose answer is unused is still made; a table filled by several threads no longer loops for ever | `src/`, `lib/srfi/69.sld`, `lib/r7rs/data.scm` | [#9](https://github.com/belmarca/tower/pull/9), open |
 | The next collection waits for 4 times the size of the static data: much faster with large programs | `runtime/c/heap.c` | [#10](https://github.com/belmarca/tower/pull/10), open |
 | Builds with clang 18 or later, and on ARM64 Linux | `Makefile`, `bin/tower`, `runtime/c/vm.h`, `src/direct.scm` | [#11](https://github.com/belmarca/tower/pull/11), draft |
-| Native modules: `--loadable-module` compiles a shared object that a program built `--with-modules` loads, or an object to link into an executable; also in Gambit mode | `lib/modules-native.scm`, `src/r7rs-compile.scm`, `src/run.scm`, `runtime/c/module.c`, `bin/tower`, `docs/MODULES.md` | not submitted yet |
+| Native modules: `--loadable-module` compiles a shared object that a program built `--with-modules` loads, in R7RS and Gambit mode; in Gambit mode also an object to link into an executable | `lib/modules-native.scm`, `src/r7rs-compile.scm`, `src/run.scm`, `runtime/c/module.c`, `bin/tower`, `docs/MODULES.md` | not submitted yet |
 
 The states are those of 2026-12-30. #1 shows the Gambit mode and what goes with it in one diff; what is left of it when the others are merged will be split, too.
 
