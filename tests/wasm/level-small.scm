@@ -36,4 +36,18 @@
 (define other (thread-start! (make-thread (lambda () (set! done #t)))))
 (show (spin 0))
 (thread-join! other)
+;; With the level, the library's arithmetic on what is not two fixnums is done by functions of the runtime (the program's own stays
+;; inline): + as a value is the library's. The same results, the same errors. The huge and the tiny are flonums that are in a box.
+(define numbers (vector 0 7 -3 2.5 -0.5 0. 1e300 -1e-300 +inf.0 +nan.0 123456789012345678901234567890 1/3 'no "none"))
+(define (try f a b) (guard (e (#t "error")) (f a b)))
+(define (row f i j)
+  (if (< j (vector-length numbers))
+      (begin (display (try f (vector-ref numbers i) (vector-ref numbers j))) (display " ") (row f i (+ j 1)))
+      (newline)))
+(define (rows f i) (if (< i (vector-length numbers)) (begin (row f i 0) (rows f (+ i 1)))))
+(for-each (lambda (f) (rows f 0)) (list + - * / = < > <= >=))
+(define times (vector-ref (vector *) 0))
+(define (halves n) (if (= n 0) '() (cons (times n 0.5e300) (halves (- n 1)))))   ; boxes, and collections between them
+(show (length (halves 100000)) " " (car (halves 3)))
+
 (show "end")

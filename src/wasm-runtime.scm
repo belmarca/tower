@@ -186,6 +186,28 @@
 
 ;; (name ((parameter type) ...) result ((variable type) ...) statement ...). `(procedure (name parameter ...) variables statement ...)' is what
 ;; programs can call: its parameters are words, after sp, hp and self. `(segment ...)' is returned to, with the word x.
+;; Both give what is no result if an operand is no number, and the caller traps: 0, which is no flonum, or 2, which is no truth value.
+;; A sum that needs a box is put at hp, and then it is the object there: the caller moves hp. It has asked for the space.
+(define (wasm-slow-arithmetic name op)
+  `(,name ((hp i) (a L) (b L)) "L" ((x D) (y D) (w L))
+     (if (i32.eqz ,(wasm-number-word? 'a)) ((return (l 0))))
+     (if (i32.eqz ,(wasm-number-word? 'b)) ((return (l 0))))
+     (set x ,(wasm-number-value 'a))
+     (set y ,(wasm-number-value 'b))
+     (set x (,op x y))
+     (set w (i64.add (i64.rotl (i64.reinterpret_f64 x) (l 4)) (l 3)))
+     (if (i32.eqz ,(wasm-flonum-word? 'w))
+         ((i64.store 0 hp (l ,(+ 65536 (* 256 17) 13)))
+          (f64.store 8 hp x)
+          (return ,(wasm-object-at 'hp))))
+     (return w)))
+(define (wasm-slow-comparison name op)
+  `(,name ((a L) (b L)) "i" ((x D))
+     (if (i32.eqz ,(wasm-number-word? 'a)) ((return (i 2))))
+     (if (i32.eqz ,(wasm-number-word? 'b)) ((return (i 2))))
+     (set x ,(wasm-number-value 'a))
+     (return (,op x ,(wasm-number-value 'b)))))
+
 (define (wasm-make-runtime)
   (define (hand-written f)
     (case (car f)
@@ -623,6 +645,11 @@
        (if (i64.eqz a) ((return (i 0))))
        (if (i64.eq a (l -1)) ((return (i64.eq b (l (raw #x80000000 0))))))
        (return (i64.ne (i64.div_s (i64.mul a b) a) b)))
+     ;; --level small: the arm of + - * / and of = < > <= >= for operands that are no two fixnums, once instead of at every use.
+     ,@(map (lambda (name op) (wasm-slow-arithmetic name op))
+            '($slow-add $slow-subtract $slow-multiply $slow-divide) '(f64.add f64.sub f64.mul f64.div))
+     ,@(map (lambda (name op) (wasm-slow-comparison name op))
+            '($slow-equal $slow-less $slow-greater $slow-not-greater $slow-not-less) '(f64.eq f64.lt f64.gt f64.le f64.ge))
 
      ;; ---- Objects
      (procedure (make-vector n fill) ((v L) (from i))
