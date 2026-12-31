@@ -67,9 +67,11 @@ nothing native runs. `GERBIL=directory sh cli/pack.sh OUT` packs `gerbil-web` fo
 until gerbil-scheme ships them (`--runtime`, `--std` name others). `test-web.mjs`, `test-serve.mjs`, `test-serve-safety.mjs` and
 `test-serve-edits.mjs` start what it made in Chromium.
 
-A trial: `--gxc DIR` (or `GERBIL_WEB_GXC`) compiles the modules with gxc as WebAssembly (`gxc.mjs`, `gxc-driver.ss`) instead of gerbil-scheme's compiler in JavaScript: then gerbil-scheme,
-gambit-scheme and gerbil-loader are not loaded, and need not be installed. DIR is made by `../gxc/build.sh` from a built Gerbil; nothing of it is published. It gives the same code but for
-generated numbers and line layout. It does not yet build with a Gerbil that has `gerbil/compiler/js` (newer than 72a47718a): that reads Gambit's own library as std/js is compiled.
+gxc as WebAssembly (`gxc.mjs`, `gxc-driver.ss`) compiles the modules when its image is there: `--gxc DIR`, else `GERBIL_WEB_GXC`, else the package
+`gerbil-gxc` of the project. Then gerbil-scheme, gambit-scheme and gerbil-loader are not loaded, and need not be installed. With none of these, or with
+`--no-gxc`, gerbil-scheme's compiler in JavaScript compiles them. The image is made by `../gxc/build.sh` from a built Gerbil; nothing of it is
+published. Both ways give the same code but for generated numbers and line layout. It does not yet build with a Gerbil that has `gerbil/compiler/js`
+(newer than 72a47718a): that reads Gambit's own library as std/js is compiled.
 
 An error in a source file is shown as file:line:column, the line with a mark under the column, then the message, in the terminal and on the page. Lines
 and columns count from 1, the column in characters. The places are those of gerbil-scheme's LOCATE (its branch scheme-error-location): the JavaScript way

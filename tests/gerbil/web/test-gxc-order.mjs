@@ -17,9 +17,6 @@ const sources = {
     "json": `(import :std/encoding/json)\n(export #t)\n(def (round-trip s) (json->string (string->json s)))\n`,
 };
 for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(source, name + ".ss"), text);
-// Known, to be mended: on Windows, std/encoding/json does not compile: std/os/fcntl, which it imports, finds no types of the macros of
-// std/os/device ("module not found", std/os/device~0~types)
-if (process.platform === "win32") { delete sources.json; console.log("skipped on Windows: the module that imports std/encoding/json (std/os/fcntl does not compile there)"); }
 const names = Object.keys(sources);
 // every file in a folder, by its path in it
 const files = at => !fs.existsSync(at) ? [] : fs.readdirSync(at, { recursive: true }).filter(n => fs.statSync(path.join(at, n)).isFile()).sort();

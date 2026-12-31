@@ -3,11 +3,12 @@
 //
 //     node web.mjs new FOLDER
 //     node web.mjs preview [project] [-o dist] [--port N] [--host H]
-//     node web.mjs build [project] [-o dist] [--runtime DIR --std DIR]
-//     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] [--sealed] [--runtime DIR --std DIR]
+//     node web.mjs build [project] [-o dist] [--gxc DIR | --no-gxc] [--runtime DIR --std DIR]
+//     node web.mjs serve [project] [--port 8080] [--host 127.0.0.1] [--sealed] [--gxc DIR | --no-gxc] [--runtime DIR --std DIR]
 //
 // The project is a folder with index.html; its <script type="module" src="X"> is the app. What X imports of .ss files are the modules that the app
-// starts with; its other imports stay JavaScript. gerbil-scheme compiles the modules (gerbil-loader's compile, with its cache), link() of
+// starts with; its other imports stay JavaScript. gxc as WebAssembly compiles the modules when the package gerbil-gxc is installed, else
+// gerbil-scheme does (gerbil-loader's compile, with its cache); link() of
 // @mighty-gerbils/tower makes WebAssembly, and dist gets what a page needs. --runtime and --std: the sources of Gerbil's runtime (bootstrap) and std,
 // until gerbil-scheme ships their Scheme. serve: the same, then over http on this machine; a file that is saved is built again and the page reloads, and
 // an error of the build is shown in the terminal and on the page. serve makes
@@ -25,8 +26,8 @@ import { pathToFileURL } from "node:url";
 
 const usage = () => {
     console.error(`usage: gerbil-web new FOLDER
-       gerbil-web serve [project] [--port N] [--host H]
-       gerbil-web build [project] [-o dist] [--cold-list FILE] [--cold-record] [--trace-waits]
+       gerbil-web serve [project] [--port N] [--host H] [--gxc DIR | --no-gxc]
+       gerbil-web build [project] [-o dist] [--cold-list FILE] [--cold-record] [--trace-waits] [--gxc DIR | --no-gxc]
        gerbil-web preview [project] [-o dist] [--port N] [--host H]
 and, where Gerbil's sources are not in the package: --runtime DIR --std DIR`);
     process.exit(2);
@@ -34,11 +35,15 @@ and, where Gerbil's sources are not in the package: --runtime DIR --std DIR`);
 
 
 // Where a package of the project is, as node finds it from there
-function packageOf(project, name) {
+function findPackage(project, name) {
     // as the project finds it; else as we do, where the package manager keeps what gerbil-web depends on to itself
     for (const from of [path.join(project, "package.json"), import.meta.filename])
         for (const root of createRequire(from).resolve.paths(name) || [])
             if (fs.existsSync(path.join(root, name, "package.json"))) return path.join(root, name);
+}
+function packageOf(project, name) {
+    const found = findPackage(project, name);
+    if (found) return found;
     throw new Error(`gerbil web: ${name} is not installed: npm install -D ${name}`);
 }
 async function load(project, name, file) {
@@ -89,7 +94,7 @@ function digestOf(project, options, files) {
     if (options.gxc) {
         const stat = fs.statSync(path.join(options.gxc, "gxc.wasm"));
         add("gxc.wasm", `${stat.size} ${stat.mtimeMs}`);
-        for (const name of ["gxc.mjs", "gxc-driver.ss"]) add(name, read(path.join(import.meta.dirname, name)));
+        for (const name of ["gxc.mjs", "gxc-driver.ss", "gxc-paths.cjs"]) add(name, read(path.join(import.meta.dirname, name)));
     }
     for (const [name, file] of publicFiles(project)) add("public/" + name, read(file));
     for (const file of files) add(file, read(file));
@@ -124,7 +129,8 @@ function appOf(project) {
     return { page, tag: tag[0], script, entries, others };
 }
 
-// The compiler of a module to Gerbil's Scheme: gerbil-scheme's, through gerbil-loader; or with --gxc DIR, gxc as WebAssembly (gxc.mjs)
+// The compiler of a module to Gerbil's Scheme: gxc as WebAssembly (gxc.mjs), of --gxc DIR or the package gerbil-gxc; else gerbil-scheme's, through
+// gerbil-loader
 const gxcs = new Map();
 async function compilerOf(project, options) {
     if (!options.gxc) {
@@ -174,7 +180,7 @@ async function build(project, dist, options, read = new Set(), serving = false, 
     took("start");
 
     // The app's modules, and those that they import
-    const app = appOf(project), modules = {}, names = new Map(), queue = [...app.entries], seen = new Set();
+    const app = appOf(project), modules = {}, names = new Map(), ids = new Map(), queue = [...app.entries], seen = new Set();
     read.add(app.script);
     while (queue.length) {
         const file = queue.shift();
@@ -184,9 +190,10 @@ async function build(project, dist, options, read = new Set(), serving = false, 
         for (const source of [file, ...compiled.dependencies]) read.add(source);
         Object.assign(modules, compiled.scheme);
         names.set(compiled.id, file);
+        ids.set(file, compiled.id);          // two names of one file have one id
         for (const other of compiled.dependencies) if (other.endsWith(".ss") && fs.existsSync(other) && !(options.gxc && inside(options.std, other))) queue.push(other);
     }
-    const entries = app.entries.map(file => Array.from(names).find(([, f]) => f === file)[0]);
+    const entries = app.entries.map(file => ids.get(file));
     took("compile the modules");
 
     // Gerbil's own Scheme: its runtime as it lies there, and a module of std compiled when it is first asked for
@@ -459,6 +466,7 @@ for (let i = 0; i < args.length; i++) {
     else if (args[i] === "--cold-record") options.coldRecord = true;
     else if (args[i] === "--trace-waits") options.traceWaits = true;
     else if (args[i] === "--gxc") options.gxc = path.resolve(args[++i]);
+    else if (args[i] === "--no-gxc") options.noGxc = true;
     else if (args[i] === "--runtime" || args[i] === "--std") options[args[i].slice(2)] = path.resolve(args[++i]);
     else if (!command) command = args[i];
     else project = args[i];
@@ -475,8 +483,13 @@ if (command === "preview") {
     project = path.resolve(project);
     try { await preview(path.resolve(project, dist ?? "dist"), port, host); } catch (e) { console.error(e.message); process.exit(1); }
 }
-// a trial: GERBIL_WEB_GXC is --gxc for the tests
-if (!options.gxc && process.env.GERBIL_WEB_GXC) options.gxc = path.resolve(process.env.GERBIL_WEB_GXC);
+// gxc as WebAssembly compiles the modules when its image is there: --gxc DIR, else GERBIL_WEB_GXC, else the package gerbil-gxc. --no-gxc: never
+if (options.noGxc) delete options.gxc;
+else if (!options.gxc && (command === "build" || command === "serve")) {
+    const image = process.env.GERBIL_WEB_GXC || findPackage(path.resolve(project), "gerbil-gxc");
+    if (image) options.gxc = path.resolve(image);
+    else console.log("gerbil web: gerbil-gxc is not installed: compiling with gerbil-scheme, as --no-gxc does");
+}
 // gxc's image carries the sources of std and of the runtime
 if (options.gxc) {
     options.std ||= path.join(options.gxc, "std");
