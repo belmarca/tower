@@ -106,4 +106,20 @@
 (check (map flonum-only? (let ((b (roll 0))) (list (ball-x b) (ball-y b)))) '(#t #t))
 (write (roll 2)) (newline)
 
+;; A fixnum beyond 2^53 against a flonum: both as doubles, as in C.
+(define big-fixnum 9007199254740993) (set! big-fixnum 9007199254740993)
+(define big-flonum 9007199254740992.) (set! big-flonum 9007199254740992.)
+(check (list (= big-fixnum big-flonum) (> big-fixnum big-flonum) (= big-flonum big-fixnum)) '(#t #f #t))
+
+;; A continuation entered again inside a recursion that builds a list: the list returned before stays as it was.
+(define (my-map f l) (if (null? l) '() (cons (f (car l)) (my-map f (cdr l)))))
+(define again #f)
+(define returned #f)
+(define (twice)
+  (let ((l (my-map (lambda (x) (call/cc (lambda (c) (if (= x 2) (set! again c)) x))) '(1 2 3))))
+    (if returned
+        (list returned l)
+        (begin (set! returned l) (set-car! l 'changed) (again 20)))))
+(check (twice) '((changed 2 3) (1 20 3)))
+
 (finish)

@@ -127,7 +127,10 @@ class $R { constructor(f, e) { this.f = f; this.e = e; } }
 class $B { constructor(v) { this.v = v; } }
 // code, the number of arguments it takes (-1: it looks itself), the code for any number, captured values, description
 class $C { constructor(c, n, g, e) { this.c = c; this.n = n; this.g = g; this.e = e; } }
-const $nil = { $: "()" }, $void = { $: "void" }, $eof = { $: "eof" }, $open = { $: "open" };
+const $nil = { $: "()" }, $void = { $: "void" }, $eof = { $: "eof" };
+// The mark of a list whose end is still open (src/forwards.scm): a new one after each capture of the stack, so that a continuation
+// entered again does not write into a list that was returned.
+let $open = { $: "open" };
 $dyn = $nil;
 
 // Errors of operations: thrown, and the loop at the end calls %trap on top of the stack as it is. %trap does not return.
@@ -183,8 +186,8 @@ const $dsub = (a, b) => a instanceof $F && b instanceof $F ? a.v - b.v : $num($s
 const $dmul = (a, b) => a instanceof $F && b instanceof $F ? a.v * b.v : $num($mul(a, b));
 const $ddiv = (a, b) => a instanceof $F && b instanceof $F ? a.v / b.v : $num($div(a, b));
 const $eqfl = (w, d) => w instanceof $F && Object.is(w.v, d);
-// Comparisons: JavaScript compares a number with a BigInt exactly.
-const $cmp = (op, a, b) => { if (!$isnum(a) || !$isnum(b)) $trap(op, a, b); return [a instanceof $F ? a.v : a, b instanceof $F ? b.v : b]; };
+// Comparisons: JavaScript compares a number with a BigInt exactly; with a flonum, both are doubles, as in C.
+const $cmp = (op, a, b) => { if (!$isnum(a) || !$isnum(b)) $trap(op, a, b); if (a instanceof $F || b instanceof $F) return [$num(a), $num(b)]; return [a, b]; };
 const $eq = (a, b) => { if (typeof a === "number" && typeof b === "number") return a === b; const [x, y] = $cmp("=", a, b); return x == y; };
 const $lt = (a, b) => { if (typeof a === "number" && typeof b === "number") return a < b; const [x, y] = $cmp("<", a, b); return x < y; };
 const $gt = (a, b) => { if (typeof a === "number" && typeof b === "number") return a > b; const [x, y] = $cmp(">", a, b); return x > y; };
@@ -354,6 +357,7 @@ function $cut(k) {
   $S.length = x.depth + 2; $dyn = x.state;
 }
 const $continuation = () => {
+  $open = { $: "open" };
   const stack = $S.slice(), state = $dyn;
   const k = new $C(() => { $S = stack.slice(); $dyn = state; return $ret(a0); }, 1, $arity, undefined);
   k.install = () => { $S = stack.slice(); $dyn = state; };
