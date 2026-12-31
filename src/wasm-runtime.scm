@@ -55,7 +55,7 @@
 (define wasm-snapshot-saved
   '(argc who high dynamic thread gambit-beat open-end limit quiet alarms leaving turns polls ranked here root kept checkpoint-sp
     space spare size wanted collections live table slots known-symbols free-place free-place-end data-end symbols symbol-count
-    crowded back-sp back-hp inside depth base idle aside held lingers descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
+    crowded back-sp back-hp inside depth wasm-callback wasm-callbacks base idle aside held lingers descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
 (define wasm-snapshot-reset '(wish since gambit-beat-at breathed long-breath))
 (define (wasm-packed-globals at) `((wasm-packed-at i ,at #f)))     ; the run of the static data that is not unpacked yet: see wasm-pack.scm
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
@@ -107,7 +107,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (not (js-bridged?)) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L 5) (long-breath L 0) (lingers i 0)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (wasm-callback i 0) (wasm-callbacks i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L 5) (long-breath L 0) (lingers i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
     (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 
@@ -809,7 +809,7 @@
        (global.set open-end (i64.add (global.get open-end) (l 65536)))
        (i64.store 0 hp ,(wasm-header (closure-kind 1) '(l 4)))
        (set procedure ,(wasm-object-at 'hp))
-       (i64.store 8 hp (entry $continue)) (i64.store 16 hp k) (i64.store 24 hp (l 0)) (i64.store 32 hp otherwise)
+       (i64.store 8 hp (entry $continue)) (i64.store 16 hp k) (i64.store 24 hp ,(if (js-bridged?) (js-this-callback) '(l 0))) (i64.store 32 hp otherwise)
        (set hp (i32.add hp (i 40)))
        (return_call $call-1 sp hp f procedure))
      ($call-1 ((sp i) (hp i) (f L) (x L)) "" ()
@@ -821,7 +821,7 @@
        (global.set dynamic ,(wasm-field-of 'k 1))
        (return sp))
      (procedure (continue x) ()
-       ,@(if (not (js-bridged?)) '() (js-no-continuing))       ; also one made outside the callback: its stack would replace ours
+       ,@(if (not (js-bridged?)) '() (js-no-continuing 'self))  ; one made outside this callback: its stack would replace ours
        (if ,(wasm-both `(i64.ne ,(wasm-field-of 'self 4) (l 5)) `(i64.ne (global.get dynamic) ,(wasm-field-of (wasm-field-of 'self 2) 1)) `(i32.eqz (call $only-bindings (global.get dynamic) ,(wasm-field-of (wasm-field-of 'self 2) 1))))
            ((i64.store ,wasm-more-base (i 0) x) (global.set argc (i 1))
             (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
@@ -1230,7 +1230,7 @@
        (global.set dynamic ,(wasm-field-of 'self 2))
        ,(wasm-return-word 'x))
      (procedure (%call-at k f) ((to i))
-       (if (i64.eq ,(wasm-field-of 'k 1) (entry $continue)) (,@(if (not (js-bridged?)) '() (js-no-continuing)) (set to (call $install ,(wasm-field-of 'k 2))))
+       (if (i64.eq ,(wasm-field-of 'k 1) (entry $continue)) (,@(if (not (js-bridged?)) '() (js-no-continuing 'k)) (set to (call $install ,(wasm-field-of 'k 2))))
            ((set to (call $cut sp k))
             (if (i32.eqz to) (,(wasm-trap 'exit-over 'k '(l 5))))
             ,@(if (not (js-bridged?)) '() (js-left 'to))
