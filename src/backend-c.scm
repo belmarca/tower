@@ -987,7 +987,9 @@
     (segment-c home)                     ; it has its name
     (set! home-labels (cons (label-c l) home-labels))
     (emit "  " (label-c l) "_resumed:\n")
-    (for-each (lambda (x) (if (var? x) (set-var-mentioned?! x #t))) frame)
+    ;; Loaded below, also what only the code behind the loop uses, of which we have written nothing yet: captured variables, too.
+    (for-each (lambda (x) (cond ((pack? x) (for-each (lambda (e) (set-var-mentioned?! (car e) #t)) (pack-vars x))) ((var? x) (set-var-mentioned?! x #t))))
+              frame)
     (let ((before already-declared))
       (set! already-declared (append params (append-map (lambda (x) (cond ((pack? x) (map car (pack-vars x))) ((var? x) (list x)) (else '()))) frame) before))
       (enter-with params)
@@ -1027,7 +1029,7 @@
     (if clash?
         (begin
           (emit "    {")
-          (for-each (lambda (m) (emit " " (type-c (car m)) " " (var-c (car m)) "_new = "
+          (for-each (lambda (m) (emit " " (type-c (car m)) " " (var-c (car m)) "_new = "       ; a new one, with its type, also if (car m) is declared
                                       (as-variable (car m) (cadr m)) ";")) moves)
           (for-each (lambda (m) (emit " " (var-c (car m)) " = " (var-c (car m)) "_new;")) moves)
           (emit " }\n"))
