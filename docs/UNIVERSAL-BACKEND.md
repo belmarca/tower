@@ -1,6 +1,6 @@
 # One back end for all targets
 
-**A design, of 31 December 2026. Steps 1 to 3 are built** (the same day; [at the end](#built)). The sections before describe what was found then. See also [BACKENDS.md](BACKENDS.md), [LOWER-IR.md](LOWER-IR.md).
+**A design, of 31 December 2026. Steps 1 to 4 are built** (the same day; [at the end](#built)). The sections before describe what was found then. See also [BACKENDS.md](BACKENDS.md), [LOWER-IR.md](LOWER-IR.md).
 
 The aim is Gambit's: one description of what a program does, and as little as possible written for each target. If two back ends decide
 the same thing in two places, sooner or later they decide it differently.
@@ -217,7 +217,10 @@ By the owner, on 31 December: fixnums may be smaller on some targets; every targ
 **3, `src/settle.scm`**, 100 lines: tests, stores, polls as jumps, who is to blame, copies of tiny loops, for both back ends. The forms are in [LOWER-IR.md](LOWER-IR.md#settled-nothing-left-to-decide). Differences from the design above: a `goto` keeps its
 arguments, and the printer asks a shared procedure for the order of moves, as in low-level procedures these are expressions of C; and what a frame pushes stands in the `call`, not in a form of its own, so that the C has one macro for both.
 
-**How it was proved.** The old and the new compiler made C and WebAssembly from 53 programs, among them the compiler itself and both libraries. No output is byte for byte the same in C, for two reasons that were looked at: a segment made a description of itself for debuggers even if
+**4, the table of cases**: [tests/targets](../tests/targets/README.md), 204,666 cases, with answers that Python computes from the documents. It found two errors in the WebAssembly back end and one that all targets had (the magnitude of 0+nan i), and it says which
+properties an answer depends on. Open for a target with small fixnums: `wrap+` is defined modulo 2^61 only, and `symbol-hash` has 60 bits.
+
+**How 1 to 3 were proved.** The old and the new compiler made C and WebAssembly from 53 programs, among them the compiler itself and both libraries. No output is byte for byte the same in C, for two reasons that were looked at: a segment made a description of itself for debuggers even if
 nothing in it can fail, and now only if one is needed, so there are fewer of them, with other numbers; and 30 variables in the library were loaded from a frame and never used. Without the numbers, all else is identical. In WebAssembly only the second changes anything, and in two of the outputs.
 
 ## Sources
