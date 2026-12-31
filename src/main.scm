@@ -54,6 +54,7 @@
 (include "image.scm")
 (include "backend-c.scm")
 (include "direct.scm")
+(include "direct-c.scm")
 (include "counted.scm")
 (include "leaves.scm")
 (include "host-c.scm")
