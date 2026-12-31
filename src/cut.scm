@@ -122,7 +122,7 @@
 (define variants '())                    ; ((segment . an earlier one) ...)
 (define (note-variants! s key others)
   (for-each (lambda (e) (if (eq? (car e) key) (set! variants (cons (cons s (cddr e)) variants)))) others))
-(define (share-variants segments)
+(define (share-variants segments)          ; the first one stays: a direct function may have written its name (direct.scm)
   (define gone '())                      ; ((segment . the same one, which stays) ...)
   (define (stays s) (let ((e (assq s gone))) (if e (stays (cdr e)) s)))
   ;; Are a and b the same? Where they refer to themselves, we may assume that they are: if there is no difference then, there is none.
@@ -138,7 +138,7 @@
     (all-same? segment-kind segment-params segment-frame segment-rare? segment-known segment-test segment-interrupts? segment-kept segment-body segment-copies))
   (define (compare!)                     ; if two are the same, those that go there may be, too
     (let ((before gone))
-      (for-each (lambda (v) (let ((a (stays (car v))) (b (stays (cdr v)))) (if (and (not (eq? a b)) (same? a b)) (set! gone (cons (cons a b) gone))))) variants)
+      (for-each (lambda (v) (let ((a (stays (car v))) (b (stays (cdr v)))) (if (and (not (eq? a b)) (same? a b)) (set! gone (cons (if (memq b (memq a segments)) (cons b a) (cons a b)) gone))))) variants)
       (if (not (eq? gone before)) (compare!))))
   (define (redirect! t)                  ; t is ours alone, but for its operations
     (define (poll! p) (if p (set-cdr! p (stays (cdr p)))))

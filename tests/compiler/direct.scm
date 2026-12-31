@@ -56,6 +56,18 @@
 (define (nodes t) (if (pair? t) (+ 1 (nodes (car t)) (nodes (cdr t))) 0))
 (define (check-trees d times) (if (> times 0) (begin (check 'tree (nodes (make-tree d)) (- (shift-left 1 d) 1)) (check-trees d (- times 1)))))
 
+;; What is written behind the last way into a join must not be the code for stopping: there the effect was made twice.
+(define counted (vector 0))
+(define (count-nested l n)
+  (if (pair? l)
+      (let ((x (if (eq? n 'a) 0
+                   (let ((v (vector-ref (car (count-nested (cdr l) n)) 0)))
+                     (vector-set! counted 0 (+ 1 (vector-ref counted 0)))
+                     v))))
+        (cons (vector x n) (count-nested (cdr l) x)))
+      (cons (vector n) l)))
+(check 'join (list (length (count-nested (count-up 4) 7)) (vector-ref counted 0)) '(5 15))
+
 ;; ---- Effects must happen once. A flonum in the vector stops the function between two of them.
 (define (increase! v i)
   (if (< i (vector-length v))

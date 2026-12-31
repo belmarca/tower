@@ -613,6 +613,9 @@ __attribute__((cold)) void rt_stopped(int *pause);
 #else
 # define DIRECT
 #endif
+/* The head of a direct function has its short ways, and ends with a jump to the rest: see split-direct in src/direct.scm. Without always_inline, GCC puts
+   heads into only some of the calls, and tak needs nearly twice the instructions. */
+#define HEAD  inline __attribute__((always_inline))
 #define STACK_END(n)             word *sp = (word *)((char *)vm.floor + room) - (n)
 #define LATE_FRAME(n, back)  STACK_END((n) + 1); sp[0] = CODE(back)         /* for a caller; then SAVED(i) */
 

@@ -50,10 +50,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 MODES = {'plain': '', 'gc': '-DCHECK_HEAP -DBLOCK_BYTES=32768',
          'asan': '-g -fsanitize=address,undefined -DBLOCK_BYTES=32768'}
+# In these, direct functions stop at each place where they can, now and then: see STOP_EVERY in runtime/c/vm.h.
+MODES |= {f'stops-{n}': MODES['gc'] + f' -DSTOP_EVERY={n}' for n in (1, 2, 3, 7, 31)} | {'r7rs-stops': MODES['gc'] + ' -DSTOP_EVERY=5'}
 MODES |= {'whole': '', 'separate': MODES['gc'], 'run': ''}
 FILE_MODES = ('whole', 'separate', 'run')
 MODES |= {'r7rs': MODES['gc'], 'r7rs-plain': '', 'r7rs-run': '', 'r7rs-eval': '', 'r7rs-separate': MODES['gc'], 'r7rs-asan': MODES['asan']}
-R7RS_MODES = ('r7rs', 'r7rs-plain', 'r7rs-run', 'r7rs-eval', 'r7rs-separate', 'r7rs-asan')
+R7RS_MODES = ('r7rs', 'r7rs-plain', 'r7rs-run', 'r7rs-eval', 'r7rs-separate', 'r7rs-asan', 'r7rs-stops')
 ARCHIVE_MODES = ('separate', 'r7rs-separate', 'r7rs-asan')      # without --whole, the library compiled only once
 MODES |= {'exact': MODES['gc'], 'exact-run': ''}
 EXACT_MODES = ('exact', 'exact-run')
@@ -161,6 +163,8 @@ class Fuzzer:
 
     def compile(self, source, binary, mode, root=ROOT):
         env = {**os.environ, 'CFLAGS': MODES[mode], 'OPT': '-O1' if mode in ('plain', 'asan', 'r7rs-asan') else '-O0', 'JOBS': '1'}
+        if 'stops' in mode:
+            env['TOWER_STOPS'] = '1'
         options = [] if mode in ARCHIVE_MODES else ['--whole']
         status, out, err = run([root + '/bin/tower', *options, source, '-o', binary], 900, COMPILER_MEMORY, env=env)
         errors = [l for l in (out + err).decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
