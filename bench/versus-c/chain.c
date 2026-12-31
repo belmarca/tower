@@ -30,5 +30,5 @@ int main(void)
         combine(r, a, x, 0.25, y, n);
         a = dot(r, x, n) / dot(x, x, n);
     }
-    printf("%.0f.0\n", round(1e9 * a));
+    printf("%.0f.0\n", round(1e6 * a));
 }

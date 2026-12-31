@@ -13,6 +13,6 @@
   (let ((x (ramp n 0.001)) (y (ramp n -0.0005)) (r (make-f64vector n)))
     (do ((k 0 (+ k 1))
          (a 0.5 (begin (combine! r a x 0.25 y) (/ (dot r x) (dot x x)))))
-        ((= k rounds) (display (round (* 1e9 a))) (newline)))))
+        ((= k rounds) (display (round (* 1e6 a))) (newline)))))
 
 (main 1000 60000)

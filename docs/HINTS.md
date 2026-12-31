@@ -80,7 +80,7 @@ The sum of flonums depends on the order, so a loop that adds one element after t
       (do ((i 0 (+ i 1)) (s 0.0 (+ s (* (f64vector-ref x i) (f64vector-ref y i)))))
           ((= i (f64vector-length x)) s)))
 
-Then a counted loop (src/counted.scm) computes 16 sums side by side, with the vector instructions of the processor, and adds them at the end: more than three times as fast. Nothing else changes: this is no `(not safe)`,
+Then a counted loop (src/counted.scm) computes 16 sums side by side, with the vector instructions of the processor, and adds them at the end: three times as fast for the dot product of vectors of 1000 elements (24 ms, not 75, for 100000 of them). Nothing else changes: this is no `(not safe)`,
 all tests are made, and fixnums and exact numbers are computed as always. It has an effect only if all that the loop computes from one round to the next are such sums and products, and variables that grow by the same in each round;
 if the program looks at a partial sum, or stores something, the order is kept. Declared or not, the same program gives the same result on all processors.
 `sum` of `(tower vectors)`, [R7RS.md](R7RS.md#tower-vectors), has this declaration inside.
