@@ -55,6 +55,7 @@
     (limit i ,wasm-reserve) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
     (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
+    (floor i 0) (heap-end i 0) (ceiling i 0) (lacks i 0) (stopped-sp i 0) (stops i 0)         ; direct functions: src/direct-wasm.scm
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
@@ -286,6 +287,10 @@
      ;; What a function that is returned to does if its test fails.
      ($retry-return ((sp i) (hp i) (x L) (bytes i)) "" () ,(wasm-push-frame '$return-again 'x) (return_call $pause sp hp bytes))
      (segment $return-again () (set x ,(wasm-saved 1)) ,(wasm-pop-frame 1) ,(wasm-return-word 'x))
+     ;; A direct function stops behind a call that has returned x. The frame for that is at sp; this one, on top of it, returns x again.
+     ($stop-returning ((sp i) (x L)) "L" () ,(wasm-push-frame '$return-again 'x) (global.set stopped-sp sp) (return (l 4)))
+     ;; For tests: is this one of those tests that fail for no reason?
+     ($stop-now () "i" () (global.set stops (i32.add (global.get stops) (i 1))) (return (i32.eqz (i32.rem_u (global.get stops) (i ,(or stop-often? 1))))))
      ;; The same for a function whose arguments are in `more'; slot: its number, as a fixnum. For others see `wasm-retry-function' in backend-wasm.scm.
      ($retry-general ((sp i) (hp i) (self L) (slot L) (bytes i)) "" ((n i))
        (set n (i32.shl (global.get argc) (i 3)))
