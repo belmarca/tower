@@ -9,7 +9,7 @@
 (define current-stop #f)                 ; (label . used?), or #f when we are not in such a function; in a leaf: what to do
 ;; What f writes is operation s. If it can stop, src/direct.scm must have known that.
 (define (emit-that x s f)
-  (if (and stop-often? (pair? current-stop) (may-stop? x s)) (emit "    if (STOP_NOW) " (stop-c) ";\n"))
+  (if (and stop-often? (pair? current-stop) (can-fail? x s)) (emit "    if (STOP_NOW) " (stop-c) ";\n"))
   (let ((before ways-out))
     (let ((result (f)))
       (if (not (or (= before ways-out) (can-fail? x s))) (error "compiler: this operation can stop a direct function:" s))

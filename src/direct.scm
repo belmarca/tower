@@ -23,8 +23,9 @@
 (define (allocating? label) (table-ref allocating label #f))
 (define direct-size 30)                  ; operations at most. Larger ones gain nothing: GCC does not inline them, and they save more variables at each call
 
-;; Can x = s stop the function? can-fail?: because one of its tests fails, or a flonum needs a box; may-stop?: for want of space, too. This must say yes
-;; for all operations for which the back end writes a way out: `emit-that' looks at that.
+;; Can x = s stop the function? can-fail?: because one of its tests fails, or a flonum needs a box; may-stop?: for want of space, too. can-fail? must say yes
+;; for all operations for which a printer writes a way out: `emit-that' looks at that, and with TOWER_STOPS it is these that stop. What only allocates does not:
+;; `(%heap-left n)' has tested for it, maybe before an effect.
 (define (can-fail? x s)
   (if (or (not (pair? s)) (eq? (car s) 'quote)) (and (not (and x (flonum-var? x))) (> (boxes (list s)) 0))
       (and (not (memq (car s) '(proc free self %global closure-set! cell-ref)))

@@ -99,7 +99,7 @@
 
 ;; What f writes is operation s. If it can stop, src/direct.scm must have known that.
 (define (wasm-emit-that x s f)
-  (if (and stop-often? (may-stop? x s)) (wasm-out! `(if (call $stop-now) (,(wasm-stop-tree)))))
+  (if (and stop-often? (can-fail? x s)) (wasm-out! `(if (call $stop-now) (,(wasm-stop-tree)))))
   (let ((before wasm-ways-out))
     (match (check-of s) ((_ tests blame a b) (wasm-emit-check! tests blame a b)) (_ #f))
     (let ((result (f (without-tests s))))
