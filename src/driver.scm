@@ -87,6 +87,7 @@
                    (wasm? (set! wasm-output-name (or output "program")) (wasm-generate program port) (or-exit report (lambda () (js-write-file output))))
                    (native-module? (if (not output) (usage))
                                    (or-exit report (lambda () (write-loadable-module program output))))
+                   (js-target? (js-writer program port))
                    (else (generate-c program port)))
              (if (not native-module?) (close-output-port port))))
           ((and (string=? (car l) "-o") (pair? (cdr l)))
@@ -122,6 +123,15 @@
           ((and (string=? (car l) "--keep") (pair? (cdr l)))      ; a file of names, one on each line
            (set! names-to-keep (map string->symbol (remove (lambda (s) (string=? s "")) (map string-trim (string-split (read-file (cadr l)) #\newline)))))
            (loop (cddr l) input output ir?))
+          ((and (string=? (car l) "--js") js-writer)
+           (set! js-target? #t)          ; these are in lib/low.scm for the other targets
+           (for-each (lambda (p) (apply add-runtime-procedure! p))
+                     '((string=? 2) (string-hash 1) (string-copy! 5) (%find-byte 4)
+                       ;; exact numbers: lib/js-integers.scm has the rest
+                       (%integer+ 2) (%integer- 2) (%integer* 2) (%integer-quotient 2) (%integer-remainder 2) (%compare-integers 2)
+                       (%integer-gcd 2) (%integer-shift 2) (%integer-bits 3) (%bit-count 1) (%integer-length 1) (%trailing-zeros 1)
+                       (%integer-power 2) (%integer-sqrt 1) (%power-modulo 3) (%integer->string 2) (%text->integer 4) (%digit-bits 1)))
+           (loop (cdr l) input output ir?))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
           ((string=? (car l) "--steps") (set! steps? #t) (set! always-safe? #t) (for-each (lambda (p) (apply add-runtime-procedure! p)) step-procedures)
            (loop (cdr l) input output ir?))
