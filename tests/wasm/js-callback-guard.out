@@ -32,3 +32,4 @@ caught a continuation cannot be called inside a callback
 done
 waiting after that: woke
 after all: fine
+status 0
