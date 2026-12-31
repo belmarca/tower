@@ -61,14 +61,14 @@
 
 ;; Several values are one object here, as in Gambit; R7RS and the SRFIs return real ones.
 (define (one-object f) (lambda l (r7:call-with-values (lambda () (apply f l)) values)))
-(define floor/ (one-object r7:floor/))
-(define truncate/ (one-object r7:truncate/))
-(define exact-integer-sqrt (one-object r7:exact-integer-sqrt))
-(define partition (one-object r1:partition))
-(define partition! (one-object r1:partition!))
-(define split-at (one-object r1:split-at))
-(define split-at! (one-object r1:split-at!))
-(define car+cdr (one-object r1:car+cdr))
+(define floor/ (lambda l (r7:call-with-values (lambda () (apply r7:floor/ l)) values)))
+(define truncate/ (lambda l (r7:call-with-values (lambda () (apply r7:truncate/ l)) values)))
+(define exact-integer-sqrt (lambda l (r7:call-with-values (lambda () (apply r7:exact-integer-sqrt l)) values)))
+(define partition (lambda l (r7:call-with-values (lambda () (apply r1:partition l)) values)))
+(define partition! (lambda l (r7:call-with-values (lambda () (apply r1:partition! l)) values)))
+(define split-at (lambda l (r7:call-with-values (lambda () (apply r1:split-at l)) values)))
+(define split-at! (lambda l (r7:call-with-values (lambda () (apply r1:split-at! l)) values)))
+(define car+cdr (lambda l (r7:call-with-values (lambda () (apply r1:car+cdr l)) values)))
 
 ;; ---- Characters and strings
 (define string-contains |##string-contains|)
@@ -77,10 +77,10 @@
   (lambda (a b) (common-length same? (string-length a) (string-length b) (lambda (i) (string-ref a i)) (lambda (i) (string-ref b i)))))
 (define (string-suffix-by same?)
   (lambda (a b) (let ((n (string-length a)) (m (string-length b))) (common-length same? n m (lambda (i) (string-ref a (- n i 1))) (lambda (i) (string-ref b (- m i 1)))))))
-(define string-prefix-length (string-prefix-by char=?))
-(define string-prefix-length-ci (string-prefix-by char-ci=?))
-(define string-suffix-length (string-suffix-by char=?))
-(define string-suffix-length-ci (string-suffix-by char-ci=?))
+(define (string-prefix-length a b) ((string-prefix-by char=?) a b))
+(define (string-prefix-length-ci a b) ((string-prefix-by char-ci=?) a b))
+(define (string-suffix-length a b) ((string-suffix-by char=?) a b))
+(define (string-suffix-length-ci a b) ((string-suffix-by char-ci=?) a b))
 (define (string-prefix-ci? a b) (= (string-prefix-length-ci a b) (string-length a)))
 (define (string-suffix-ci? a b) (= (string-suffix-length-ci a b) (string-length a)))
 (define (string=?-hash s) (hash-of-text s))
@@ -227,25 +227,27 @@
 (define (|##port-name-set!| port f) #f)
 (define (|##tty-mode-set!| port . l) #f)
 ;; A global variable is its symbol. One can be there without a value, if somebody has made it: then ##global-var? is true, and ##global-var-ref gives #!unbound.
-(define made-variables (make-hash-table eq?))
-(define (|##make-global-var| name) (hash-table-set! made-variables name #t) name)
+(define made-variables #f)                 ; made at the first use: a program that makes no global variable has none
+(define class-variables #f)
+(define (made-variables!) (or made-variables (begin (set! made-variables (make-hash-table eq?)) made-variables)))
+(define (class-variables!) (or class-variables (begin (set! class-variables (make-hash-table eq?)) class-variables)))
+(define (|##make-global-var| name) (hash-table-set! (made-variables!) name #t) name)
 (define (|##global-var-set!| name value)
   (if (eq? name '|##thread-heartbeat!|) (set-heartbeat! value) (evaluate (list 'define name (list 'quote value))))
   (|##void|))
 (define (|##foreign?| x) (foreign? x))
 (define (|##box| x) (box x))
 ;; The variables of classes, which the compiler names here when a program looks them up without eval (with-class-variables in src/r7rs-compile.scm).
-(define class-variables (make-hash-table eq?))
-(define (%gambit-class-variable! name get) (hash-table-set! class-variables name get))
+(define (%gambit-class-variable! name get) (hash-table-set! (class-variables!) name get))
 ;; With --no-eval there is nothing to look a name up in but that table: other names are not there for ##global-var?, and ##global-var-ref
 ;; gets the error of eval.
 (cond-expand
-  (no-eval (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (if (hash-table-ref/default class-variables name #f) #t #f)))
+  (no-eval (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (and made-variables (hash-table-ref/default made-variables name #f)) (if (and class-variables (hash-table-ref/default class-variables name #f)) #t #f)))
            (define (|##global-var-ref| name)
              (cond ((eq? name '|##thread-heartbeat!|) current-heartbeat)
-                   ((hash-table-ref/default class-variables name #f) => (lambda (get) (get)))
+                   ((and class-variables (hash-table-ref/default class-variables name #f)) => (lambda (get) (get)))
                    (else (evaluate name)))))
-  (else (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
+  (else (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (and made-variables (hash-table-ref/default made-variables name #f)) (guard (x (#t #f)) (evaluate name) #t)))
         (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (guard (x (#t |#!unbound|)) (evaluate name))))))
 ;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: c-define-type makes a type of Tower for each type that a program defines, and says here how it is called.
 (define host-types '())                   ; (predicate . tags) of each

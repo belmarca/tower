@@ -130,8 +130,9 @@
   stdio-repl-channel)
 (define thread-make-repl-channel |##default-thread-make-repl-channel|)
 (define (|##thread-make-repl-channel-set!| f) (set! thread-make-repl-channel f))
-(define repl-channels (make-hash-table eq?))
+(define repl-channels #f)                   ; made at the first use
 (define (|##thread-repl-channel-get!| thread)
+  (if (not repl-channels) (set! repl-channels (make-hash-table eq?)))
   (or (hash-table-ref/default repl-channels thread #f)
       (let ((c (thread-make-repl-channel thread))) (hash-table-set! repl-channels thread c) c)))
 (define (channel) (|##thread-repl-channel-get!| (current-thread)))

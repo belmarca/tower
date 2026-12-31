@@ -7,18 +7,23 @@
 ;; A procedure that calls a function of JavaScript has it in a record that it captures: no table, so both go when the procedure does.
 (define-record-type js-called (make-js-called function) js-called? (function js-called-function))
 ;; What JavaScript holds of ours, by a number: values that it only passes on, and procedures, which it has as functions. It says when it has dropped one.
-(define held-numbers (make-hash-table eq?))
-(define held-values (make-hash-table eqv?))
-(define held-adapters (make-hash-table eqv?))
+(define held-numbers #f)                              ; made at the first use: a program that never gives anything to JavaScript has no tables
+(define held-adapters #f)
+(define held-values #f)
+(define (held-tables!)
+  (if (not held-numbers)
+      (begin (set! held-numbers (make-hash-table eq?)) (set! held-values (make-hash-table eqv?))
+             (set! held-adapters (make-hash-table eqv?)) (set! held-pinned (make-hash-table eqv?)))))
 (define held-last 0)
 ;; A number is pinned while it is on its way to JavaScript: a report that JavaScript has dropped it may be from before. No other thread runs while
 ;; hold and unpin look and change (%hold!): not a mutex, as a call from JavaScript may want them, and then no thread can switch.
-(define held-pinned (make-hash-table eqv?))         ; number -> how many times
+(define held-pinned #f)                            ; number -> how many times; made by held-tables!
 (define js-sync-used #f)                             ; is there a function that may call us during a call?
 (define-record-type scheme-box (scheme value) scheme-box? (value scheme-value))     ; (scheme x): x as it is, not converted
 
 (define (hold x)                                     ; the number of x, pinned: (unpin n) when JavaScript has it
   (%hold!)
+  (held-tables!)
   (let drop () (let ((n (js-dropped)))
                  (if (> n 0)
                      (begin (if (not (hash-table-ref/default held-pinned n #f))
@@ -32,6 +37,7 @@
     n))
 (define (unpin n)
   (%hold!)
+  (held-tables!)
   (let ((count (- (hash-table-ref/default held-pinned n 1) 1)))
     (if (= count 0) (hash-table-delete! held-pinned n) (hash-table-set! held-pinned n count)))
   (%let-go!))
@@ -192,7 +198,7 @@
         ((#\T) (let ((kind (number))) (bytes->number-vector kind (part))))
         ((#\o) (js-take (number)))
         ((#\p) (js-procedure (js-take (number))))
-        ((#\q) (hash-table-ref/default held-values (number) #f))
+        ((#\q) (held-tables!) (hash-table-ref/default held-values (number) #f))
         ((#\w) (js-wait (number) vectors))
         (else (error (text)))))      ; an error of JavaScript: its name and message, as in Gambit
     (value)))
