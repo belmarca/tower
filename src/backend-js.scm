@@ -90,6 +90,7 @@
         ((vector? d) (js-hoist (string-append "[" (js-join (map js-datum (vector->list d))) "]")))
         ((f64vector? d)
          (js-hoist (string-append "new Float64Array([" (js-join (map (lambda (i) (js-double (f64vector-ref d i))) (iota (f64vector-length d)))) "])")))
+        ((%special? d) (js-hoist (string-append "$special(" (number->string (%special-number d)) ")")))
         ((void? d) "$void")
         ((eof-object? d) "$eof")
         (else (error "JavaScript back end: a constant of an unknown kind:" d))))
