@@ -695,7 +695,8 @@
                 (let ((path (source-path (text->utf8 name) (place-of (list x)))))
                   (if (not (there? path)) (r7rs-error (string-append "there is no file " path ":") x))
                   (read-source-file path fold? (member (let ((place (place-of (list x)))) (if place (car place) source-file)) gambit-paths))))
-              names))
+              ;; Gambit's own macros, which some programs include, are procedures here.
+              (if gambit-program? (filter (lambda (name) (not (string=? (text->utf8 name) "~~lib/_gambit#.scm"))) names) names)))
 (define (include-forms fold?)            ; they stand where the word `include' does
   (lambda (x)
     (check-form (list? x) x)
@@ -716,7 +717,7 @@
 (define gambit-paths '())                ; the files that were read as Gambit reads: the program, and what it includes
 ;; What a file written for Gambit says as a whole. Where it has (declare (not safe)), its for-each is Gambit's that checks nothing: it ends at
 ;; whatever is not a pair. Renamed in place, which keeps the positions.
-(define (gambit-file forms)
+(define (gambit-file path forms)
   (define (walk x f) (if (pair? x) (begin (f x) (walk (car x) f) (walk (cdr x) f))))
   (define unsafe? #f)
   (define c? #f)
@@ -725,7 +726,13 @@
                       ((memq (car x) '(c-declare c-lambda c-define-type c-initialize)) (set! c? #t)))))
   (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each"))))))
   ;; A file with C: what its static functions and macros are called holds only in it, see lib/gambit/gambit-c.scm.
-  (if c? (cons (list (string->symbol "##c-module")) forms) forms))
+  ;; The names that c-lambda gives are numbered from a place of the file's own: modules that are compiled each by itself must not meet.
+  (if c? (cons (list (string->symbol "##c-module") (file-number path)) forms) forms))
+(define (file-number path)               ; of the name of the file, without directories
+  (let loop ((i (- (string-length path) 1)) (number 0) (weight 1))
+    (if (or (< i 0) (char=? (string-ref path i) #\/))
+        number
+        (loop (- i 1) (remainder (+ number (* weight (char->integer (string-ref path i)))) 1000000007) (remainder (* weight 131) 1000000007)))))
 (define (read-source-file path fold? . gambit)
   (let* ((gambit? (and (pair? gambit) (car gambit) #t))
          (port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
@@ -737,7 +744,7 @@
     (let loop ((forms '()))
       (if (%r7-more? reader)
           (loop (cons (%read-next reader) forms))
-          (begin (close-input-port port) (let ((forms (reverse forms))) (if gambit? (gambit-file forms) forms)))))))
+          (begin (close-input-port port) (let ((forms (reverse forms))) (if gambit? (gambit-file path forms) forms)))))))
 
 ;; 4.3.3: like `error', so these are the message and the irritants. The message starts with the place of the macro use.
 (define-r7rs-macro 'syntax-error

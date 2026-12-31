@@ -264,3 +264,6 @@ END
 (show 214 (try (lambda () (symbol? (rd "1/0")))))
 (show 215 (try (lambda () (number? (rd "1/0")))))
 (show 216 (try (lambda () (equal? (rd "[a b]") (rd "[a b]")))))
+;; A dot with nothing before it, as in a match pattern of Gerbil's parser generator.
+(show 217 (try (lambda () (let ((x '(. ->))) (list (length x) (symbol->string (car x)) (cadr x))))))
+(show 218 (try (lambda () (length (cadr (quote (a (. b) . c)))))))

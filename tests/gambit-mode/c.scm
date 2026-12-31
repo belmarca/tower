@@ -38,3 +38,21 @@
 ;; As std/ffi asks for constants: without arguments, while the module is loaded.
 (define size (##c-code "___RESULT = ___FIX(sizeof(int));"))
 (show 8 (list size ((lambda () (##c-code "___RESULT = ___FIX(3);")))))
+;; std/ffi takes a foreign object or the bytes of a bytevector for a pointer, and asks which it has.
+(c-declare "static int is_foreign(___SCMOBJ o) { return ___HD_SUBTYPE(___SUBTYPED_HEADER(o)) == ___sFOREIGN; }")
+(define foreign-argument (c-lambda (scheme-object) int "___return(is_foreign(___arg1));"))
+(show 9 (list (foreign-argument (new-cell)) (foreign-argument (make-u8vector 2 0)) (foreign-argument (make-string 1))))
+;; A program may include Gambit's own macros, which are procedures here.
+(include "~~lib/_gambit#.scm")
+(show 10 (fx+ 1 2))
+
+;; As std/ffi/pointer writes them: a pointer type where the type goes, with the C type as text.
+(c-declare "static ___SCMOBJ release_block(void *p) { free(p); return ___FIX(___NO_ERR); }")
+(define allocate (c-lambda (size_t) (pointer "void" (void*) "release_block") "___return(calloc(1, ___arg1));"))
+(define at-address (c-lambda (unsigned-int64) (pointer "void" (void*)) "___return((void *)(unsigned long)___arg1);"))
+(define address-of (c-lambda ((pointer "void" (void*))) unsigned-int64 "___return((unsigned long)___arg1);"))
+(show 11 (list (foreign? (allocate 8)) (foreign-tags (allocate 8)) (address-of (at-address 4096))))
+;; std/ffi gives a pointer another type by setting its tags.
+(define retag (c-lambda (scheme-object scheme-object) scheme-object "___FOREIGN_TAGS_FIELD(___arg1) = ___arg2; ___return(___arg1);"))
+(define make-tags (c-lambda (scheme-object) scheme-object "___return(___EXT(___make_pair)(0, ___arg1, ___NUL));"))
+(show 12 (let ((p (allocate 8))) (list (foreign-tags (retag p (make-tags 'int*))) (foreign-tags p))))
