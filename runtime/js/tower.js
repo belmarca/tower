@@ -483,6 +483,7 @@ function $run(main, trap) {
       return $host.done();
     } catch (e) {
       if ($host.ended && e && e.exited !== undefined) return $host.ended(e.exited);
+      if (e instanceof RangeError && /BigInt/.test(e.message)) e = new $T("memory", false, false);   // an integer of more bits than the engine allows
       if (!(e instanceof $T)) throw e;
       a0 = $sym(e.op); a1 = e.a; a2 = e.b; $argc = 3; f = trap;
     }

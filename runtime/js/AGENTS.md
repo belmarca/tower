@@ -59,3 +59,6 @@ are not described, so a backtrace shows none.
 `lib/r7rs/utf-8.scm`, `strings.scm`, `buffers.scm`, `data.scm` and `decimals.scm`, and it needs threads), modules, host code, the REPL and
 `eval` of modules, the debugger's view of frames and names, `lib/low.scm` for anything but `string=?`, `string-hash`,
 `string-copy!` and `%find-byte`.
+
+**Differences from C.** `eq?` of two equal large integers is `#t` (BigInts compare by value), so `case` matches them. An
+integer of more bits than the engine allows is the error "out of memory"; C computes larger ones.
