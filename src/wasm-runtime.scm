@@ -102,6 +102,9 @@
 (define (wasm-test-fails? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (global.get limit)))
 (define wasm-alarm '(global.set limit (i #x7FF00000)))          ; the next test fails: no space is that large, and a few more bytes do not overflow
 (define (wasm-no-room? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (i ,wasm-reserve)))
+;; Each test in a program with threads takes 16 bytes from the room (`wasm-emit-tick!'). $pause must leave room for these, too: else the function that it returns to
+;; fails again at its next test, and the program goes round for ever. Not more than wasm-reserve, as that is what $collect leaves at least.
+(define wasm-ticks 4096)
 (define (wasm-push-frame name . words)        ; name: of a function that is returned to
   `(seq (set sp (i32.sub sp (i ,(* 8 (+ 1 (length words))))))
         (i64.store 0 sp (code ,name))
@@ -196,7 +199,7 @@
      ;; A test has failed. On top of the stack is a frame that starts again what needs so many bytes. Returns into it, with that much space.
      ($pause ((sp i) (hp i) (bytes i)) "" ((f L) (now L))
        (if (i32.lt_s bytes (i 0)) ((return_call $wait-for-file sp hp (i32.sub (i -1) bytes))))
-       (if ,(wasm-no-room? 'bytes) ((return_call $collect sp hp bytes)))
+       (if ,(wasm-no-room? `(i32.add bytes (i ,wasm-ticks))) ((return_call $collect sp hp bytes)))
        (global.set limit (i ,wasm-reserve)) (global.set alarms (i 0))
        (if (global.get leaving) ((global.set leaving (i32.or (global.get leaving) (i 1))) ,(wasm-return-word '(l #x35))))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
