@@ -82,6 +82,16 @@
 (check 'effects (map (lambda (x) (check-count x 5)) (list 0. huge minus-zero 3)) (list '(31. 62) (list huge 62) '(31. 62) '(34. 62)))
 (check 'effects-nan (map (lambda (x) (cadr (check-count x 5))) (list infinite nan)) '(62 62))
 
+;; A result that nobody needs, before something that stops: there is no box for it.
+(define places (vector 0 'x 0))
+(define (unneeded x n i)
+  (if (< n 1) (* x 2.)
+      (begin (unneeded (+ x 1.) (- n 1) i) (unneeded (* x 3.) (- n 2) i)
+             (vector-set! places i (+ 1 (vector-ref places i)))
+             (unneeded (- x 1.) (- n 1) i))))
+(check 'unneeded (map (lambda (x) (vector-set! places 0 0) (list (unneeded x 5 0) (vector-ref places 0))) (list 7. huge)) (list '(4. 49) (list (* 2. huge) 49)))
+(check 'unneeded-error (map (lambda (i) (string? (message (lambda () (unneeded huge 3 i))))) '(1 3 a)) '(#t #t #t))
+
 ;; ---- Leaves
 (define-record point x y name)
 (define points (map (lambda (x) (make-point x (* 2. x) 'p)) (list 1. 2. huge infinite minus-zero)))

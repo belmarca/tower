@@ -717,7 +717,7 @@
           (set! current-stop outer)
           (emit " " (if boxes? (boxes-made-c) "") (return-stopped-c) "; }\n")
           (if convert? (emit "    " (declare-c x) " = FLONUM_OR_ZERO(" r ");\n"))
-          (set! returned (if double? (string-append "FLO(" r ")") r))
+          (set! returned (cond ((not double?) r) (x (string-append "FLO(" r ")")) (else "VOID")))       ; nobody needs it: no box
           (emit-direct rest)))))
     ((join) (emit-join (cadr t) (caddr t) (lambda () (emit-direct (list-ref t 4))) (lambda () (emit-direct (cadddr t)))))
     ((loop)

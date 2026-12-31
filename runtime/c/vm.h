@@ -730,7 +730,8 @@ static _Thread_local unsigned tests_before_stop;
 # define HEAP_LEFT(words)  (HEAP_ENOUGH(words) && UNTOUCHED(words))
 # define HP_IN_VM          (vm.hp = hp)                     /* for functions without hp */
 # define IN_DIRECT         STACK_END(0); (void)sp
-# define IN_DIRECT_NO_HP   IN_DIRECT; word *hp = vm.hp; (void)hp
+/* A word, no pointer: only for the tests here. Whoever makes a box with it has forgotten LATE_BOXES, and must not be compiled, as it is not without CHECK_HEAP. */
+# define IN_DIRECT_NO_HP   IN_DIRECT; word hp = (word)vm.hp; (void)hp
 #else
 # define STACK_LEFT        STACK_ENOUGH
 # define HEAP_LEFT(words)  HEAP_ENOUGH(words)
