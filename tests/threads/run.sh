@@ -30,6 +30,7 @@ fi
 "$root/bin/tower" -c "$here/cleanup.scm" -o "$tmp/cleanup.c" || exit 1
 "$root/bin/tower" -c "$here/seeing.scm" -o "$tmp/seeing.c" || exit 1
 "$root/bin/tower" -c "$here/old.scm" -o "$tmp/old.c" || exit 1
+"$root/bin/tower" -c "$here/constants.scm" -o "$tmp/constants.c" || exit 1
 "$root/bin/tower" -c "$here/fair.scm" -o "$tmp/fair.c" || exit 1
 "$root/bin/tower" -c "$here/priorities.scm" -o "$tmp/priorities.c" || exit 1
 "$root/bin/tower" -c "$here/tables.scm" -o "$tmp/tables.c" || exit 1
@@ -70,6 +71,13 @@ variant old-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" old &
 variant old-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" old &
 variant old-races "-O1 -g -fsanitize=thread" old &
 wait
+variant constants-plain -O2 constants &
+variant constants-tiny "-O2 -DBLOCK_BYTES=32768" constants &
+wait
+variant constants-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" constants &
+variant constants-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" constants &
+variant constants-races "-O1 -g -fsanitize=thread" constants &
+wait
 variant priorities-tiny "-O2 -DBLOCK_BYTES=32768" priorities &
 variant priorities-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" priorities &
 variant priorities-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" priorities &
@@ -95,9 +103,10 @@ for v in plain tiny checked addresses races ports-tiny ports-races cleanup-tiny 
     done
     echo "threads: $v done"
 done
-# Raw doubles in records that look like pointers and headers; old objects that are changed. More rounds where that is quick, as with many
+# Raw doubles in records that look like pointers and headers; old objects that are changed; constants that are. More rounds where that is quick, as with many
 # processors there are few collections.
-for v in records-plain records-tiny records-checked records-addresses records-races old-plain old-tiny old-checked old-addresses old-races; do
+for v in records-plain records-tiny records-checked records-addresses records-races old-plain old-tiny old-checked old-addresses old-races \
+    constants-plain constants-tiny constants-checked constants-addresses constants-races; do
     scale=2; case $v in *plain|*tiny) scale=10 ;; esac
     for cores in 1 3 ""; do
         if ! TOWER_CORES=$cores "$limited" 600 "$tmp/$v" $scale >"$tmp/out" 2>&1; then

@@ -85,6 +85,7 @@ static void link_module(struct module *m)
     link_words(m, m->data, m->data + m->data_size);
     link_words(m, m->info, m->info + m->info_size);
     number_host_objects(m);
+    add_constants(m->data, m->data + m->data_size);
     m->next = modules;
     __atomic_store_n(&modules, m, __ATOMIC_RELEASE);
 }
@@ -95,25 +96,13 @@ static int linked(struct module *wanted)
     return 0;
 }
 
-/* For the collector: what can refer to the heap. Not the strings and the descriptions of procedures: they were most of what it went through here
-** in each collection, 12 MB in a large program. */
-void visit_modules(void (*visit)(word *start, word *end))
-{
-    for (struct module *m = modules; m; m = m->next) {
-        visit(m->data, m->data + m->data_size);
-        visit(m->own, m->own + m->own_size);
-        visit(m->symbols, m->symbols + m->symbols_size);
-    }
-}
-
-#ifdef GENERATIONAL
-/* The values of all symbols that modules mention, their own among them. The symbols do not move. */
+/* For the collector: the values of the modules' own symbols. All others that they mention belong to somebody else, who shows them. (A symbol itself
+** never moves, unless `make-symbol' has made it.) The constants: see add_constants. */
 void visit_module_values(void (*visit)(word *))
 {
     for (struct module *m = modules; m; m = m->next)
-        for (long i = 0; i < m->symbols_size; i++) visit((word *)&SYMBOL_VALUE(m->symbols[i]));
+        for (word *s = m->own; s < m->own + m->own_size; s += 1 + SYMBOL_FIELDS) visit(s + 1);
 }
-#endif
 
 /* For inspect.c. */
 const struct code_info *find_module_code(word code)

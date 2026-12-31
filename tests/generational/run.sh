@@ -19,12 +19,14 @@ inside() {                              # command ...: run it in the copy, which
 sh "$here/own.sh" || failed=1
 
 #@ marks long
-# Old objects of all kinds, changed in all ways by several threads, in small blocks. Each collection first looks whether a mark is missing.
-for p in old records; do
-    { TOWER_GC=generational build/tower-compiler "tests/threads/$p.scm" --library lib/ -o "$tmp/$p.c" &&
+# Old objects of all kinds, changed in all ways by several threads, in small blocks; and the loops that mark a list only when they are entered.
+# Each collection first looks whether a mark is missing.
+for p in threads/old threads/records generational/lists; do
+    f=tests/$p.scm p=${p#*/}
+    { TOWER_GC=generational build/tower-compiler "$f" --library lib/ -o "$tmp/$p.c" &&
         gcc -std=gnu23 -w -O1 -DGENERATIONAL=1 -DCHECK_HEAP -DBLOCK_BYTES=65536 -Iruntime/c "$tmp/$p.c" runtime/c/*.c -o "$tmp/$p" -lm -lpthread; } &
 done; wait
-for p in old records; do for cores in 1 3 ""; do
+for p in old records lists; do for cores in 1 3 ""; do
     TOWER_CORES=$cores tests/limited-run 300 "$tmp/$p" 2 >"$tmp/out" 2>&1 || { failed=1; echo "FAILED: marks, $p, cores: ${cores:-all}"; tail -n 20 "$tmp/out"; }
 done; done
 [ $failed = 0 ] && echo "marks of the generational collector: ok"

@@ -440,6 +440,49 @@ END
 try 0 '' env TOWER_MEMORY=500 tower recursive.scm -o recursive
 try 0 '14' ./recursive
 
+#@ changed-constants
+# A collection looks only at the constants that have been changed. Here are some 100 pages of them. After the first collections only the ends of
+# them are read, which share their pages with something else; after a change of one, that page, too.
+{ echo "(define table '#("; i=0; while [ $i -lt 5000 ]; do echo "($i a (x . $i))"; i=$((i + 1)); done; echo "))"; cat <<'END'
+(define (churn n) (let loop ((i 0) (a '())) (if (< i n) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+(churn 10000000)
+(if (pair? (command-line)) (begin (set-car! (vector-ref table 2500) (list "kept")) (churn 10000000) (print (car (vector-ref table 2500)))))
+END
+} | program constants.scm
+for gc in copying generational; do
+    try 0 '' tower --gc=$gc constants.scm -o constants
+    for changed in "" yes; do
+        try 0 '' env TOWER_CORES=1 TOWER_STATS=1 ./constants $changed
+        [ -z "$changed" ] || grep -q '^(kept)' out || { failed=$((failed + 1)); echo "FAILED: a constant that was changed, $gc"; }
+        read=$(sed -n 's/^collections: \([0-9]*\),.*; \([0-9]*\) pages of constants read$/\1 \2/p' out)
+        [ "${read% *}" -gt 10 ] && [ "${read#* }" -le $((150 + 10 * ${read% *})) ] || { failed=$((failed + 1)); echo "FAILED: constants are read again and again, $gc: $read"; }
+    done
+    try 0 '' tower --gc=$gc "$root/tests/threads/constants.scm" -o constants
+    for cores in 1 3 ''; do try 0 'ok: constants that are changed' env TOWER_CORES=$cores ./constants; done
+done
+# Somebody else takes the signal: after the next collection we do without it.
+program taken.scm <<'END'
+(host-declare (c "#include <signal.h>"))
+(define-host (take!) void (c "signal(SIGSEGV, SIG_DFL)"))
+(define-macro (constant-vector n) `(quote ,(make-vector n 0)))
+(define v (constant-vector 5000))
+(define (churn n) (let loop ((i 0) (a '())) (if (< i n) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+(churn 2000000) (take!) (churn 2000000)
+(vector-set! v 2500 (list 1 2)) (churn 2000000) (print (vector-ref v 2500))
+END
+try 0 '' tower taken.scm -o taken
+try 0 '(1 2)' ./taken
+# With a mistake in C we still end as others do, and what was written gets out.
+program crash.scm <<'END'
+(define-host (crash) void (c "*(volatile int *)16 = 1"))
+(define (churn n) (let loop ((i 0) (a '())) (if (< i n) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+(churn 1000000)
+(print "before")
+(crash)
+END
+try 0 '' tower crash.scm -o crash
+( ulimit -c 0; try 139 'segmentation fault' ./crash )
+
 #@ names-in-c
 # The names of procedures in C: never the same for two symbols, as others jump to them. See procedure-c-name.
 program clashes.scm <<'END'
