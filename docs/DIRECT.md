@@ -258,6 +258,19 @@ signature (`needs-more-places?`).
 **Effects.** A leaf cannot stop after an effect. Returning a double needs no box, and neither do arithmetic on doubles and stores of raw doubles, so more procedures with effects have leaves. If a word is wanted of such a result, the
 caller makes it, with a box if need be (`LEAF_FLONUM`), and not by another call.
 
+What it gives, on 31 December, old against new (instructions of the program part by tools/count-blocks; times are the least of 15 by turns, user and system, on a machine with a load of 30 to 36, so they are rough):
+
+| | instructions | ms | |
+|---|--:|--:|---|
+| a recursion like fib with flonums, `(fibfp 35.)` | 1202M to 299M | 198 to 62 | parameter, result and what waits in frames |
+| versus-c/mandelbrot | -35.7% | 81 to 80 | a third fewer instructions, and hardly less time: why was not looked into |
+| versus-c/nbody | -9.6% | 169 to 141 | `attract!` has a leaf now: arithmetic on doubles does not stop. That `dt` is a double as well is worth 0.4% |
+| bench/mandelbrot | +3.4% | 507 to 500 | the C lost two conversions and is the same else; in two of the copies of the inner loop gcc has 20 instructions, not 19: one more copy between registers |
+| bench/matmul | +0.2% | | not looked into |
+| versus-c: stencil, numbers; bench: nbody, spectral-norm | 0 | | no such calls in their loops |
+| the 12 of bench/real | 0, but kdtree -0.5% | | |
+| ack, fib, binary-trees, nqueens, quicksort | 0, to the last one | | no flonums |
+
 How this is tested: tests/compiler/doubles.scm, also with every nth test failing, with a checked heap and tiny blocks; random programs with `--direct`, of which two in five have mostly flonums, infinities and nans among them.
 
 ## Measurements
