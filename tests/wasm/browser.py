@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """browser.py [-w] [-f file]... [-o file=ours]... browser loader.js program.wasm argument...
+browser.py -j [-w] [-f file]... [-o file=ours]... browser program.js argument...       a program of the JavaScript back end
 
 Runs a program in a page of Chromium or Firefox without a window, with -w in a worker, and prints and returns what it does: so for run.sh a browser is an engine
 like the others. -f: the program finds this file, or those of this directory; -o: a file that it writes is copied to one of ours."""
@@ -13,11 +14,13 @@ import tempfile
 import threading
 import time
 
-args, worker, files, wanted = sys.argv[1:], False, {}, {}
+args, worker, script, files, wanted = sys.argv[1:], False, False, {}, {}
 while args[0].startswith("-"):
     option = args.pop(0)
     if option == "-w":
         worker = True
+    elif option == "-j":
+        script = True
     elif option == "-f":
         place = args.pop(0)
         if os.path.isfile(place):
@@ -28,8 +31,13 @@ while args[0].startswith("-"):
     else:
         name, _, ours = args.pop(0).partition("=")
         wanted[name] = ours
-browser, loader, program = args[:3]
-setup = json.dumps({"args": args[3:], "files": sorted(files), "wanted": list(wanted), "environment": {"PATH": os.environ["PATH"]}})
+if script:                       # the program is its own loader
+    browser, loader, program, rest = args[0], args[1], args[1], args[2:]
+    call = "tower({"
+else:
+    browser, loader, program, rest = args[0], args[1], args[2], args[3:]
+    call = 'tower("/program.wasm", {'
+setup = json.dumps({"args": rest, "files": sorted(files), "wanted": list(wanted), "environment": {"PATH": os.environ["PATH"]}})
 
 # Runs in the page or in the worker, which know the same functions. Each piece of output is a request, one after the other.
 SCRIPT = """
@@ -39,12 +47,12 @@ SCRIPT = """
     const send = (path, body) => { last = last.then(() => fetch(path, { method: "POST", body })); return last; };
     try {
         for (const path of setup.files) files[path] = await (await fetch("/file" + path)).arrayBuffer();
-        const done = await tower("/program.wasm", { args: setup.args, files, environment: setup.environment, write: (fd, bytes) => { send("/output/" + fd, bytes); } });
+        const done = await %s args: setup.args, files, environment: setup.environment, write: (fd, bytes) => { send("/output/" + fd, bytes); } });
         for (const path of setup.wanted) if (done.files.has("/" + path)) send("/file/" + path, done.files.get("/" + path));
         send("/status", String(done.status));
     } catch (e) { send("/output/2", String(e && e.stack || e) + "\\n"); send("/status", "70"); }
 })();
-""" % setup
+""" % (setup, call)
 PAGE = "<!doctype html><title>Tower</title>" + ("<script>new Worker('/worker.js')</script>" if worker else "<script src='/tower.js'></script><script src='/script.js'></script>")
 finished, status = threading.Event(), 70
 

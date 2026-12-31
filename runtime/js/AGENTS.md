@@ -6,6 +6,11 @@
 `src/backend-js.scm` writes a script; `tower.js`, without its comment lines, stands at the start of it. The compiler
 reads that file from beside its library.
 
+**Hosts.** The same script runs in node, in Deno (`deno run -A prog.js`), and in pages and workers, where it only defines
+`tower(options)`, with the interface of `runtime/wasm/tower.js` (see the top of `tower.js`; files are in memory; no
+environment). The compiler puts all inside `function $program($given)`, so that each call of `tower` starts anew.
+`tests/wasm/browser.py -j chromium prog.js argument ...` runs a program in a page, with `-w` in a worker.
+
 **Control.** A procedure is a JavaScript function without parameters that returns the next one to run. Arguments are
 in `a0`..`a7` and then in `X`; the value of a return in `$v`. `$S` is our stack: a call pushes what `src/live.scm`
 says it needs, then the function that takes them. So a function is written for each place a call returns to. A join or
@@ -29,4 +34,4 @@ are not described, so a backtrace shows none.
 
 **Missing** (the program says so when it needs one): starting other programs, directories, signals, threads, exact numbers, R7RS, modules, host code, the REPL and
 `eval` of modules, the debugger's view of frames and names, `lib/low.scm` for anything but `string=?`, `string-hash`,
-`string-copy!` and `%find-byte`. Node only.
+`string-copy!` and `%find-byte`.
