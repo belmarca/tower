@@ -279,7 +279,7 @@
 (define blamed '())                      ; who, if what we write now fails: see src/settle.scm
 
 (define (trap-c op a b)
-  (if current-stop (stop-c)              ; and do it again: see direct.scm
+  (if current-stop (stop-c)              ; and do it again: see direct-c.scm
       (string-append "TRAP(" (blamed-c) ", " op ", " a ", " b ")")))
 (define (blamed-c)
   (cond ((null? blamed) (place-c this-info))
@@ -1394,8 +1394,7 @@
   (procedure-name '%trap)                ; vm.h expects them
   (procedure-name '%main)
   (for-each low-procedure-c '(%hash-bytes %find-symbol))
-  ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.
-  (find-direct-procedures! (if (or steps? count-tests?) '() (remove low? (cddr program))))
+  (find-direct-procedures! (remove low? (cddr program)))
   (find-leaves! (if (or steps? count-tests? (not leaves?)) '() (remove low? (cddr program))))
   (let* ((procs (remove low? (cddr program))) (labels (map cdr procs))
          (parts (code-parts (lambda () (emit-host-segments (if for-module? (used-host-functions program) host-functions)))

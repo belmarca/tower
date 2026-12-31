@@ -12,14 +12,14 @@ the same thing in two places, sooner or later they decide it differently.
 3. What a primitive tests, computes and blames is defined once. A target says how it does the simple steps.
 4. JavaScript does not break this. It needs a trampoline only between segments, and our segments already know how to go back to the
    runtime and to be called again. But segments with a trampoline are slow for ordinary calls (4 times, below), so for JavaScript the
-   *direct functions*, an extra of the C back end today, must become a common pass.
+   *direct functions*, then an extra of the C back end, must become a common pass. (They are now, step 5.)
 
 ## What is shared today, and what is not
 
 | | lines | |
 |---|---|---|
 | `live`, `blocks`, `cut`, `segments`, `segment-data`, `image`, `checks` | 1360 | shared by C and WebAssembly |
-| `direct`, `leaves`, `counted` | 912 | only C; they decide and write C in the same procedures |
+| `direct`, `leaves`, `counted` | 912 | only C; they decide and write C in the same procedures (since then `direct` is shared, step 5 below) |
 | `backend-c` | 1534 | |
 | `backend-wasm`, `wasm` | 1106 | |
 | the runtime: `runtime/c`; `wasm-runtime` | about 9000; 1248 | the same protocols, written twice |
@@ -210,7 +210,7 @@ By the owner, on 31 December: fixnums may be smaller on some targets; every targ
 
 ## Built
 
-**1, targets as data**: `src/target.scm`. A target answers seven questions, those that a pass asks today, and the compiler refuses one that leaves one out or answers what nobody asks. `wasm?`, `gotos?` and `host-target` are gone.
+**1, targets as data**: `src/target.scm`. A target answers a few questions, those that a pass asks today, and the compiler refuses one that leaves one out or answers what nobody asks. `wasm?`, `gotos?` and `host-target` are gone.
 
 **2, explicit tests**: `(%check (test ...) blame a b)`, made from `src/checks.scm`. One table there says under which name a failure is reported. An operation with a test and the same without one share their line in a back end's table: 23 lines less for C.
 
@@ -219,6 +219,10 @@ arguments, and the printer asks a shared procedure for the order of moves, as in
 
 **4, the table of cases**: [tests/targets](../tests/targets/README.md), 204,666 cases, with answers that Python computes from the documents. It found two errors in the WebAssembly back end and one that all targets had (the magnitude of 0+nan i), and it says which
 properties an answer depends on. Open for a target with small fixnums: `wrap+` is defined modulo 2^61 only, and `symbol-hash` has 60 bits.
+
+**5, direct functions**: `src/direct.scm` decides, `src/direct-c.scm` and `src/direct-wasm.scm` print, 190 and 330 lines. Two questions more for a target: `host-stack` (C: the runtime finds out; WebAssembly: 262144 bytes; `none`: no direct functions) and `direct-recursion` (must it branch to be worth it?). The first is in bytes and not a
+number of calls, as the design above had it: a function with 40 variables takes many times the stack of a small one, and the compiler knows which is which. The C is byte for byte the same as before for 126 programs, among them the compiler and the R7RS one. `fib` in WebAssembly takes a third of the time ([WASM.md](WASM.md#21-speed-and-size)).
+Leaves are still only for C.
 
 **How 1 to 3 were proved.** The old and the new compiler made C and WebAssembly from 53 programs, among them the compiler itself and both libraries. No output is byte for byte the same in C, for two reasons that were looked at: a segment made a description of itself for debuggers even if
 nothing in it can fail, and now only if one is needed, so there are fewer of them, with other numbers; and 30 variables in the library were loaded from a frame and never used. Without the numbers, all else is identical. In WebAssembly only the second changes anything, and in two of the outputs.

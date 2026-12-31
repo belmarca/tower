@@ -25,15 +25,15 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
       |   and inline, in the same walk         src/inline.scm
       | check                                  src/ir-check.scm        always; a mistake stops the compiler
       v
-      | leaves, direct: C functions            src/leaves.scm, src/direct.scm   only for C
+      | leaves, direct: functions of the host  src/leaves.scm (only for C), src/direct.scm
       | live, frames: what calls save          src/live.scm, src/blocks.scm
       | cut, share                             src/cut.scm, src/segments.scm
       | settle: tests, stores, who is to blame src/settle.scm, src/checks.scm
       | check                                  src/segment-data.scm    always, too
       v
     SEGMENTS, trees that refer to each other   docs/LOWER-IR.md
-      | write                                  src/backend-c.scm, src/counted.scm
-      |   or WebAssembly, and that is all     src/backend-wasm.scm
+      | write                                  src/backend-c.scm, src/counted.scm, src/direct-c.scm
+      |   or WebAssembly, and that is all     src/backend-wasm.scm, src/direct-wasm.scm
       v
     C text
       | gcc -O3; -O2 for the library           nearly all of the time is spent here

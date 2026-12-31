@@ -48,6 +48,7 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `r7rs`, `r7rs-plain`, `r7rs-run` | the same, compiled with the options of `gc`, with `-O1`, by `tower run` | wrong code for what R7RS programs do |
 | `r7rs-separate`, `r7rs-asan` | the same, by `tower -s`, with the options of `gc` and `asan`. The library is compiled only once, so this is many times faster than `r7rs` | the same |
 | `stops-1`, `-2`, `-3`, `-7`, `-31`; `r7rs-stops` | as `gc` and `r7rs`, and every nth test that can stop a direct function does (docs/DIRECT.md); use them with `--direct` | effects made twice, and values lost, where a direct function turns into segments |
+| `wasm`; `wasm-stops-1`, `-2`, `-3`, `-7`, `-31`; `r7rs-wasm`, `r7rs-wasm-stops` | compiled to WebAssembly, run by node; the same stops there. No C compiler: about as fast as `eval` | wrong code of src/backend-wasm.scm and src/direct-wasm.scm |
 
 With `--specialized`, the body of each program is inside of `(specialized ...)`, in any of these modes (docs/SPECIALIZE.md).
 `--no-callcc` leaves out programs with `call/cc`: without it, the partial evaluator dares more.
@@ -231,6 +232,14 @@ where every third test that can stop a direct function does:
 | calls-twice | 2 of 480, number 174 | 9 of 30, number 1: the same |
 | direct-space | no: nothing goes wrong unless more than the reserve of 1024 words is allocated at once, and no program does. `wide-tree` in `../direct.scm` does | no |
 | returned-value | 1 of 30, number 20 | 7 of 30, number 0 |
+
+Three more are in src/direct-wasm.scm, and run in the modes `wasm` and `wasm-stops-3`:
+
+| Bug | Found |
+|---|---|
+| wasm-late-variable | 17 of 30, the first is number 0 |
+| wasm-shared-frames | 22 of 30, number 0 |
+| wasm-returned-value | 7 of 30, number 0 |
 
 ## Planted bugs: leaves
 

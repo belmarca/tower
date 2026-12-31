@@ -128,18 +128,26 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('raw-doubles-scanned', 'the collector takes raw doubles in records for values', 'runtime/c/heap.c',
      '            p += OBJECT_WORDS(v);\n            continue;', '            p += HEADER_KIND(v) == KIND_FLONUM ? 1 : OBJECT_WORDS(v);\n            continue;', 'records'),
     # Of direct functions, and so found with --direct:
-    ('late-frame', 'a direct function that stops does not leave its frame if there is nothing to save in it', 'src/direct.scm',
+    ('late-frame', 'a direct function that stops does not leave its frame if there is nothing to save in it', 'src/direct-c.scm',
      '{ LATE_FRAME(" n ", " back ");")', '{ ") (if (> n 0) (emit "LATE_FRAME(" n ", " back ");"))', 'direct'),
-    ('late-variable', 'a direct function that stops saves only the first variable in its frame', 'src/direct.scm',
+    ('late-variable', 'a direct function that stops saves only the first variable in its frame', 'src/direct-c.scm',
      '(emit-saved "SAVED" (map frame-word-c frame))', '(emit-saved "SAVED" (if (pair? frame) (list (frame-word-c (car frame))) (quote ())))', 'direct'),
     ('effects-twice', 'a direct function may stop after an effect, which then happens twice', 'src/direct.scm',
      '(if (and dirty (first-may-stop?))', '(if (and #f (first-may-stop?))', 'direct'),
     ('calls-twice', 'a direct function that stops after a join repeats the calls before it', 'src/direct.scm',
      "(if called? (list 'stopping (stop-at-label j params) next) next)", 'next', 'direct'),
-    ('direct-space', 'a direct function asks for the space of one word, whatever it allocates', 'src/direct.scm',
+    ('direct-space', 'a direct function asks for the space of one word, whatever it allocates', 'src/direct-c.scm',
      '"    if (!HEAP_LEFT(" (cadr s) "))', '"    if (!HEAP_LEFT(" 1 "))', 'direct'),
     ('returned-value', 'the value of the last call is lost when a direct function stops', 'runtime/c/control.c',
      'sp[0] = CODE(rt_return_again);\n    SAVED(1) = value;', 'sp[0] = CODE(rt_return_again);\n    SAVED(1) = NIL;', 'direct'),
+    # The same in WebAssembly
+    ('wasm-late-variable', 'a direct function in WebAssembly that stops saves only the first variable in its frame', 'src/direct-wasm.scm',
+     'to (map (lambda (v) (wasm-saved-word v words)) frame))\n         (wasm-direct-result! wasm-stopped))',
+     'to (map (lambda (v) (wasm-saved-word (car frame) words)) frame))\n         (wasm-direct-result! wasm-stopped))', 'wasm-direct'),
+    ('wasm-shared-frames', 'the frames of a direct function and of one that is written in the place of its call are at one place', 'src/direct-wasm.scm',
+     '(set! wasm-room-used size)', '(set! wasm-room-used 0)', 'wasm-direct'),
+    ('wasm-returned-value', 'the value of the last call is lost when a direct function in WebAssembly stops', 'src/direct-wasm.scm',
+     '(call $stop-returning ,sp ,returned)', '(call $stop-returning ,sp (l 37))', 'wasm-direct'),
     # Leaves: hunted with tests/compiler/leaves.scm. Random programs rarely show these: 2 of 480 the first, none of 480 the second.
     ('leaf-effects-twice', 'a leaf may stop after an effect, which then happens twice', 'src/leaves.scm',
      '(and (not dirty) (or rare?', '(and #t (or rare?', 'leaves'),
@@ -347,8 +355,8 @@ def hunt(copy, mode='gc', kinds=''):
     known = KNOWN_RECORDS if mode == 'records' else set()
     if mode == 'records':
         os.environ['TOWER_CHECK_TYPES'] = '1'       # programs check what places.scm says
-    more = {'direct': ['--direct'], 'records': ['--records'], 'arithmetic': ['--arithmetic']}.get(mode, [])
-    mode = {'direct': 'gc,stops-3', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
+    more = {'direct': ['--direct'], 'wasm-direct': ['--direct'], 'records': ['--records'], 'arithmetic': ['--arithmetic']}.get(mode, [])
+    mode = {'direct': 'gc,stops-3', 'wasm-direct': 'wasm,wasm-stops-3', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',
