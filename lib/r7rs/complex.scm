@@ -220,7 +220,7 @@
         ((or (exact:infinite? a) (exact:infinite? b)) +inf.0)
         (else
          (let* ((a (exact:inexact a)) (b (exact:inexact b)) (large (if (< a b) b a)) (small (if (< a b) a b)))
-           (if (= large 0.) 0. (let ((q (/ small large))) (* large (flsqrt (+ 1. (* q q))))))))))
+           (if (= large 0.) small (let ((q (/ small large))) (* large (flsqrt (+ 1. (* q q))))))))))
 
 (define (r7:sqrt x)
   (cond ((flonum? x) (if (< x 0.) (%rectangular 0 (flsqrt (- x))) (flsqrt x)))

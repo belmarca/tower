@@ -596,7 +596,7 @@ static inline double complex_magnitude(double x, double y)
     double a = __builtin_fabs(x), b = __builtin_fabs(y);
     if (__builtin_isinf(a) || __builtin_isinf(b)) return __builtin_inf();
     double large = a < b ? b : a, small = a < b ? a : b;
-    if (large == 0.0) return 0.0;
+    if (large == 0.0) return small;                     /* 0, or a nan, which is not larger than 0 */
     double q = small / large;
     return large * __builtin_sqrt(1.0 + q * q);
 }

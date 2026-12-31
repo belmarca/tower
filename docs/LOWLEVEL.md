@@ -102,7 +102,7 @@ operation on words. So a raw word cannot get into a frame, a closure or a heap o
 | operation | C | x86-64 | JavaScript |
 |---|---|---|---|
 | `+ - *` | the same, wrapping | `add sub imul` | `BigInt.asIntN(64, a + b)`, or two halves |
-| `quotient remainder` (signed; not by 0) | `/ %` | `idiv` | the same on BigInt |
+| `quotient remainder` (signed; not by 0, nor -2^63 by -1, which stops the machine or not, as it likes) | `/ %` | `idiv` | the same on BigInt |
 | `bitwise-and bitwise-or bitwise-xor` | `& \| ^` | `and or xor` | the same |
 | `shift-left shift-right unsigned-shift-right` (by 0 to 63) | `<< >>` | `shl sar shr` | the same, with `asUintN` |
 | `= < > <= >=` (signed), `unsigned<` | the same, with casts | `cmp`, `jl` or `jb` | the same, with `asUintN` |

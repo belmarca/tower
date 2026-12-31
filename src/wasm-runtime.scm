@@ -449,7 +449,7 @@
        ,(wasm-fill-words 'from 'hp '(l 5))
        ,(wasm-return-word 'r))
      (procedure (make-f64vector n x) ((v L) (from i))
-       ,(wasm-unless-ok (wasm-both (wasm-count-ok? 'n) (wasm-flonum-word? 'x)) (wasm-trap 'make-f64vector 'n 'x))
+       ,(wasm-unless-ok (wasm-both (wasm-count-ok? 'n) (wasm-flonum-tree? 'x)) (wasm-trap 'make-f64vector 'n 'x))
        ,(wasm-check-fits 'n)
        ,(wasm-allocate-object 'v (wasm-address 'n) (wasm-header 20 (wasm-unfix 'n)))
        (set from (i32.add ,(wasm-address 'v) (i 6)))
@@ -634,7 +634,7 @@
        (if (f64.lt x y) ((set q x) (set x y) (set y q)))   ; x is the larger one
        (set q (f64.div (d 1.) (d 0.)))
        (if (i32.or (f64.eq x q) (f64.eq y q)) ((return q)))
-       (if (f64.eq x (d 0.)) ((return x)))
+       (if (f64.eq x (d 0.)) ((return y)))                 ; 0, or a nan
        (set q (f64.div y x))
        (return (f64.mul x (f64.sqrt (f64.add (d 1.) (f64.mul q q))))))
      ($now () "L" () (drop (call clock_time_get (i 1) (l 1) (i 24))) (return (i64.load 0 (i 24))))
