@@ -223,7 +223,6 @@ static inline word tower_jump(void *f, word *sp, word *hp, word self, word a1, w
     return JUMPED;
 }
 /* A jump to a direct function: nine words, those of its parameters (room, hp, self, arguments), padded with zeros. */
-# define TOWER_DIRECT_WORDS 9
 #if defined(__has_attribute) && __has_attribute(preserve_none)
 # define TOWER_DIRECT_CALLEE __attribute__((preserve_none))
 #else
@@ -286,6 +285,10 @@ static inline unsigned __int128 tower_direct_hp(void *f, word a0, word a1, word 
 # define DIRECT_TAIL_7(f, a1, a2, a3, a4, a5, a6, a7) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(0), TOWER_CAST_WORD(0))
 # define DIRECT_TAIL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(0))
 # define DIRECT_TAIL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) return tower_direct_jump((void *)(f), TOWER_CAST_WORD(a1), TOWER_CAST_WORD(a2), TOWER_CAST_WORD(a3), TOWER_CAST_WORD(a4), TOWER_CAST_WORD(a5), TOWER_CAST_WORD(a6), TOWER_CAST_WORD(a7), TOWER_CAST_WORD(a8), TOWER_CAST_WORD(a9))
+/* A plain C tail call between direct functions (doubles keep their C type) leaves the caller's C frame behind:
+   charge room for it, so a loop of them cannot outgrow DIRECT_BYTES. */
+# define TAIL_ROOM(n)  (room - (n) * sizeof(word))
+# define TAIL_LEFT     ((sword)TAIL_ROOM(1) >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + DIRECT_MINIMUM))
 #else
 # define GOTO  __attribute__((musttail)) return
 # define DIRECT_CALL_1(f, a1) f(a1)
@@ -315,6 +318,8 @@ static inline unsigned __int128 tower_direct_hp(void *f, word a0, word a1, word 
 # define DIRECT_TAIL_7(f, a1, a2, a3, a4, a5, a6, a7) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7)
 # define DIRECT_TAIL_8(f, a1, a2, a3, a4, a5, a6, a7, a8) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7, a8)
 # define DIRECT_TAIL_9(f, a1, a2, a3, a4, a5, a6, a7, a8, a9) __attribute__((musttail)) return f(a1, a2, a3, a4, a5, a6, a7, a8, a9)
+# define TAIL_ROOM(n)  room
+# define TAIL_LEFT     1
 #endif
 /* Functions d_... call each other with `musttail' in tail position. clang takes it only between functions with the same parameters,
 ** so with it each has as many words as any may have (direct-args in src/direct.scm), and calls pass zeros for the rest. */

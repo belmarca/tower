@@ -98,7 +98,11 @@ optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= langua
 # machine (they differ in how arguments are passed), the collector and the sanitizers.
 native_abi() {                 # ... and (gambit), whose definitions may be in a module's code
     { cat "$root/build/version" "$root"/lib/gambit/*.s*; ${CC:-gcc} -dumpversion | cut -d. -f1; ${CC:-gcc} -dumpmachine; ${CC:-gcc} --version | grep -o clang | head -n 1
-      echo "$TOWER_GC"; case "$optimize $CFLAGS" in *-fsanitize*) echo sanitize ;; esac; } | sha256sum | cut -c 1-16
+      echo "$TOWER_GC"; case "$optimize $CFLAGS" in *-fsanitize*) echo sanitize ;; esac
+      [ -n "$TOWER_NO_MUSTTAIL" ] && echo trampoline
+      case " $CFLAGS " in *" -DTOWER_TRAMPOLINE "*) echo trampoline ;; esac
+      printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | ${CC:-gcc} -Werror -S -x c - -o /dev/null >/dev/null 2>&1 || echo trampoline
+    } | sha256sum | cut -c 1-16
 }
 [ "$1" != --native-abi ] || { native_abi; exit; }
 [ "$1" != --link-options ] || { echo "$relocations $collect $LDFLAGS"; exit; }       # for src/run.scm
@@ -340,7 +344,7 @@ if [ "$1" = --archive ]; then
     [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || {       # where other installations may have put theirs
         mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); version=$(cat "$root/build/version"); }
     is_generational && collector=-generational || collector=
-    options=$(echo "$CC $optimize $CFLAGS$version$TOWER_CHECK_TYPES$collector" | cksum | cut -d' ' -f1)
+    options=$(echo "$CC $optimize $CFLAGS$version$TOWER_CHECK_TYPES$collector$TOWER_NO_MUSTTAIL" | cksum | cut -d' ' -f1)
     case $2 in exact) with=-exact ;; *) with= ;; esac
     library=$place/$(basename "$compiler")$with-library-$options.a
     # Installed, the name says which version it is for, and whoever copied it may not have kept the times of the files.

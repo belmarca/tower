@@ -97,6 +97,9 @@
 ;; A call at the end is a jump, always. But GCC 16 calls itself without end (find_tail_calls) when there is a loop that calls nothing before a return, as in
 ;; some low-level procedures. If we call such, we do not insist: a callee that can lead back to us is not called then, see `direct-callee?', so space stays bounded.
 (define (last-call-c) (if (calls-low? direct-label) "    return " "    GOTO "))
+;; A plain C tail call (no musttail, doubles keep their C type) leaves the caller's frame: charge room for it.
+(define tail-room "TAIL_ROOM(2)")
+(define (emit-tail-left) (emit "    if (!TAIL_LEFT) " (stop-c) ";\n"))
 
 (define (emit-return-of-word t)
   (emit "    return " (result-c (if (var? (cadr t)) (string-append "NOT_STOPPED(" (atom-c (cadr t)) ")") (atom-c (cadr t)))) ";\n"))
@@ -127,19 +130,24 @@
     ((rest)
      (if (and (direct-label-trampolinable?) (not (calls-low? direct-label)))
          (emit "    " (rest-tail-c "room" (map var-c (cdr t))) ";\n")
-         (emit (last-call-c) (rest-call-c "room" (map var-c (cdr t))) ";\n")))
+         (begin (emit-tail-left)
+                (emit (last-call-c) (rest-call-c tail-room (map var-c (cdr t))) ";\n"))))
     ((again)
      (emit-flonum-tests (list 'known direct-label) (cdr t))
      (if direct-rest
          (if (and (direct-label-trampolinable?) (not (calls-low? direct-label)))
              (emit "    " (direct-tail-c (list 'known direct-label) "room" (cdr t)) ";\n")
-             (emit (last-call-c) (direct-call-c (list 'known direct-label) "room" (cdr t)) ";\n"))
+             (begin (emit-tail-left)
+                    (emit (last-call-c) (direct-call-c (list 'known direct-label) tail-room (cdr t)) ";\n")))
          (begin (assign-parallel direct-params (cdr t)) (set! start-used? #t) (emit "    goto start;\n"))))
     ((tail)                              ; what does not allocate never comes back to what does: so if this is no jump for C, it does no harm
      (emit-flonum-tests (cadr t) (caddr t))
-     (let ((c (direct-call-c (cadr t) "room" (caddr t))))
+     (let* ((trampoline-tail? (and (eq? (allocating? direct-label) (allocating? (cadr (cadr t))))
+                                   (direct-label-trampolinable?) (direct-trampolinable? (cadr t)) (not (calls-low? direct-label))))
+            (c (direct-call-c (cadr t) (if trampoline-tail? "room" tail-room) (caddr t))))
+       (if (not trampoline-tail?) (emit-tail-left))
        (cond ((eq? (allocating? direct-label) (allocating? (cadr (cadr t))))
-              (if (and (direct-label-trampolinable?) (direct-trampolinable? (cadr t)) (not (calls-low? direct-label)))
+              (if trampoline-tail?
                   (emit "    " (direct-tail-c (cadr t) "room" (caddr t)) ";\n")
                   (emit (last-call-c) c ";\n")))
              ((direct-result-double?) (emit "    vm.hp = hp;\n" (last-call-c) c ";\n"))

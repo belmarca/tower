@@ -14,7 +14,7 @@
     git clone --branch v0.19 https://github.com/mighty-gerbils/gerbil ../gerbil
     make check-gerbil-bootstrap GERBIL=../gerbil
 
-It wants what Tower wants (Linux on x86-64 and gcc 15 or later: *Requirements* in README.md), Python 3.11, 3 GB of memory and some five minutes. Gerbil's directory is only
+It wants what Tower wants (Linux on x86-64 and gcc 11 or later, 15 recommended: *Requirements* in README.md), Python 3.11, 3 GB of memory and some five minutes. Gerbil's directory is only
 read. `tests/gerbil/bootstrap.sh directory` keeps all that it makes in this directory.
 
 A compiler written in its own language needs an earlier version of itself. Gerbil brings one along, as Scheme: `src/bootstrap/`.

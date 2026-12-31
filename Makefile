@@ -24,6 +24,7 @@ ifneq ($(TOWER_QUIET),1)
 $(warning $(CC) has no musttail, which GCC 15 or later and clang 18 or later have: Tower builds with a trampoline, which is slower. Upgrading the compiler makes Tower faster.)
 endif
 endif
+MODE    = $(if $(filter yes,$(MUSTTAIL)),musttail,trampoline)
 # before clang 20, without these, executables are three times as large and calls slower
 ifneq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
 ifeq ($(call known,-fseparate-named-sections),)
@@ -182,7 +183,7 @@ build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
 build/runtime-generational.a: $(RUNTIME:%=build/%.generational.o)
 	$(make-archive)
 
-build/%.generational.o: runtime/c/%.c $(HEADERS) | build
+build/%.generational.o: runtime/c/%.c $(HEADERS) | build mode-check
 	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 generational: build/tower-compiler-generational build/tower-r7rs-generational
@@ -196,10 +197,16 @@ define make-generational
 	TOWER_PARTS=$@-parts LDFLAGS=-rdynamic bin/tower $$new/compiler.c -o $$new/compiler && mv $$new/compiler $@
 endef
 
-build/%.explore.o: runtime/c/%.c $(HEADERS) | build
+build/%.explore.o: runtime/c/%.c $(HEADERS) | build mode-check
 	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
-build/%.o: runtime/c/%.c $(HEADERS) | build
+# Objects made for musttail and for the trampoline cannot be linked together: changing TOWER_NO_MUSTTAIL or the compiler needs a clean.
+mode-check:
+	@want="$(MODE)"; got=$$(cat build/mode 2>/dev/null) || got=; \
+	if [ -n "$$got" ] && [ "$$got" != "$$want" ]; then echo "build/ was made for $$got, not $$want: run make clean first" >&2; exit 1; fi; \
+	if [ "$$got" != "$$want" ]; then mkdir -p build; printf '%s\n' "$$want" > build/mode; fi
+
+build/%.o: runtime/c/%.c $(HEADERS) | build mode-check
 	$(CC) $(CFLAGS) -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 build:
@@ -403,4 +410,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all install install generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gambit-mode check-gambit-wrong check-gambit-smp check-gerbil-bootstrap fuzz bench reproduce clean
+.PHONY: all install install generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gambit-mode check-gambit-wrong check-gambit-smp check-gerbil-bootstrap fuzz bench reproduce clean mode-check
