@@ -230,7 +230,7 @@
 
 ;; Does t, after a call for which (recursive? label) is true, make another one, or start a loop
 ;; over? If so there are many more calls than the stack is deep: this is where the calls of
-;; C are faster. (A list copied by recursion gains nothing.)
+;; C are faster. (A list copied by recursion gains nothing. In WebAssembly it does, as a segment costs more there: `direct-recursion' in target.scm.)
 (define (branches? t recursive?)
   (define loops '())
   (define (calls? t) (let ((label (callee t))) (and label (recursive? label))))
@@ -310,7 +310,10 @@
     (if (pair? new) (again)))
   (for-each (lambda (p) (table-set! args-of-direct (cadr p) (arguments p (if (allocating? (cadr p)) 1 0)))) procs)
   (for-each (lambda (p)
-              (if (branches? (able? (cadr p)) (lambda (label) (reaches? label (cadr p) direct-calls)))
+              (define (recursive? label) (reaches? label (cadr p) direct-calls))
+              (if (if (target-is? 'direct-recursion 'any)
+                      (some-part? (lambda (t) (and (eq? (car t) 'call) (callee t) (recursive? (callee t)))) (able? (cadr p)))
+                      (branches? (able? (cadr p)) recursive?))
                   (begin (choose! (cadr p)) (table-set! direct-table (cadr p) 'entry)))
               (if (and (divided?) (table-has? linked-names (cadr p))) (choose! (cadr p))))      ; for programs
             procs)

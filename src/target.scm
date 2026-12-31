@@ -8,6 +8,7 @@
     (counted-loops "yes: rounds of a loop that pass all its tests for certain may come first, without them (counted.scm)")
     (rounds "how many copies of a tiny loop's body share one test for interrupts")
     (host-stack "how much of the host's stack direct functions (direct.scm) may use: so many bytes. runtime: the runtime finds out. none: there are none of these functions")
+    (direct-recursion "which recursive procedures have direct functions, and with them those that they call. branching: if the recursion is a tree. any: all")
     (host-bodies "text: of another language, as define-host has it. expression: of the core language")
     (collector "runtime: the target has one. library: it is lib/collector.scm")
     (runtime-calls "low-level procedures that the runtime calls")))
@@ -18,9 +19,9 @@
   (cons name answers))
 
 (define c-target
-  (new-target 'c '(title "C") '(labels anywhere) '(counted-loops yes) '(rounds 4) '(host-stack runtime) '(host-bodies text) '(collector runtime) '(runtime-calls (%hash-bytes %find-symbol))))
+  (new-target 'c '(title "C") '(labels anywhere) '(counted-loops yes) '(rounds 4) '(host-stack runtime) '(direct-recursion branching) '(host-bodies text) '(collector runtime) '(runtime-calls (%hash-bytes %find-symbol))))
 (define wasm-target
-  (new-target 'wasm '(title "WebAssembly") '(labels structured) '(counted-loops no) '(rounds 1) '(host-stack 262144) '(host-bodies expression) '(collector library)
+  (new-target 'wasm '(title "WebAssembly") '(labels structured) '(counted-loops no) '(rounds 1) '(host-stack 262144) '(direct-recursion any) '(host-bodies expression) '(collector library)
               '(runtime-calls (%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!))))
 
 (define target c-target)                 ; the one that we compile for
