@@ -1,6 +1,6 @@
 # Work log
 
-Newest entries at the bottom. Times are local (EST).
+Newest entries at the bottom, under the day they were written. Times are local (EST). `tools/log TEXT` adds one; `tools/log --day [YYYY-MM-DD]` shows a day, by default today.
 
 | tag | meaning |
 |-----|---------|
@@ -255,6 +255,9 @@ Newest entries at the bottom. Times are local (EST).
 - 23:50 MERGED 4af2d4e, full check exit 0: C of long procedures is linear in their size; no-code-hoisting. ecraven: 54 of 57 programs right, 2 need (scheme complex), 1 more than 1.2 GB (Gambit takes 2.75 for it). FOUND by read0: string-hash h*33+byte gives equal hashes to short names; REPAIRED on branch hash: 32000 symbols 3643 to 19 ms. Objects: design done, waits. SRFIs: ten approved. Counters: half a table, gains nothing in 6 of 16; goes into facts
 - 23:58 Full check of 479492c: two expected texts contain hash values (seed data, debug mistakes); new values confirmed with Python; repaired on hash 48d1cdc, the check runs to its end to find others. Chez 10.4.1 and Bigloo 4.7b allowed by the user, checksums right, BUILDING in the scratch folder. The user: build the meta-object protocol only if it makes programs faster: it does not (a generic call 98 instructions, a cond by hand 57, a closure in a field 79), so it waits. MISTAKE of mine: CCACHE_BASEDIR in the shared script made module tests fail; removed
 - 23:58 The user is away for the night: go on, focused on performance, and explore what is next to it (collector, layout, library, placement of code). REPL: core and R7RS (tower --r7rs), both tried
+
+## 2026-12-25
+
 - 00:14 START clean full check of b42c09c: string hash and seed, then check-gambit (its shim has the hash too: repaired). A test that relied on where one part ends now measures five insertions: 12 parts. Chez 10.4.1 BUILT; fib of 38, CPU, least of 3 on a busy machine: ours (R7RS) 0.32 s, Chez as a program 0.71 s. One program says nothing yet of the others. R7RS arithmetic: 1600 random programs, 0 differences from Gambit. FOUND by lighter: min and max build a list for two operands, some 50 instructions: START branch variadic
 - 00:28 COUNTED (facts): executed tests in bench/: 35% repeat what is known in the procedure, 25% overflow and index, 16% decidable by types ahead of time, 5% only with the types of the input. A vector sum by hand: 34.3 to 19.3 instructions per element. START the pass, step 1: one place for facts. REJECTED: assuming that a counter never overflows, as an error would come where R7RS wants a big integer. Reviewed srfi bea95b4: unused procedures of a program's libraries are dropped
 - 00:32 MERGED b42c09c, full check exit 0, and Gambit generates the same C (check-gambit): the new string hash, tools/r7rs-benchmarks, random arithmetic for R7RS. Bigloo 4.7b BUILT: fib of 38 0.57 s (ours 0.32 to 0.35, Chez 0.71)
@@ -381,11 +384,17 @@ Newest entries at the bottom. Times are local (EST).
 - 14:49 MERGED into main: next d89c16a (exits as marks and a cheap guard; returns that test only if needed: 13 instructions for a call and its return, 18 before, Chez 10; the collector drops old frames). Fourth full check: exit 0, Chibi 1302/16, Gambit same C, planted 0; 1300 random programs with a checked heap: only the known wording of one message
 - 15:22 MEASURED main a588501 on a quiet machine. ecraven: ours 1.09 (56 programs, fastest in 34), Chez 1.68, Gambit 1.81, Bigloo 1.98; this morning 1.23 on the same 53 programs. Twelve real programs: 0.80 of the faster of Chez and Gambit, 0.44 of Gambit; 38274 M instructions (-29% since the morning). Continuations: fewer instructions than Chez in 18 of 23 kinds, than Gambit in all. CHECKED: tests/compiler/lazy-tests.scm catches the planted mistake lost-credit, which 480 random programs did not
 - 15:23 DONE: the last round, the measurements and the report are in main; PDF tower-reading-2026-12-25-final.pdf. The watcher and the memory guard are stopped. What comes next waits for the answers to the six questions in docs/REPORT.md
+
+## 2026-12-26
+
 - 18:57 DECIDED by the owner: no generations (the branch stays); Scheme, R7RS, is the default language, --core for the core. BUILT, and MERGED into main after a full check (0031f29: check 0, Gambit same C, Chibi 1302/16). The first check found that a program kept in .tower was used again for the other language: repaired. CHECKED: tail calls in all positions of R7RS, on a C stack of 256 KB, in three kinds of build; 536 stress runs of threads and 65 with the race detector, no failure
 - 20:12 BUILT: record, replay, debug --replay and explore for R7RS programs, stepping line by line in them; --r7rs is strict (complex numbers); the table of identities no longer makes replays drift, and write-shared is 22% faster
 - 20:32 MERGED into main after a full check of 116c968 (check 0, Gambit same C, Chibi 1302/16, planted 0): record, replay, explore and stepping for R7RS, --r7rs strict
 - 21:36 Gambit's compiler (33,000 lines) compiled by Tower writes the same C as gsc for 13 of its modules, 19 MB (make check-gsc). It found: append returned its argument; replays drifted with SRFI 69 tables by address. Both fixed. Projects: tower new, build, run, test (docs/PROJECTS.md). Tree-shaker: eval only if reachable code uses it. DECIDED (user): replay is complete, performance first. MEASURED: all checks together cost 12% of instructions, 6% of time
 - 21:58 Projects of others (the user agreed): tower add, fetch, vendor, publish; versions are git tags, the highest that somebody asks for, hashes in project.sums (docs/PROJECTS.md, make check-projects). Credits: Feeley and Lapalme for closure generation, missed by the user; an audit found six more
+
+## 2026-12-27
+
 - 00:06 Full check passed: whole-program types and raw doubles (types), counted loops without tests, which gcc vectorizes (src/counted.scm), large integers (numbers-2); in main. Expression over 10,000 doubles 28 -> 7 us, product of 512 x 512 139 -> 45 ms (busy machine)
 - 02:10 Leaves (calls-3) and the last measurements: REPORT-2026-12-27.md; ecraven 1.09 of the fastest (Chez 1.79, Gambit 1.93, Bigloo 2.06), realistic programs 0.67 of the faster of Chez and Gambit (was 0.80)
 - 10:30 Complex numbers with flonum parts are two raw doubles in an object, and two C doubles in loops (src/complex.scm, docs/COMPLEX.md). mbrotZ 8.5 -> 0.8 s for 1000 times (after: busy machine). SRFI 231 assessed, not built: our own array type after the benchmarks (docs/ARRAYS.md). Started: Gerbil 0.19 as a test program, (declare (not safe)), unknown calls, slow programs. Full check of cc99856: all passed.
@@ -400,7 +409,13 @@ Newest entries at the bottom. Times are local (EST).
 - 22:48 Merged: procedures of their own for each number of arguments (case-lambda and rest parameters), lists built from the front, the generational collector as a choice, the scheduler with SRFI 18 and 21, make check for every day (2 min 24 s; the rest is check-long). Found on the way: the compiler could analyze a procedure for ever if it kept a continuation in a copied body, and copied nested procedures with rest parameters exponentially; random programs of 10 KB took minutes. Both ruled out now, with tests. The replay test built a compiler under a limit of 1 GB, and was killed without a word.
 - 23:02 Merged: ,lib and ,apropos (names of libraries, imported or not); ,s ,ir ,c ,cpp ,asm ,cfg for the library and imported libraries; the tour is in Tower Scheme; a note if lib/ is newer than the compiler. The merge before this one had not run check-debug: with-mutex was no longer inlined in the core language, so reports of deadlocks did not name the program's lines. Its body stays in the program now, and check-debug is a part of make check.
 - 23:14 Merged: the compiler itself is built with -O1, and code for rare cases is smaller: gcc has less to do (docs/COMPILE-TIME.md). make check, check-gambit and the long suites passed. Serialization is on hold in the branch serialize (docs/SERIALIZE-STATE.md there). Now: Gerbil's own compiler on Tower, branch gerbil-bootstrap; Gerbil itself is not changed.
+
+## 2026-12-28
+
 - 01:12 Gerbil 0.19 bootstraps on Tower, unchanged and without Gambit: Tower compiles the Scheme that Gerbil brings along; this Gerbil runs the first stage of its own build and leaves the same 500 files as with Gambit; compiled by Tower, these give a second Gerbil, whose output is the first one's, byte for byte. make check-gerbil-bootstrap, docs/GERBIL.md. On the way: eval in a compiled program sees the program; large programs with C code are divided; %set-record-word!. The mistakes in our stand-in for Gambit: hash of symbols, path-normalize, equal? on circular structures, types of its structures
+
+## 2026-12-29
+
 - 00:18 What `environment' returns is immutable, as R7RS 6.12 wants (seven of our own tests defined macros there; they use the interaction environment now). docs/PIPELINE.md: the way from source to machine code, its order, and a plan for IRs that programs can use.
 - 00:37 `eval' may define a constant of the compiled program again: that makes a variable for `eval'. In `tower debug' nothing is constant, so a definition replaces values as well as procedures. Drew Crampsie's fix for clauses that return a case-lambda is in. Designs: an interface to JavaScript (docs/HOST-JS.md); the lower IR has to make programs faster, not only smaller.
 - 01:29 The IR can be written and read back (src/ir-data.scm): the compiler, core and R7RS programs give the same C by way of the text. Core reads and writes |symbols|. Found: two builds of one program with different flags at once can link each other's object.
@@ -428,7 +443,13 @@ Newest entries at the bottom. Times are local (EST).
 - 16:56 Inlining small bodies with calls and several results, tried again with the cut: no program changes, 0.6% more C. The rule stays. What operations do stays in one table for each back end.
 - 19:37 A dynamic binding is remembered per processor (%dynamic-binding), and small heaps are collected later (64 times what is alive, up to 16 MB): from profiles of Gerbil's compiler, which compiles its core in 20.9 s instead of 32.4 (Gambit: 58.5 s at best); 1000 collections test that what is remembered is forgotten.
 - 20:08 Global procedures with a rest parameter get a clause for each number of arguments where the list is not needed, and apply to a list with known elements is a call: (add x 1 2) 14.8 -> 0.4 ns; Gerbil's compiler 20.9 -> 20.2 s; C of the compiler +0.4%. Found by the benchmark ray of Gerbil.
+
+## 2026-12-30
+
 - 01:18 Gerbil's HTTP server runs on Tower, on several cores in one process: docs/GERBIL.md. Extensions: a running program loads machine code (docs/EXTENSIONS.md). Large files are read in large pieces, waiting without needless poll, the space between collections grows with the square root of what is alive
 - 01:18 The nightly check found: fields of records no longer raw doubles after (exit 1), in the core, since the clauses for rest parameters; make check-generational had tested nothing, its parts all being long; the compiler stopped at a program that writes the type of an unknown record (-c, --whole). All repaired, all of check-long passes
 - 03:14 Constants of modules in four arrays: a collection no longer reads all of them (deriv of Gerbil -23%, ctak -19%, browse -12%). Types of records and their procedures are defined first. All 19 typed Gerbil benchmarks: 0.76 of Gambit's time. Gerbil's HTTP server measured again: REPORT-2026-12-30.md. check-long: one test failed by its own fault (callers), repaired
+
+## 2026-12-31
+
 - 00:02 Merged Drew Crampsie's pull requests 4 (eval finds what a library passes on, also with --whole), 6 (arguments of a jump are read before the heap pointer), 8 (a resumed loop loads captured variables that only the code behind it uses) and 9 (a compare-and-swap whose answer is unused is still made; a full table ends every search). The compiler in WebAssembly could go round for ever: $pause did not count the 16 bytes that each test takes from the room in programs with threads; fixed. A second hang, after the output is complete, is node 24 waiting for its own threads at exit. Removed the generated file "-" (4.2 MB).
