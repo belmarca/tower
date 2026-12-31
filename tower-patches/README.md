@@ -4,12 +4,14 @@
 [our fork of Gambit](https://git.cons.io/mighty-gerbils/gambit) is: it carries what Gerbil needs before upstream has it, and Gerbil
 pins a commit of it. The table tracks what is submitted to Tower and what we maintain here.
 
-Gerbil bootstraps from Gambit, always. Tower is a back end that one can choose, for WebAssembly first.
+For Gerbil v0.19.1, Gambit stays primary: Gerbil bootstraps from it, and Tower is a back end that one can choose beside it, for
+WebAssembly first. The hope for v0.19.2, not a plan yet, is to drop Gambit: Tower alone would bootstrap Gerbil, and other
+compilers would be back ends of a shared Gerbil kernel.
 
 | Branch | What it is |
 |---|---|
 | `main` | upstream's `main`, unchanged |
-| `gerbil-patches` | upstream and all that Gerbil needs; this is what Gerbil pins |
+| `gerbil-patches` | our staging for Tower's release: upstream and all that Gerbil needs; this is what Gerbil pins |
 
 ## Changes
 
