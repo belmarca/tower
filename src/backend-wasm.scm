@@ -12,8 +12,6 @@
 ;; If such a test fails, the arguments of the function are saved in a frame, and it starts again after the collection: `wasm-retry-function'.
 ;; Nothing may have happened before it. A loop that tests jumps to a function of its own to do so.
 
-(define wasm? #f)                        ; --wasm: this is the back end
-
 ;; ---- Functions ------------------------------------------------------------------------------------------
 
 (define wasm-entries (make-table))       ; label of a procedure -> function, with the arguments as parameters
@@ -162,15 +160,13 @@
 (define (wasm-note-frame! f vars line origin)
   (wasm-among-descriptions (lambda () (wasm-note-function! f (origin-data origin line) (info-constant! (map names-in-frame vars))))))
 
-;; Who is to blame if something fails here: #f, this procedure; (origin spot ...), see `placed' in lower.scm; or (tree . tree), a word
-(define wasm-blamed #f)
+;; Who is to blame, a word: `blamed' as src/settle.scm says it.
 (define (wasm-blamed-tree)
   (define (description word) `(l ,(+ (* 256 (cadr word)) #xB5)))
-  (cond ((not wasm-blamed) (description this-info))
-        ((eq? (car wasm-blamed) 'tree) (cdr wasm-blamed))
-        (else (description (wasm-among-descriptions (lambda () (origin-data (cdr wasm-blamed) #f)))))))
-(define (wasm-with-blame who f) (let ((before wasm-blamed)) (set! wasm-blamed who) (let ((result (f))) (set! wasm-blamed before) result)))
-(define (wasm-with-origin origin f) (if (pair? origin) (wasm-with-blame (cons 'origin origin) f) (f)))
+  (cond ((null? blamed) (description this-info))
+        ((not blamed) '(l 5))
+        ((eq? (car blamed) 'value) (wasm-word-of (cadr blamed)))
+        (else (description (wasm-among-descriptions (lambda () (origin-data blamed #f)))))))
 
 (define (wasm-code-table data)                ; puts it there. Returns how many functions it is for
   (define rows (make-vector wasm-slot-count #f))
@@ -224,7 +220,7 @@
 
 ;; Write a function whose parameters are sp, hp, and then these: variables, or #f. body: puts out its statements.
 (define (wasm-write-function! f parameters body)
-  (set! wasm-statements '()) (set! wasm-local-types '()) (set! wasm-blamed #f)
+  (set! wasm-statements '()) (set! wasm-local-types '()) (set! blamed '())
   (set! wasm-local-places (make-table)) (set! wasm-local-count 0)
   (set! wasm-this-function f) (set! wasm-returned-to? (and (= (length parameters) 3) (eq? (caddr parameters) 'value)))
   (for-each (lambda (p) (if p (table-set! wasm-local-places (if (var? p) (var-id p) p) `(local.get ,wasm-local-count))) (set! wasm-local-count (+ wasm-local-count 1))) parameters)
@@ -332,21 +328,11 @@
 ;; ---- Operations ----------------------------------------------------------------------------------------------------------------
 
 ;; Those that are a tree: (op result tree). result: w word, d double, t test (i32), n nothing. $1 is an operand as a word, %1 as a double.
-;; What is tested before says src/checks.scm; how, `wasm-tests'. An index is a fixnum, so 8 times itself: the address of a word.
-(define wasm-templates (make-table))     ; op -> (result tests tree), the tests as one tree or #f
-(define (wasm-add-templates! tests l)
-  (define (for-operands tree positions)  ; $1 and %1 become those of the first position
-    (define (for x names) (let ((i (list-index (lambda (name) (eq? name x)) names))) (and i (list-ref names (- (list-ref positions i) 1)))))
-    (cond ((pair? tree) (cons (for-operands (car tree) positions) (for-operands (cdr tree) positions)))
-          ((symbol? tree) (or (for tree '($1 $2 $3)) (for tree '(%1 %2 %3)) tree))
-          (else tree)))
-  (define (test-tree test)               ; or #f: nothing is tested
-    (let ((tree (cadr (or (assq (car test) tests) (cons (car test) (cddr (table-ref wasm-templates (car test) #f))))))) (and tree (for-operands tree (cdr test)))))
-  (for-each (lambda (e) (table-set! wasm-templates (car e) (list (cadr e) #f (caddr e)))) l)
-  (for-each (lambda (e)
-              (let ((trees (filter (lambda (x) x) (map test-tree (operation-check (car e))))))
-                (if (pair? trees) (table-set! wasm-templates (car e) (list (cadr e) (apply wasm-both trees) (caddr e))))))
-            l))
+;; What is tested before, src/settle.scm has put there; how, stands here, too. An index is a fixnum, so 8 times itself: the address of a word.
+(define wasm-templates (make-table))     ; operation or test -> (result tree)
+(define (wasm-add-templates! l)
+  (for-each (lambda (e) (table-set! wasm-templates (car e) (cdr e))) l)
+  (share-lines! wasm-templates))
 (define (wasm-define-templates!)
   (define word-at `(i32.wrap_i64 (i64.add $1 $2)))              ; element $2 of $1, less 6
   (define byte-at `(i32.wrap_i64 (i64.add $1 ,(wasm-unfix '$2))))
@@ -354,12 +340,13 @@
   (define in-range `(i64.lt_u $1 ,(wasm-fix (wasm-count-of '$2))))
   (define (shifted-right) `(i64.and (i64.shr_s $1 ,(wasm-unfix '$2)) (l -8)))
   (wasm-add-templates!
-   `((%fixnums? ,(wasm-tag? '(i64.or $1 $2) 0)) (%divisor? (i64.ne $1 (l 0))) (%quotient-fits? (i32.eqz ,(wasm-quotient-overflows '$1 '$2)))
-     (%shift-count? (i64.le_u $1 (l 480))) (%fits-fixnum? ,(wasm-both '(f64.ge %1 (d -1152921504606846976.)) '(f64.lt %1 (d 1152921504606846976.))))
-     (%half? (i64.le_u $1 (l 34359738360))) (%code-point? (i64.le_u $1 (l ,(* 8 #x10FFFF))))
-     (%index-of? ,(wasm-both (wasm-tag? '$1 0) in-range)) (%index-in? ,in-range) (%byte? ,(wasm-both (wasm-tag? '$1 0) '(i64.le_u $1 (l 2040)))) (%small? (i64.le_u $1 (l 2040)))
-     (%bound? (i64.ne (i64.load 6 (i32.wrap_i64 $1)) (l #x55))) (%flonum-promised? #f))
-   `((%car w (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 1)))) (%cdr w (i64.load 7 (i32.wrap_i64 $1)))
+   `((%fixnums? t ,(wasm-tag? '(i64.or $1 $2) 0)) (%divisor? t (i64.ne $1 (l 0))) (%quotient-fits? t (i32.eqz ,(wasm-quotient-overflows '$1 '$2)))
+     (%shift-count? t (i64.le_u $1 (l 480))) (%fits-fixnum? t ,(wasm-both '(f64.ge %1 (d -1152921504606846976.)) '(f64.lt %1 (d 1152921504606846976.))))
+     (%half? t (i64.le_u $1 (l 34359738360))) (%code-point? t (i64.le_u $1 (l ,(* 8 #x10FFFF))))
+     (%index-of? t ,(wasm-both (wasm-tag? '$1 0) in-range)) (%index-in? t ,in-range) (%byte? t ,(wasm-both (wasm-tag? '$1 0) '(i64.le_u $1 (l 2040)))) (%small? t (i64.le_u $1 (l 2040)))
+     (%bound? t (i64.ne (i64.load 6 (i32.wrap_i64 $1)) (l #x55)))
+     (%quotient-overflows? t ,(wasm-quotient-overflows '$1 '$2))
+     (%car w (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 1)))) (%cdr w (i64.load 7 (i32.wrap_i64 $1)))
      (car w (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 1)))) (cdr w (i64.load 7 (i32.wrap_i64 $1)))
      (%set-car! n (i64.store 0 (i32.sub (i32.wrap_i64 $1) (i 1)) $2)) (%set-cdr! n (i64.store 7 (i32.wrap_i64 $1) $2))
      (set-car! n (i64.store 0 (i32.sub (i32.wrap_i64 $1) (i 1)) $2)) (set-cdr! n (i64.store 7 (i32.wrap_i64 $1) $2))
@@ -457,13 +444,13 @@
           (else x)))
   fill-in)
 
-(define (wasm-blamed-operation op args)       ; -> tree: the operation as the program knows it
-  (case op
-    ((%vector-ref) (wasm-constant-tree 'vector-ref)) ((%byte-ref) (wasm-constant-tree 'byte-ref)) ((%vector-set!) (wasm-constant-tree 'vector-set!))
-    ((%f64vector-ref) (wasm-constant-tree 'f64vector-ref)) ((%f64vector-store! %f64vector-set!) (wasm-constant-tree 'f64vector-set!)) ((%byte-set!) (wasm-constant-tree 'byte-set!))
-    ((quotient) `(select ,(wasm-constant-tree 'overflow) ,(wasm-constant-tree op) ,(wasm-quotient-overflows (wasm-word-of (car args)) (wasm-word-of (cadr args)))))
-    ((symbol-value) `(select ,(wasm-constant-tree 'unbound) ,(wasm-constant-tree op) ,(wasm-kind? (wasm-word-of (car args)) 4)))
-    (else (wasm-constant-tree op))))
+(define (wasm-blame-tree blame)               ; the operation as the program knows it
+  (if (symbol? blame) (wasm-constant-tree blame)
+      `(select ,(wasm-constant-tree (cadr blame)) ,(wasm-constant-tree (caddr blame)) ,(wasm-test-tree (car blame)))))
+(define (wasm-test-tree test) ((wasm-tree-filler (cdr test)) (cadr (table-ref wasm-templates (car test) #f))))
+(define (wasm-emit-check! tests blame a b)
+  (wasm-check! (let ((trees (map wasm-test-tree tests))) (if (pair? trees) (apply wasm-both trees) trees))
+               (lambda () (wasm-emit-trap (wasm-blame-tree blame) (wasm-word-of a) (if b (wasm-word-of b) '(l 5))))))
 
 (define (wasm-store-result! x kind tree)      ; x may be #f: then nobody needs it
   (when x
@@ -482,12 +469,7 @@
   (wasm-hp-moves! (* 8 (+ 1 (length trees)))))
 (define (wasm-object-header kind n) `(l ,(+ (* 65536 n) (* 256 kind) 13)))
 
-(define (wasm-template-tree op args)          ; its check is made, and the rest returned
-  (let* ((e (table-ref wasm-templates op #f)) (fill-in (wasm-tree-filler args)))
-    (if (cadr e)
-        (wasm-check! (fill-in (cadr e))
-                (lambda () (wasm-emit-trap (wasm-blamed-operation op args) (wasm-word-of (car args)) (if (pair? (cdr args)) (wasm-word-of (cadr args)) '(l 5))))))
-    (fill-in (caddr e))))
+(define (wasm-template-tree op args) ((wasm-tree-filler args) (cadr (table-ref wasm-templates op #f))))
 
 ;; Operations on 128 bits without signs, for lib/digit-loops.scm. Operands and results are locals, or (wide low high) of such.
 (define wasm-wide-operations '(wide* word->wide %wide+ %wide- %wide+word %wide-word low-word high-word %wide-shift-left %wide-shift-right %wide-quotient))
@@ -614,8 +596,8 @@
         (set-segment-name! s f)
         (if l (wasm-note-frame! f (append params (segment-frame s)) (and (eq? (segment-kind s) 'loop) (label-line l)) '()))
         f)))
-(define (wasm-return-function s live origin)
-  (or (segment-name s) (let ((f (wasm-segment-function s))) (wasm-note-frame! f live next-call-line origin) f)))
+(define (wasm-return-function s line origin)
+  (or (segment-name s) (let ((f (wasm-segment-function s))) (wasm-note-frame! f (segment-frame s) line origin) f)))
 
 (define (wasm-write-segment! s)
   (define kind (segment-kind s))
@@ -626,7 +608,6 @@
   (define (used? v) (table-ref wasm-local-places (var-id v) #f))
   (wasm-write-function! (wasm-segment-function s) (case kind ((entry) (append '(#f #f #f) params)) ((return) '(#f #f value)) (else (append '(#f #f) params)))
     (lambda ()
-      (set! this-segment s)
       (wasm-bind-self! (cond ((eq? kind 'entry) '(local.get 2)) ((any pack? frame) (wasm-new-local 'L)) (else #f)))
       (if (eq? kind 'entry)
           (for-each (lambda (p i) (if (flonum-var? p) (wasm-set-local! (begin (table-delete! wasm-local-places (var-id p)) (wasm-local-of p)) (wasm-flonum-value `(local.get ,(+ i 3))))))
@@ -646,15 +627,14 @@
         (for-each wasm-out! code)))))
 
 ;; Push what is not there yet: values are trees, or #f. where: the slot of the function that is returned to, 'same if it is there, or #f
-(define (wasm-values-for frame)
-  (map (lambda (x i) (if (in-place? x i this-segment) #f (wasm-word-of x))) frame (reverse (iota (length frame)))))
+(define (wasm-stores stores) (map (lambda (a) (and a (wasm-word-of a))) stores))
 (define (wasm-push! values where)
   (define first (if where 1 0))
   (if (> (+ first (length values)) 0) (wasm-set-local! wasm-sp `(i32.sub ,wasm-sp (i ,(* 8 (+ first (length values)))))))
   (if (fixnum? where) (wasm-out! `(i64.store 0 ,wasm-sp (l ,(+ 4 (* 8 where))))))
   (for-each (lambda (w i) (if w (wasm-out! `(i64.store ,(* 8 (+ i first)) ,wasm-sp ,w)))) values (iota (length values))))
-(define (wasm-jump-to-segment s args)
-  (let ((f (wasm-segment-function s)) (values (wasm-values-for (segment-frame s))) (trees (map wasm-value-for (segment-params s) args)))
+(define (wasm-jump-to-segment s stores args)
+  (let ((f (wasm-segment-function s)) (values (wasm-stores stores)) (trees (map wasm-value-for (segment-params s) args)))
     (wasm-push! values #f)
     (wasm-out! `(return_call ,f ,wasm-sp ,wasm-hp ,@trees))))
 
@@ -672,30 +652,29 @@
 
 (define (wasm-emit-tail-tree t)
   (case (car t)
-    ((let) (wasm-with-origin (cddddr t) (lambda () (wasm-emit-operation (cadr t) (caddr t)))) (wasm-emit-tail-tree (cadddr t)))
+    ((let) (set! blamed (cddddr t)) (wasm-emit-operation (cadr t) (caddr t)) (wasm-emit-tail-tree (cadddr t)))
     ((do)
-     (case (car (cadr t))
-       ((%blame!) (wasm-with-blame (cons 'tree (wasm-word-of (cadr (cadr t)))) (lambda () (wasm-emit-tail-tree (caddr t)))))
-       (else
-        (case (car (cadr t))
-          ((%line) (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where)))))
-          ((%space) (wasm-emit-space-test (cadr (cadr t))))
-          (else (wasm-with-origin (cdddr t) (lambda () (wasm-emit-operation #f (cadr t))))))
-        (wasm-emit-tail-tree (caddr t)))))
+     (match (cadr t)
+       (('%check tests blame a b) (set! blamed (cdddr t)) (wasm-emit-check! tests blame a b))
+       (('%space n) (wasm-emit-space-test n))
+       (s (set! blamed (cdddr t)) (wasm-emit-operation #f s)))
+     (wasm-emit-tail-tree (caddr t)))
     ((return)
      (if low-level? (wasm-out! (case this-result ((void) '(return)) ((double) `(return ,(wasm-double-of (cadr t)))) (else `(return ,(wasm-word-of (cadr t))))))
          (let ((w (wasm-word-of (cadr t))))
            (wasm-out! `(return_call_indirect "iiL>" ,wasm-sp ,wasm-hp ,w (i32.shr_u (i32.load 0 ,wasm-sp) (i 3)))))))
     ((if)
-     (let ((c (wasm-with-origin (cddddr t) (lambda () (wasm-emit-condition (cadr t))))))
+     (set! blamed (cddddr t))
+     (let ((c (wasm-emit-condition (cadr t))))
        (wasm-out! `(if ,c ,(wasm-collected (lambda () (wasm-emit-tail-tree (caddr t)))) ,(wasm-collected (lambda () (wasm-emit-tail-tree (cadddr t))))))))
-    ((tail) (wasm-with-origin (cdddr t) (lambda () (wasm-emit-call-tree (cadr t) (caddr t) #t))))
+    ((tail) (set! blamed (cdddr t)) (wasm-emit-jump-tree (cadr t) (wasm-call-arguments (cadr t) (caddr t))))
     ((call)
-     (let* ((s (list-ref t 4)) (frame (list-ref t 5)) (values (wasm-values-for frame)) (args (wasm-call-arguments (caddr t) (cadddr t))) (f (wasm-return-function s frame (list-tail t 6))))
-       (wasm-push! values (if (and (eq? s this-segment) (segment-kept s)) 'same (wasm-slot-of f)))
-       (set! next-call-line #f)
-       ;; The frame says already who is to blame if this is no procedure, unless %blame! knows better.
-       (wasm-with-blame (or wasm-blamed '(tree l 5)) (lambda () (wasm-emit-jump-tree (caddr t) args #f)))))
+     (match t
+       ((_ x f args back (how rare? . stores) who line . origin)
+        (let* ((values (wasm-stores stores)) (trees (wasm-call-arguments f args)) (function (wasm-return-function back line origin)))
+          (wasm-push! values (if (eq? how 'same) 'same (wasm-slot-of function)))
+          (set! blamed who)
+          (wasm-emit-jump-tree f trees)))))
     ((join)
      (match t
        ((_ j params after body)
@@ -711,20 +690,19 @@
         (if inits (wasm-assign-all! params inits))
         (wasm-emit-loop l params body (and (pair? again) (car again))))))
     ((goto) (wasm-assign-all! (cadr (cdr (assq (cadr t) label-code))) (cddr t)) (wasm-out! `(br ,(cadr t))))
-    ((jump) (wasm-jump-to-segment (cadr t) (cddr t)))
+    ((jump) (wasm-jump-to-segment (cadr t) (caddr t) (cdddr t)))
     (else (error "WebAssembly back end: unknown expression" (car t)))))
 
-(define (wasm-emit-loop l params body poll)        ; poll: see cut.scm. Without threads nobody interrupts, and a loop that takes no space needs no test
+(define (wasm-emit-loop l params body poll)        ; poll: see settle.scm. Without threads nobody interrupts, and a loop that takes no space needs no test
   (wasm-out! `(loop ,l ,@(wasm-collected (lambda ()
      (when (and poll (or (car poll) wasm-threaded?))
        (wasm-emit-tick!)
-       (wasm-out! `(if ,(wasm-space-lacks? (or (car poll) 0)) ,(wasm-collected (lambda () (wasm-jump-to-segment (cdr poll) params))))))
+       (wasm-out! `(if ,(wasm-space-lacks? (or (car poll) 0)) ,(wasm-collected (lambda () (wasm-emit-tail-tree (cdr poll)))))))
      (wasm-emit-tail-tree body))))))
 
 (define (wasm-assign-all! params args)        ; as if all at once
-  (define moves (filter (lambda (m) (not (or (eq? (car m) (cadr m)) (and low-level? (= (var-refs (car m)) 0))))) (map list params args)))
+  (define all (moves-for params args list)) (define moves (cdr all)) (define clash? (car all))
   (define trees (map (lambda (m) (wasm-value-for (car m) (cadr m))) moves))
-  (define clash? (let loop ((l moves) (written '())) (and (pair? l) (or (memq (cadr (car l)) written) (loop (cdr l) (cons (car (car l)) written))))))
   (define values (if clash? (map (lambda (m t) (wasm-in-local (wasm-tree-type (car m)) t)) moves trees) trees))
   (for-each (lambda (m t) (wasm-set-local! (wasm-local-of (car m)) t)) moves values))
 
@@ -732,16 +710,13 @@
 
 (define (wasm-call-arguments f args)          ; (closure argument ...)
   (define closure
-    (cond ((and (pair? f) (eq? (car f) 'known)) (if (pair? (cddr f)) (wasm-word-of (caddr f)) '(l 5)))
+    (cond ((and (pair? f) (memq (car f) '(known blamed))) (if (pair? (cddr f)) (wasm-word-of (caddr f)) '(l 5)))
           (else (wasm-word-of (if (and (pair? f) (eq? (car f) 'unchecked)) (cadr f) f)))))
   (let ((words (map wasm-word-of args))) (cons closure words)))
-(define (wasm-emit-call-tree f args tail?) (wasm-emit-jump-tree f (wasm-call-arguments f args) tail?))
-(define (wasm-emit-jump-tree f trees tail?)
-  (if (and (pair? f) (eq? (car f) 'known))
-      (case (cadr f)
-        ((%trap) (wasm-out! `(return_call ,(wasm-runtime-function '$trap) ,wasm-sp ,wasm-hp ,(wasm-blamed-tree) ,@(cdr trees))))
-        ((%exit-to) (wasm-out! `(return_call ,(wasm-entry-function '%exit-to) ,wasm-sp ,wasm-hp ,(wasm-blamed-tree) ,@(cdr trees))))        ; its mark says where; so guards leave a trace
-        (else (wasm-out! `(return_call ,(wasm-entry-function (cadr f)) ,wasm-sp ,wasm-hp ,@trees))))
+(define (wasm-emit-jump-tree f trees)
+  (if (and (pair? f) (memq (car f) '(known blamed)))
+      (wasm-out! `(return_call ,(if (eq? (cadr f) '%trap) (wasm-runtime-function '$trap) (wasm-entry-function (cadr f)))
+                               ,wasm-sp ,wasm-hp ,(if (eq? (car f) 'blamed) (wasm-blamed-tree) (car trees)) ,@(cdr trees)))
       (let* ((closure (car trees)) (n (length (cdr trees))))
         (if (<= n max-taken)
             (wasm-out! `(if ,(wasm-takes-exactly? closure n) ((return_call_indirect ,(wasm-procedure-signature n) ,wasm-sp ,wasm-hp ,@trees ,(wasm-slot-in (wasm-field-of closure 1)))))))
@@ -769,9 +744,7 @@
            (if (not first?) (check-tests label tested))
            (wasm-note-frame! f params #f '())
            (set-segment-name! (request-entry! params tested first?) f)
-           (let ((segments (cut-all!)))
-             (check-segments label segments)
-             (for-each wasm-write-segment! (cut-done label segments))))))))
+           (for-each wasm-write-segment! (finished-segments label)))))))
 
 (define (wasm-write-low-procedure! p f)
   (match p
@@ -798,7 +771,7 @@
   ;; %new-thread itself may be put in place where it is called, but not the procedure that a new thread starts with
   (set! wasm-threaded? (any (lambda (p) (memq (cadr p) '(%new-thread %new-thread/start-1))) procs))
   (reset-backend!)
-  (set! gotos? #f)
+  (set! target wasm-target)
   (set! c-image (new-image (cadr program) #t #t))          ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
   (forget-inlined!)

@@ -3,23 +3,25 @@
 C is the target that has everything. A second one, WebAssembly, is being made: see the end. This describes what another
 one would need, to keep the design honest: when a change makes a line here false, that is a cost to weigh.
 
-How the back ends should share more than they do, and what JavaScript would need: [UNIVERSAL-BACKEND.md](UNIVERSAL-BACKEND.md), a design.
+How the back ends should share more than they do, and what JavaScript would need: [UNIVERSAL-BACKEND.md](UNIVERSAL-BACKEND.md), a design of which the first steps are built.
 
 ## What is shared
 
 Everything up to the IR ([IR.md](IR.md)) knows nothing about C: `expand`, `optimize`,
 `lower`, `improve`, and the checker `ir-check`, which runs on every compilation. So do
-the library (`lib/`), the evaluator and the REPL. What comes after that, and is not C either, is in four files that both back ends use:
+the library (`lib/`), the evaluator and the REPL. What comes after that, and is not C either, is in files that both back ends use:
 `live.scm` (which variables does each call have to save?), `blocks.scm` (at which place of the frame?), `segments.scm` (how much space does a segment
-take, where does a procedure test for it, what does a closure say about its arguments?) and `image.scm` (static data as an array of words; for targets with memory).
+take, where does a procedure test for it, what does a closure say about its arguments?) `cut.scm` and `settle.scm` (segments, and all that is to be decided about them), and `image.scm` (static data as an array of words; for targets with memory).
 
 ## What a target provides
 
+**0. A description of itself**: seven answers in `src/target.scm`.
+
 **1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port . linkage)`,
-where `program` is what `compile-file` returns. It walks each procedure body, which
-is made of nine kinds of tail expressions, a dozen simple operations, and the
-primitives of `src/prims.scm`. What a primitive tests first is given as data in
-`src/checks.scm`; the back end only has to know how to do each test. `main.scm` chooses the generator. For modules
+where `program` is what `compile-file` returns. For each procedure it asks for `finished-segments`, and writes what stands there: a dozen
+forms, in which nothing about the program is left to find out ([LOWER-IR.md](LOWER-IR.md#settled-nothing-left-to-decide)), and one line for each of the
+primitives of `src/prims.scm`. What a primitive tests first is made a form of its own, from `src/checks.scm`; the back end only has to
+know how to do each test. `write-for-target` in `src/driver.scm` chooses the generator. For modules
 ([MODULES.md](MODULES.md)), the last argument says what else there is: none, the program is complete;
 a symbol, this is the module of that name; a list, the program needs these modules. In both cases
 global variables not defined here are found by name.

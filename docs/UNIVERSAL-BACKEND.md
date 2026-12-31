@@ -1,6 +1,6 @@
 # One back end for all targets
 
-**A design, of 31 December 2026. Nothing of it is built.** What there is today: [BACKENDS.md](BACKENDS.md), [LOWER-IR.md](LOWER-IR.md).
+**A design, of 31 December 2026. Steps 1 to 3 are built** (the same day; [at the end](#built)). The sections before describe what was found then. See also [BACKENDS.md](BACKENDS.md), [LOWER-IR.md](LOWER-IR.md).
 
 The aim is Gambit's: one description of what a program does, and as little as possible written for each target. If two back ends decide
 the same thing in two places, sooner or later they decide it differently.
@@ -200,11 +200,25 @@ Two things are different. Its instructions work on numbered registers and stack 
 - **Two versions of every procedure** make JavaScript programs larger, where size matters most.
 - **Step 5 for effects** may turn out to be hard. Without it JavaScript is correct, but slow for much ordinary code.
 
-## To decide
+## Decided
+
+By the owner, on 31 December: fixnums may be smaller on some targets; every target passes the tests of the core and of R7RS; JavaScript is an exploration, to show that it works. The questions were:
 
 1. **May fixnums be smaller on some targets?** I suggest yes, 54 bits for JavaScript. The alternative is `BigInt` in ordinary arithmetic.
 2. **Must every target pass all tests, or may one be partial?** I suggest: all of the core and R7RS; what the host cannot do (processes, signals) says so when it is used, as in WebAssembly.
 3. **What is JavaScript for, if WebAssembly already runs in browsers and nearly as fast or faster?** Small programs, objects of the page without a table between, the host's collector. If these are not wanted, steps 1 to 6 are still right, and 7 can wait.
+
+## Built
+
+**1, targets as data**: `src/target.scm`. A target answers seven questions, those that a pass asks today, and the compiler refuses one that leaves one out or answers what nobody asks. `wasm?`, `gotos?` and `host-target` are gone.
+
+**2, explicit tests**: `(%check (test ...) blame a b)`, made from `src/checks.scm`. One table there says under which name a failure is reported. An operation with a test and the same without one share their line in a back end's table: 23 lines less for C.
+
+**3, `src/settle.scm`**, 100 lines: tests, stores, polls as jumps, who is to blame, copies of tiny loops, for both back ends. The forms are in [LOWER-IR.md](LOWER-IR.md#settled-nothing-left-to-decide). Differences from the design above: a `goto` keeps its
+arguments, and the printer asks a shared procedure for the order of moves, as in low-level procedures these are expressions of C; and what a frame pushes stands in the `call`, not in a form of its own, so that the C has one macro for both.
+
+**How it was proved.** The old and the new compiler made C and WebAssembly from 53 programs, among them the compiler itself and both libraries. No output is byte for byte the same in C, for two reasons that were looked at: a segment made a description of itself for debuggers even if
+nothing in it can fail, and now only if one is needed, so there are fewer of them, with other numbers; and 30 variables in the library were loaded from a frame and never used. Without the numbers, all else is identical. In WebAssembly only the second changes anything, and in two of the outputs.
 
 ## Sources
 
