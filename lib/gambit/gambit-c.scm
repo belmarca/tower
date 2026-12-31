@@ -6,6 +6,7 @@
    Integers there are fixnums, strings of bytes are bytevectors, and what is a pointer to the data of an object is so only until something is allocated. */
 #include <errno.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 typedef word ___SCMOBJ;
 typedef sword ___WORD;
@@ -41,10 +42,13 @@ typedef double ___F64;
 #define ___BIG_ENDIAN 1
 #endif
 static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed for all types */
-/* A list of strings comes as their bytes, each with a 0 at its end; here is the array that C wants, with a null pointer after the last. */
+/* A list of strings comes as their bytes, each with a 0 at its end; here is the array that C wants, with a null pointer after the last. It is
+   not on the stack: the body is inlined into procedures that make tail calls, which gcc can't with an array of unknown size there. */
+static inline void ___free_strings(char ***strings) { free(*strings); }
 #define ___STRINGS(name, bytes, size) \\
     size_t name##_n = 0; for (size_t i = 0; i < size; i++) name##_n += !bytes[i]; \\
-    char *name[name##_n + 1]; { char *p = (char *)bytes; for (size_t i = 0; i < name##_n; i++) { name[i] = p; p += strlen(p) + 1; } } name[name##_n] = 0
+    char **name __attribute__((cleanup(___free_strings))) = malloc((name##_n + 1) * sizeof *name); if (!name) abort(); \\
+    { char *p = (char *)bytes; for (size_t i = 0; i < name##_n; i++) { name[i] = p; p += strlen(p) + 1; } } name[name##_n] = 0
 ")
 
 (define-for-syntax ffi-types '())        ; ((name . C type) ...) of c-define-type
