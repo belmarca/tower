@@ -699,12 +699,14 @@ __attribute__((cold)) void rt_stopped(int *pause);
 **
 ** The addresses of the heap are a range of 2^36 bytes, so its cards all have different numbers. Static data share
 ** some of them, which does no harm: a card that is marked for nothing is looked at for nothing. So there is no need to know what kind
-** of object it is, or how old. If GCC can tell that v is no pointer (a constant, the result of fixnum arithmetic), there is no code at all.
+** of object it is, or how old. Only if v is a pointer: that test costs less than the mark that it saves, and what holds only numbers is
+** never looked at. If GCC can tell that v is no pointer (a constant, the result of fixnum arithmetic), there is no code at all.
 **
 ** What the compiler knows better (`store-c' in src/backend-c.scm) it says with another name:
 **
 **     STORE_ROOT      the place is a global variable: every collection looks at all of them
 **     STORE_UNMARKED  v is no pointer into the heap; or the object has been made in this segment, with no space test since: so it is new
+**     STORE_POINTER   v is a pointer, most likely into the heap: a pair, for instance. No need to test it
 **     STORE_DOUBLE    a flonum: it is a pointer only if it needs a box
 */
 # define CARD_SHIFT      9
@@ -713,14 +715,18 @@ extern unsigned char card_of_generational_collector[CARDS]; /* the name says why
 # define CARD_NUMBER(p)  (((word)(uintptr_t)(p) >> CARD_SHIFT) % CARDS)
 # define WRITTEN(place)  __atomic_store_n(&card_of_generational_collector[CARD_NUMBER(&(place))], 1, __ATOMIC_RELAXED)
 
-# define NEEDS_NO_MARK(v)  (__builtin_constant_p(IS_POINTER(v)) && !IS_POINTER(v))
-
 # define STORE_ROOT(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
 # define STORE(place, v)                                                  \
     do {                                                                  \
         word *at_ = (word *)&(place), new_ = (v);                                 \
         STORE_ROOT(*at_, new_);                                           \
-        if (!NEEDS_NO_MARK(new_)) WRITTEN(*at_);                          \
+        if (IS_POINTER(new_)) WRITTEN(*at_);                              \
+    } while (0)
+# define STORE_POINTER(place, v)                                          \
+    do {                                                                  \
+        word *at_ = (word *)&(place);                                     \
+        STORE_ROOT(*at_, v);                                              \
+        WRITTEN(*at_);                                                    \
     } while (0)
 # define STORE_DOUBLE(place, d)                                           \
     do {                                                                  \
