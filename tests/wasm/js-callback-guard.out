@@ -11,5 +11,10 @@ done
 nested callbacks, exit from inner to outer: caught 5
 returned 12
 done
+continuation of the callback: returned 2
+done
+outer continuation in callback: caught a continuation cannot be called inside a callback
+went-on
+waiting after that: woke
 after all: fine
 status 0

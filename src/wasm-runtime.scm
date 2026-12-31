@@ -821,6 +821,7 @@
        (global.set dynamic ,(wasm-field-of 'k 1))
        (return sp))
      (procedure (continue x) ()
+       ,@(if (not (js-bridged?)) '() (js-no-continuing))       ; also one made outside the callback: its stack would replace ours
        (if ,(wasm-both `(i64.ne ,(wasm-field-of 'self 4) (l 5)) `(i64.ne (global.get dynamic) ,(wasm-field-of (wasm-field-of 'self 2) 1)) `(i32.eqz (call $only-bindings (global.get dynamic) ,(wasm-field-of (wasm-field-of 'self 2) 1))))
            ((i64.store ,wasm-more-base (i 0) x) (global.set argc (i 1))
             (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
