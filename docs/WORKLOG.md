@@ -463,3 +463,4 @@ Newest entries at the bottom, under the day they were written. Times are local (
 - 06:34 DONE direct calls first, merged (branch direct-first): what a direct function does and where it stops is decided as data; they go on behind effects, call the library's, calculate with doubles, and have a small head inlined into callers. 66 programs: 0.969 of the instructions; tak 0.41, fib and nqueens 0.77, mperm 0.81; ack takes 9% more time, cause unknown.
 - 06:34 FIXED a wrong result: the code for stopping a direct function stood where control could fall into it, so an effect could happen twice. Test 'join in tests/compiler/direct.scm.
 - 06:34 CHECKED make -k check check-generational on the merged tree: exit 0.
+- 07:33 CHECKED make -k check-long at e3faa43c: exit 0, in under an hour beside two helpers.
