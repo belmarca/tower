@@ -115,7 +115,7 @@
    (filter fixed-wrapper? primitive-list)))
 (define (fixed-wrapper? p)               ; of primitive-list
   (let ((name (car p)))
-    (not (or (not (cadr p)) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
+    (not (or (not (cadr p)) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %any-order %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
              (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name))))))
 
 ;; ---- Two variables with one name ----------------------------------------------------------

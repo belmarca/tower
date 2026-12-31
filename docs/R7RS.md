@@ -339,6 +339,17 @@ something R7RS does not have, like ours. Its names may change.
 `declare`, as in Gambit: `(declare (not safe))`, `(declare (fixnum + -))` and so on, for the rest of the body or file; and `assume`, `the`, `unchecked`, `fixnum?`, `flonum?`: [HINTS.md](HINTS.md).
 The REPL and files without imports have these names. With `tower --safe`, all tests are made.
 
+## (tower vectors)
+
+Expressions about whole vectors of flonums, those of `(srfi 160 f64)`. In them the name of a vector stands for its element:
+
+    (each (x y) (+ (* a x) y))       ; a new vector: a x + y for all elements x, y in the same place
+    (each! r (x y) (+ (* a x) y))    ; the same into r, which may be x or y
+    (sum (x y) (* x y))              ; the dot product, summed in any order
+
+In place of a name there can be `(name expression)`. All vectors must have the same length, or it is an error. Each of these is one loop, however long the expression, without vectors in between; what is not about elements, like `a`, is the same for all.
+It is a library of 50 lines, macros only: lib/tower/vectors.sld. It has to be imported.
+
 ## (tower time)
 
 `(time e)`: the value of `e`; on standard error, how long it took, by the clock on the wall and of all processors, garbage collections, bytes allocated, and page faults. The REPL and files without imports have it.

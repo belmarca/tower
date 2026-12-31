@@ -66,6 +66,7 @@
     (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
     (%flonum 1 flo pure alloc)           ; UNCHECKED: a flonum, as a double
     (%promised-flonum 1 flo pure alloc)  ; the same, when the program says so: src/declare.scm
+    (%any-order 1 flo pure alloc)        ; the same: a sum or product that may be computed in any order, says the program
     (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
     (%fl<= 2 bool test pure) (%fl>= 2 bool test pure) (%root? 2 bool test pure)

@@ -35,6 +35,7 @@
 (include "clauses.scm")
 (include "lower.scm")
 (include "facts.scm")
+(include "thread.scm")
 (include "improve.scm")
 (include "inline.scm")
 (include "kinds.scm")

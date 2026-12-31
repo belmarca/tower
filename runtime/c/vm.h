@@ -348,7 +348,31 @@ _Noreturn void space_error(const char *segment);
         word left = ((limit) - (a)) / FIX(step);                          \
         if (left < rounds) rounds = left;                                 \
     } while (0)
+/* The same if the step is a variable, a fixnum. (Without a division, if there are many rounds.) */
+#define LIMIT_ROUNDS_BY(a, limit, step, otherwise)                        \
+    do {                                                                  \
+        if (!((sword)(a) < (sword)(limit) && (sword)(step) > 0)) goto otherwise; \
+        if (((limit) - (a)) / FAST_ROUNDS < (step)) {                     \
+            word left = ((limit) - (a)) / (step);                         \
+            if (left < rounds) rounds = left;                             \
+        }                                                                 \
+    } while (0)
 #define ROOM_FOR_ROUNDS(a)  ((a) + ((word)1 << 62) < (word)1 << 63)   /* |a| < 2^62; it grows or falls by less than 2^20 * 2^10 */
+
+/* The same rounds as a function, for processors with vectors of 256 bits. Others, and all if we compile for such a processor anyway,
+** do them where they are. Not with "fma": one rounding instead of two would give other results than elsewhere. */
+#define WIDE_ROUNDS  16
+#if defined(__x86_64__) && !defined(__AVX2__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+# define WIDE          static __attribute__((noinline, target("avx2")))
+# define WIDE_VECTORS  __builtin_cpu_supports("avx2")
+#else
+# define WIDE          static __attribute__((unused, noinline))
+# define WIDE_VECTORS  0
+#endif
+/* Sums side by side, where the program allows any order. To start from -0. changes no sum, not even that of nothing but -0. */
+#define LANES       16
+#define NO_SUM      { -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0., -0. }
+#define NO_PRODUCT  { 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1., 1. }
 
 /*
 ** With -DREPLAY, for programs whose run is recorded or replayed (replay.c): the
@@ -572,7 +596,7 @@ static inline double complex_magnitude(double x, double y)
     double a = __builtin_fabs(x), b = __builtin_fabs(y);
     if (__builtin_isinf(a) || __builtin_isinf(b)) return __builtin_inf();
     double large = a < b ? b : a, small = a < b ? a : b;
-    if (large == 0.0) return 0.0;
+    if (large == 0.0) return small;                     /* 0, or a nan, which is not larger than 0 */
     double q = small / large;
     return large * __builtin_sqrt(1.0 + q * q);
 }
@@ -730,12 +754,14 @@ static _Thread_local unsigned tests_before_stop;
 **
 ** The addresses of the heap are a range of 2^36 bytes, so its cards all have different numbers. Static data share
 ** some of them, which does no harm: a card that is marked for nothing is looked at for nothing. So there is no need to know what kind
-** of object it is, or how old. If GCC can tell that v is no pointer (a constant, the result of fixnum arithmetic), there is no code at all.
+** of object it is, or how old. Only if v is a pointer: that test costs less than the mark that it saves, and what holds only numbers is
+** never looked at. If GCC can tell that v is no pointer (a constant, the result of fixnum arithmetic), there is no code at all.
 **
 ** What the compiler knows better (`store-c' in src/backend-c.scm) it says with another name:
 **
 **     STORE_ROOT      the place is a global variable: every collection looks at all of them
 **     STORE_UNMARKED  v is no pointer into the heap; or the object has been made in this segment, with no space test since: so it is new
+**     STORE_POINTER   v is a pointer, most likely into the heap: a pair, for instance. No need to test it
 **     STORE_DOUBLE    a flonum: it is a pointer only if it needs a box
 */
 # define CARD_SHIFT      9
@@ -744,14 +770,18 @@ extern unsigned char card_of_generational_collector[CARDS]; /* the name says why
 # define CARD_NUMBER(p)  (((word)(uintptr_t)(p) >> CARD_SHIFT) % CARDS)
 # define WRITTEN(place)  __atomic_store_n(&card_of_generational_collector[CARD_NUMBER(&(place))], 1, __ATOMIC_RELAXED)
 
-# define NEEDS_NO_MARK(v)  (__builtin_constant_p(IS_POINTER(v)) && !IS_POINTER(v))
-
 # define STORE_ROOT(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
 # define STORE(place, v)                                                  \
     do {                                                                  \
         word *at_ = (word *)&(place), new_ = (v);                                 \
         STORE_ROOT(*at_, new_);                                           \
-        if (!NEEDS_NO_MARK(new_)) WRITTEN(*at_);                          \
+        if (IS_POINTER(new_)) WRITTEN(*at_);                              \
+    } while (0)
+# define STORE_POINTER(place, v)                                          \
+    do {                                                                  \
+        word *at_ = (word *)&(place);                                     \
+        STORE_ROOT(*at_, v);                                              \
+        WRITTEN(*at_);                                                    \
     } while (0)
 # define STORE_DOUBLE(place, d)                                           \
     do {                                                                  \

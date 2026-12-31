@@ -48,5 +48,8 @@ END
 table='(define table (vector-map (lambda (x) x) (vector (lambda (s) (next! s)))))'
 before=$(tests "$table" "") after=$(tests "" "$table")
 [ "$before" = "$after" ] || { echo "FAILED: $before tests of a type instead of $after if a table comes before it"; failed=1; }
+# A whole program with its library: one copy of code for a constant, where no way is taken that reads a record, is enough to lose all raw fields (src/thread.scm)
+TOWER_LANGUAGE=core $compile -c "$(dirname "$0")/../threads/records.scm" -o "$tmp/records.c"
+[ "$(grep -c '[^_]RECORD_DOUBLE' "$tmp/records.c")" -ge 7 ] || { echo "FAILED: no raw fields in tests/threads/records.scm, compiled with its library"; failed=1; }
 [ $failed = 0 ] && echo "raw fields: ok"
 exit $failed

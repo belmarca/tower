@@ -274,6 +274,7 @@ In the order in which they happen. "Limit" is what keeps them from making the pr
 
 | What | Effect | Limit | Where |
 |:----|:---------|:-----|:----|
+| Jump threading | a jump with a constant to code that first tests it goes where the test leads | 30 operations copied | thread.scm |
 | Clean | a join used once goes to its use; a loop that never repeats is no loop | | improve.scm |
 | Peeling | the first turn of a loop over a fixed vector is separate, so its tests need not be repeated | 150 operations, innermost, no calls | improve.scm |
 | Types along paths | after `(pair? l)`, `car` tests nothing; a decided test drops an arm, whose facts then do not count (conditional constant propagation) | | improve.scm, facts.scm |
@@ -305,7 +306,7 @@ In the order in which they happen. "Limit" is what keeps them from making the pr
 | What | Effect | Where |
 |:----|:------------|:-----|
 | Tiny loops | the body is there four times, with one test for interrupts, as in `assq` | backend-c.scm; C only |
-| Counted loops | the tests of a loop are made once for up to 1024 turns, so gcc sees a plain loop, and can use vector instructions on f64vectors | counted.scm; C only |
+| Counted loops | the tests of a loop are made once for up to 1024 turns, so gcc sees a plain loop, and can use vector instructions on f64vectors and bytes; also as a function for AVX2, called where the processor has it ([VERSUS-C.md](VERSUS-C.md)) | counted.scm; C only |
 | Registers | stack, heap, closure and three arguments are passed in registers from segment to segment (`preserve_none`) | runtime/c/vm.h |
 | Static data | constants and closures without variables are in the executable, and need not be made when it starts | image.scm |
 | Only what is used | the library is in some 750 pieces, and the linker drops those nobody needs | [RUNTIME.md](RUNTIME.md) |

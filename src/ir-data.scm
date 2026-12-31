@@ -50,10 +50,10 @@
 ;; Forms with an origin after so many elements
 (define (elements-of t) (case (car t) ((let if) 4) ((do tail) 3) ((call) 5) (else #f)))
 
-;; The back end wants to know one thing more if it writes for the generational collector: which variables hold no pointer (`no-pointer?'). So there a procedure
-;; has at its end ((fix x.12 ...) (bool ...) ...).
+;; The back end wants to know one thing more if it writes for the generational collector: which variables hold no pointer, and which ones certainly do
+;; (`store-template'). So there a procedure has at its end ((fix x.12 ...) (bool ...) (pair ...) ...).
 ;; Only at the stage `ir': passes over the IR find these types, and note them in the variables themselves.
-(define types-without-pointer '(fix bool char null))
+(define types-for-marks '(fix bool char null pair string vector))
 (define (binders t)                      ; the variables that are bound in t
   (case (car t)
     ((let) (cons (cadr t) (binders (cadddr t))))
@@ -63,13 +63,13 @@
     ((join) (append (caddr t) (binders (cadddr t)) (binders (list-ref t 4))))
     ((loop) (append (caddr t) (binders (list-ref t 4))))
     (else '())))
-(define (variables-without-pointer params body)
+(define (variables-by-type params body)
   (define all (filter var? (append params (binders body))))
   (filter (lambda (e) (pair? (cdr e)))
-          (map (lambda (type) (cons type (map ir-name (filter (lambda (v) (eq? (type-of v) type)) all)))) types-without-pointer)))
+          (map (lambda (type) (cons type (map ir-name (filter (lambda (v) (eq? (type-of v) type)) all)))) types-for-marks)))
 
 (define (ir->data program) (program->data program generational?))
-(define (program->data program types?)    ; types?: say which variables hold no pointer
+(define (program->data program types?)    ; types?: say which variables hold no pointer, and which ones do
   (define seen '())                      ; (constant . its number if it occurs again, or #f) ...
   (define shared '()) (define shared-count 0)
   (define inlined '()) (define inlined-count 0)
@@ -113,7 +113,7 @@
       (('proc label params rest? nfree body info)
        (append (list 'proc label (plain params) rest? nfree (code body)
                      (append (list-head info 3) (list (list (car (cadddr info))) (map ir-name (list-ref info 4))) (list-tail info 5)))
-               (if types? (variables-without-pointer params body) '())))
+               (if types? (variables-by-type params body) '())))
       (('low name params result body) (list 'low name (map (lambda (p) (list (ir-name (car p)) (cadr p))) params) result (code body)))))
   (look! (map (lambda (p) (if (eq? (car p) 'proc) (list-ref p 5) '())) (cddr program)))
   (look! (map (lambda (s) (if (pair? (cdr s)) (cdr s) '())) (cadr program)))

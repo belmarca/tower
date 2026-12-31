@@ -128,7 +128,7 @@
 ;; one of `global-prefixes', and no variable does.
 (define local-names (make-table))        ; id -> C identifier; and x -> how many there are
 (define (forget-local-names!) (set! local-names (make-table)) (set! temporary-counter 0))
-(define global-prefixes '("f_" "d_" "l_" "p_" "c_" "h_" "k_" "s_" "v_" "rt_"))
+(define global-prefixes '("f_" "d_" "l_" "p_" "c_" "h_" "k_" "s_" "v_" "w_" "rt_"))
 (define (local-name name id)
   (or (table-ref local-names id #f)
       (let* ((s (c-name name)) (x (if (any (lambda (p) (string-prefix? p s)) global-prefixes) (string-append "v_" s) s))
@@ -346,7 +346,7 @@
         (%fl<= t "#1 <= #2") (%fl>= t "#1 >= #2") (%root? t "#1 == #1") ; is (flsqrt #2) a number?
         (fixnum->flonum d "(double)UNFIX($1)")
         (flonum->fixnum w "FIX((sword)#1)")
-        (%flonum d "#1") (%promised-flonum d "#1") (%fixnum->flonum d "(double)UNFIX($1)") (%flsqrt d "__builtin_sqrt(#1)") (%flfloor d "__builtin_floor(#1)")
+        (%flonum d "#1") (%promised-flonum d "#1") (%any-order d "#1") (%fixnum->flonum d "(double)UNFIX($1)") (%flsqrt d "__builtin_sqrt(#1)") (%flfloor d "__builtin_floor(#1)")
         (%need-flonum d "#1")
         (%flcomplex? t "IS_COMPLEX($1)") (%flreal d "complex_part($1, 1)") (%flimag d "complex_part($1, 2)")
         (%flquotient-real d "quotient_real(#1, #2, #3, #4)") (%flquotient-imag d "quotient_imag(#1, #2, #3, #4)")
@@ -422,7 +422,7 @@
             (else (loop (+ i 1) start parts))))))
 
 ;; For the generational collector (docs/GENERATIONS.md), generated code marks the place where it stores a pointer: STORE in vm.h. If we
-;; know that the value, the last argument, is none, there is another macro for it. bin/tower sets TOWER_GC for all processes of a compilation.
+;; know that the value, the last argument, is none, or that it is one, there is another macro for it. bin/tower sets TOWER_GC for all processes of a compilation.
 (define generational? #f)
 (define (choose-collector!)
   (set! tell-calls? (and (environment-variable "TOWER_CALLS") #t))
@@ -432,9 +432,33 @@
 (define (store-template template args)
   (if (not (and generational? (string-prefix? "STORE(" template))) template
       (let* ((v (last args)) (n (string-length template)) (place (substring template 6 (- n 3))) (value (substring template (- n 2) n)))
-        (cond ((no-pointer? v) (string-append "STORE_UNMARKED(" place "$" value))
+        (cond ((or (no-pointer? v) (memq (car args) always-new)) (string-append "STORE_UNMARKED(" place "$" value))
               ((and (record? v) (flonum-var? v)) (string-append "STORE_DOUBLE(" place "#" value))
+              ((and (record? v) (memq (type-of v) '(pair string vector))) (string-append "STORE_POINTER(" place "$" value))
               (else template)))))
+;; No collection happens while a C function of ours is running: a test that fails leaves it, and it begins again. So the pair at the end of a list that a loop
+;; builds from its front (src/forwards.scm) is new, if each turn makes the next one: except the pair that comes from outside, the first time and after
+;; each such test. That one gets its mark before the loop, and the stores in the loop need none.
+(define always-new '())
+(define (new-in-each-turn l params body)
+  (define pairs '())                     ; the variables that stand for a pair made in this turn
+  (define changed '())                   ; those whose cdr is changed
+  (define turns '())                     ; the arguments for the next one
+  (define (walk! t)                      ; not what follows a call: that is another C function, which comes back from outside
+    (case (car t)
+      ((let) (if (and (pair? (caddr t)) (eq? (car (caddr t)) 'cons)) (set! pairs (cons (cadr t) pairs)))
+             (walk! (cadddr t)))
+      ((do) (let ((s (cadr t))) (if (and (pair? s) (memq (car s) '(set-cdr! %set-cdr!))) (set! changed (cons (cadr s) changed))))
+            (walk! (caddr t)))
+      ((if) (walk! (caddr t)) (walk! (cadddr t)))
+      ((join) (walk! (cadddr t)) (walk! (list-ref t 4)))
+      ((loop) (walk! (list-ref t 4)))
+      ((goto) (if (eq? (cadr t) l) (set! turns (cons (cddr t) turns))))))
+  (if generational? (walk! body))
+  (map cdr (filter (lambda (e) (and (memq (cdr e) changed) (every (lambda (arguments) (memq (list-ref arguments (car e)) pairs)) turns)))
+                   (map cons (iota (length params)) params))))
+(define (emit-marks new) (for-each (lambda (p) (emit "    WRITTEN(CDR(" (atom-c p) "));\n")) new))
+
 ;; The type is that of the definition of the variable: at the end of improve.scm, nothing is left of what only tests have told.
 (define (no-pointer? a)                  ; into the heap
   (cond ((pack? a) #f)
@@ -786,7 +810,7 @@
       (('loop l params #f body poll home rounds fast) (emit-loop l params body poll home rounds fast))      ; its own
       (t (emit-tail t))))
   (set! written-segment s) (set! rare? (segment-rare? s))
-  (set! frame-again? #f) (set! home-labels '())
+  (set! frame-again? #f) (set! home-labels '()) (set! always-new '())
   (set! inline-labels (map (lambda (c) (cons (tail-copy-label c) 'copy)) (segment-copies s)))
   (emit "\nSEGMENT(" name ") {\n")
   (case kind
@@ -931,21 +955,26 @@
 
 ;; Loop l, whose parameters have their first values. poll and the others: see cut.scm and settle.scm.
 (define (emit-loop l params body poll home rounds plan)
-  (let ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")) (plain? (or low-level? count-tests?)))
+  (let* ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")) (plain? (or low-level? count-tests?))
+         (new (if plain? '() (new-in-each-turn l params body))) (before always-new))
     (set! inline-labels (cons entry inline-labels))
+    (set! always-new (append new always-new))
     (let ((rounds (emitted (lambda () (emit-rounds l rounds (lambda () (emit-tail body)))))))
+      (set! always-new before)
+      (emit-marks new)
       (when (or (cdr entry) count-tests?)
         (if plan (emit-fast-rounds l params plan entered (string-append "goto " (label-c l) ";")))
         (if (not plain?) (emit "    goto " entered ";\n"))      ; the first time around needs no test
-        (if home (emit-home l params home plan))
+        (if home (emit-home l params home plan new))
         (emit "  " (label-c l) ":\n")
         (emit-poll poll)
         (if (not plain?) (emit "  " entered ":\n")))
       (emit rounds))
     (set! inline-labels (delete-entry entry inline-labels))))
 ;; This segment is at the label of the loop, which segment `home' comes back to: then what the loop needs is loaded there.
-(define (emit-home l params home fast?)
-  (let ((frame (segment-frame home)))
+(define (emit-home l params home fast? new)
+  (let* ((frame (segment-frame home))
+         (loaded (append params (append-map (lambda (x) (cond ((pack? x) (map car (pack-vars x))) ((var? x) (list x)) (else '()))) frame))))
     (segment-c home)                     ; it has its name
     (set! home-labels (cons (label-c l) home-labels))
     (emit "  " (label-c l) "_resumed:\n")
@@ -953,11 +982,12 @@
     (for-each (lambda (x) (cond ((pack? x) (for-each (lambda (e) (set-var-mentioned?! (car e) #t)) (pack-vars x))) ((var? x) (set-var-mentioned?! x #t))))
               frame)
     (let ((before already-declared))
-      (set! already-declared (append params (append-map (lambda (x) (cond ((pack? x) (map car (pack-vars x))) ((var? x) (list x)) (else '()))) frame) before))
+      (set! already-declared (append loaded before))
       (enter-with params)
       (emit-loads "PUSHED" frame)
       (set! already-declared before))
     (if (pair? frame) (emit "    POP(" (length frame) ");\n"))
+    (emit-marks (append new (filter (lambda (p) (memq p loaded)) always-new)))     ; also those of loops around this one: it may be long ago
     (if fast? (emit "    goto " (label-c l) "_fast;\n"))))
 
 ;; The body of a loop can be there several times, one after the other (settle.scm). Only the last one goes back to the test. The other bodies end
@@ -1129,6 +1159,7 @@
        (table-clear! join-costs)
        (table-clear! join-heaps)
        (forget-local-names!)
+       (forget-wide-functions! name)
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (tell-obstacles! proc)
        (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))

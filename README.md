@@ -128,6 +128,7 @@ For programs in Scheme:
 
 - [R7RS](docs/R7RS.md): how standard Scheme is built on the core, what deviates; the extensions, `(tower threads)` and others
 - [HINTS](docs/HINTS.md): declarations and promises, `(tower declare)`
+- [VERSUS-C](docs/VERSUS-C.md): twelve small programs in Tower and in C, their times, and what the compiler does for them
 - [COMPLEX](docs/COMPLEX.md): fast complex numbers
 - [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
 
