@@ -20,6 +20,7 @@
   form                                   ; from `direct-form'
   split                                  ; from `split-direct', or #f
   rest                                   ; the function for the rest, if it is split
+  calls                                  ; labels of the direct functions that it calls, when it has been written
   host)                                  ; at most how many bytes of the engine's stack for each byte of ours: `wasm-note-stack!'
 
 (define (wasm-direct-signature label words)   ; words: how many of them are passed
@@ -47,10 +48,10 @@
   (name-segments!)
   (let ((d (make-wasm-direct label parameters closure? clause? body (segment-name segment) form split
                             (and split (wasm-new-function (string-append (symbol->string label) " direct rest") (wasm-direct-signature label (+ (if closure? 1 0) (length (cadr split))))))
-                              0)))
+                            '() 0)))
     (set! wasm-directs (cons d wasm-directs))
     (table-set! wasm-directs-by-label label d)))
-(define (wasm-direct-of label) (table-ref wasm-directs-by-label label #f))
+(define (wasm-direct-of label) (or (table-ref wasm-directs-by-label label #f) (error "compiler: a direct function that nobody has written:" label)))
 
 ;; ---- The function that is being written --------------------------------------------------------------
 
@@ -62,6 +63,7 @@
 (define wasm-inside #f)                  ; are we in a head that takes the place of a call? Then (variable for the result, block to leave with it, block to leave with `stopped')
 (define wasm-rest-to #f)                 ; are we in one that takes the place of a jump to ourselves? Then the variables of the rest
 (define wasm-returned #f)                ; what the last call has returned
+(define wasm-reached '())                ; labels of joins to which there is a jump. What only comes after a stop may call what is not direct
 (define wasm-start #f)                   ; (loop label . used?), if the function calls itself last
 (define wasm-writing #f)                 ; the wasm-direct
 
@@ -154,6 +156,7 @@
            (wasm-in-head wasm-writing #f (map wasm-word-of (cdr t)) (lambda () (set! wasm-rest-to variables))))
          (begin (wasm-assign-all! (wasm-direct-parameters wasm-writing) (cdr t)) (set-cdr! wasm-start #t) (wasm-out! `(br ,(car wasm-start))))))
     ((tail)                              ; what does not allocate never comes back to what does: so if this is no jump, it does no harm
+     (wasm-note-direct-call! (cadr (cadr t)))
      (let* ((f (cadr t)) (words (append (if (pair? (cddr f)) (list (wasm-word-of (caddr f))) '()) (map wasm-word-of (caddr t)))))
        (if (eq? (allocating? direct-label) (allocating? (cadr f))) (wasm-direct-jump! (wasm-direct-function (cadr f)) words)
            (wasm-direct-result! `(call ,(wasm-direct-function (cadr f)) ,wasm-room ,@words)))))
@@ -162,16 +165,19 @@
      (match t
        ((_ j params after body)
         (know-label! j #f params after)
-        (wasm-out! `(block ,j ,@(wasm-collected (lambda () (wasm-emit-direct body)))))
-        (wasm-emit-direct after))))
+        (let ((code (wasm-collected (lambda () (wasm-emit-direct body)))))
+          (cond ((memq j wasm-reached) (wasm-out! `(block ,j ,@code)) (wasm-emit-direct after))
+                (else (wasm-out! (cons 'seq code))))))))
     ((loop)
      (match t
        ((_ l params inits body _)
         (know-label! l #t params body)
         (wasm-assign-all! params inits)
         (wasm-out! `(loop ,l ,@(wasm-collected (lambda () (wasm-emit-direct body))))))))
-    ((goto) (wasm-assign-all! (cadr (cdr (assq (cadr t) label-code))) (cddr t)) (wasm-out! `(br ,(cadr t))))
+    ((goto) (set! wasm-reached (cons (cadr t) wasm-reached)) (wasm-assign-all! (cadr (cdr (assq (cadr t) label-code))) (cddr t)) (wasm-out! `(br ,(cadr t))))
     (else (error "WebAssembly back end: this is no part of a direct function:" (car t)))))
+(define (wasm-note-direct-call! label)
+  (if (not (memq label (wasm-direct-calls wasm-writing))) (set-wasm-direct-calls! wasm-writing (cons label (wasm-direct-calls wasm-writing)))))
 (define wasm-interrupted? '(i32.gt_s (global.get limit) (global.get ceiling)))
 (define wasm-room '(local.get 0))        ; for a call that takes our place
 (define (wasm-direct-jump! f words) (wasm-out! `(return_call ,f ,wasm-room ,@(if (allocating? direct-label) (list wasm-hp) '()) ,@words)))
@@ -179,6 +185,7 @@
 (define (wasm-emit-direct-call t)
   (match t
     ((_ x f args to frame rest . origin)
+     (wasm-note-direct-call! (cadr f))
      (for-each (lambda (v) (if (and (var? v) (flonum-var? v)) (set! wasm-frame-words (cons (cons v (wasm-word-of v)) wasm-frame-words)))) frame)
      (let* ((r (if x (wasm-local-of x) (wasm-new-local 'L))) (size (* 8 (+ 1 (length frame)))) (words wasm-frame-words) (callee (wasm-direct-of (cadr f)))
             (self (and (pair? (cddr f)) (wasm-word-of (caddr f)))) (values (map wasm-word-of args)))
@@ -224,7 +231,7 @@
     (define hp? (allocating? label))
     (define before (list wasm-hp wasm-sp))
     (set! wasm-hp (if hp? '(local.get 1) '(no-heap-here))) (set! wasm-sp '(no-stack-here))
-    (set! wasm-stop #f) (set! wasm-inside #f) (set! wasm-rest-to #f) (set! wasm-head-places '()) (set! wasm-room-used 0) (set! wasm-start (cons (list 'start) #f)) (set! wasm-frame-words '())
+    (set! wasm-stop #f) (set! wasm-inside #f) (set! wasm-rest-to #f) (set! wasm-head-places '()) (set! wasm-reached '()) (set! wasm-room-used 0) (set! wasm-start (cons (list 'start) #f)) (set! wasm-frame-words '())
     (set! label-code '()) (set! with-clauses '())
     (wasm-write-function! f (append (if hp? '(#f #f) '(#f)) (if (wasm-direct-closure? d) '(#f) '()) parameters)
       (lambda ()
@@ -240,7 +247,7 @@
 ;; The engine's stack. A compiler that does not optimize gives each variable 8 bytes, and more to what is not in registers for a moment. So a frame there
 ;; has no more than this; the smallest one of ours that goes with it is that of the function's smallest call.
 (define (wasm-note-stack! d form)
-  (define bytes (+ 128 (* 8 wasm-local-count)))
+  (define bytes (+ 192 (* 8 wasm-local-count)))
   (decided-part? (lambda (t)
                    (if (eq? (car t) 'call)
                        (let ((n (quotient (+ bytes (* 8 (length (list-ref t 5))) 7) (* 8 (+ 1 (length (list-ref t 5)))))))
@@ -256,7 +263,7 @@
       (set! seen (cons l seen))
       (let ((d (wasm-direct-of l)))
         (if (> (wasm-direct-host d) worst) (set! worst (wasm-direct-host d)))
-        (decided-part? (lambda (t) (let ((f (callee t))) (if (and f (memq (car t) '(call tail))) (visit f))) #f) (wasm-direct-form d)))))
+        (for-each visit (wasm-direct-calls d)))))
   (bitwise-and (quotient (target-answer 'host-stack) worst) -8))
 
 ;; The function that everybody calls, if there is a point in trying the direct one: it first follows the ways without a call. If there is not enough space, or an
