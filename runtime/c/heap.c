@@ -76,6 +76,7 @@ enum { everything = 1 };
 static size_t blocks_top;                                   /* no block beyond was ever used */
 static size_t first_free;                                   /* no free block before this one */
 
+#define STATIC_ROUNDS   4                                   /* ... and not before this many times the static data: see collect */
 #define MINIMUM_BLOCKS  4                                   /* for each processor, never collect more often than every... */
 #define USUAL_BLOCKS    16                                  /* and hardly ever more often than every...: see `space` */
 
@@ -924,6 +925,11 @@ static void plan_generations(size_t space)
 }
 #endif
 
+#ifndef GENERATIONAL
+static size_t static_words;                                 /* of the modules; only the thread that collects */
+static void count_static(word *start, word *end) { static_words += end - start; }
+#endif
+
 /* All other processors are stopped, and we, P, hold heap_lock. */
 static void collect(struct processor *P, int nobody_helps)
 {
@@ -1026,6 +1032,11 @@ static void collect(struct processor *P, int nobody_helps)
     space += live > 2 * new ? 2 * (live - new) : old;
 #else
     if (space < 2 * live) space = 2 * live;
+    /* Each collection goes through all static data, too: with much of it, as a large program's modules have, less often. A limit of memory
+    ** still counts, below. */
+    static_words = __stop_tower_data - __start_tower_data;
+    visit_modules(count_static);
+    if (space < STATIC_ROUNDS * static_words / BLOCK_WORDS) space = STATIC_ROUNDS * static_words / BLOCK_WORDS;
 #endif
     all_limit = blocks_used + space;
     size_t most = most_alive(), may = may_survive();
