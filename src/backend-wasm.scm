@@ -67,12 +67,13 @@
 (define wasm-restarts (make-table))      ; signature -> the other one
 (define (wasm-retry-tree f sp hp parameters bytes)      ; parameters: trees, the first two are sp and hp
   `(return_call ,(wasm-retry-function (wasm-function-signature f)) ,sp ,hp ,@(cddr parameters) (l (fix ,(wasm-slot-of f))) ,bytes))
+(define (wasm-types-behind-hp signature) (list-tail (string->list (substring signature 0 (- (string-length signature) 1))) 2))
 (define (wasm-retry-function signature)
   (or (table-ref wasm-retries signature #f)
-      (let* ((n (string-length signature)) (types (list-tail (string->list (substring signature 0 (- n 1))) 2)) (k (length types)) (size (* 8 (+ k 2)))
+      (let* ((n (string-length signature)) (types (wasm-types-behind-hp signature)) (k (length types)) (size (* 8 (+ k 2)))
              (save (wasm-new-function (string-append "retry " signature) (string-append (substring signature 0 (- n 1)) "Li>")))
-             (restart (wasm-new-function (string-append "restart " signature) "iiL>")))
-        (table-set! wasm-retries signature save) (table-set! wasm-restarts signature restart)
+             (restart (wasm-restart-function signature)))
+        (table-set! wasm-retries signature save)
         (wasm-later! (lambda ()
           (define parameters (append '(#f #f) (map (lambda (t) #f) types) '(#f #f)))
           (wasm-write-function! save parameters
@@ -82,7 +83,13 @@
               (wasm-out! `(i64.store 0 ,wasm-sp (l ,(+ 4 (* 8 (wasm-slot-of restart))))))
               (wasm-out! `(i64.store 8 ,wasm-sp (local.get ,(+ k 2))))
               (for-each (lambda (w i) (wasm-out! `(i64.store ,(* 8 (+ i 2)) ,wasm-sp ,w))) words (iota k))
-              (wasm-out! `(return_call $pause ,wasm-sp ,wasm-hp (local.get ,(+ k 3))))))
+              (wasm-out! `(return_call $pause ,wasm-sp ,wasm-hp (local.get ,(+ k 3))))))))
+        save)))
+(define (wasm-restart-function signature)
+  (or (table-ref wasm-restarts signature #f)
+      (let* ((types (wasm-types-behind-hp signature)) (k (length types)) (size (* 8 (+ k 2))) (restart (wasm-new-function (string-append "restart " signature) "iiL>")))
+        (table-set! wasm-restarts signature restart)
+        (wasm-later! (lambda ()
           (wasm-write-function! restart '(#f #f #f)
             (lambda ()
               (define f (wasm-in-local 'i (wasm-slot-in `(i64.load 8 ,wasm-sp))))
@@ -91,7 +98,7 @@
                                   types (iota k)))
               (wasm-set-local! wasm-sp `(i32.add ,wasm-sp (i ,size)))
               (wasm-out! `(return_call_indirect ,signature ,wasm-sp ,wasm-hp ,@values ,f))))))
-        save)))
+        restart)))
 
 (define (wasm-missing what)
   (set! missing-in-wasm (cons what missing-in-wasm))
@@ -234,15 +241,15 @@
 (define (wasm-flonum-value w) `(choose D ,(wasm-flonum-word? w) ,(wasm-unboxed w) (f64.load 6 ,(wasm-address w))))
 (define (wasm-number-value w) `(choose D ,(wasm-tag? w 0) (f64.convert_i64_s ,(wasm-unfix w)) ,(wasm-flonum-value w)))
 (define (wasm-number-word? w) `(choose i ,(wasm-tag? w 0) (i 1) ,(wasm-flonum-tree? w)))
-(define (wasm-boxed x)                        ; the word of a double; it may need a box, if its exponent is extreme
+(define (wasm-boxed x)                        ; the word of a double; it may need a box, if its exponent is extreme. A direct function stops then
   (let ((x (if (eq? (car x) 'local.get) x (wasm-in-local 'D x))) (w (wasm-new-local 'L)))
     (wasm-set-local! w `(i64.add (i64.rotl (i64.reinterpret_f64 ,x) (l 4)) (l 3)))
     (wasm-out! `(if (i32.eqz ,(wasm-flonum-word? w))
-               ,(wasm-collected (lambda ()
+               ,(if wasm-stop (list (wasm-stop-tree)) (wasm-collected (lambda ()
                             (wasm-out! `(i64.store 0 ,wasm-hp (l ,(+ 65536 (* 256 17) 13))))
                             (wasm-out! `(f64.store 8 ,wasm-hp ,x))
                             (wasm-set-local! w (wasm-object-at wasm-hp))
-                            (wasm-hp-moves! 16)))))
+                            (wasm-hp-moves! 16))))))
     w))
 
 ;; An atom as a word, or as a double. These trees have no effects, and may be written several times.
@@ -274,8 +281,8 @@
 (define (wasm-product-overflows x b)          ; two factors of 32 bits always fit
   `(choose i (i64.eqz (i64.shr_u (i64.or (i64.add ,x (l #x80000000)) (i64.add ,b (l #x80000000))) (l 32))) (i 0) (call $product-overflows ,x ,b)))
 
-(define (wasm-emit-trap op a b)               ; op: a tree
-  (wasm-out! `(return_call ,(wasm-runtime-function '$trap) ,wasm-sp ,wasm-hp ,(wasm-blamed-tree) ,op ,a ,b)))
+(define (wasm-emit-trap op a b)               ; op: a tree. A direct function stops, and a segment does it again
+  (wasm-out! (if wasm-stop (wasm-stop-tree) `(return_call ,(wasm-runtime-function '$trap) ,wasm-sp ,wasm-hp ,(wasm-blamed-tree) ,op ,a ,b))))
 (define (wasm-check! c failed) (wasm-out! `(if (i32.eqz ,c) ,(wasm-collected failed))))
 
 ;; The operands of generic arithmetic as doubles.
@@ -310,7 +317,10 @@
                                            (let ((q `(f64.div (f64.convert_i64_s ,(wasm-unfix va)) (f64.convert_i64_s ,(wasm-unfix vb)))))
                                              (wasm-set-local! r (if double? q (wasm-boxed q)))))))))
                   (else (wasm-emit-fixnum-operation n op va vb (lambda () (fail 'overflow))) (finish!)))))
-        (wasm-out! `(if ,(wasm-both-fixnums va vb) ,(wasm-collected on-fixnums) ,(wasm-collected on-doubles))))))
+        (cond ((and wasm-stop (not (eq? op '/)))      ; a direct function has only one of the ways: src/direct.scm, `Flonums'
+               (wasm-check! (if double? (wasm-both (wasm-flonum-tree? va) (wasm-flonum-tree? vb)) (wasm-both-fixnums va vb)) (lambda () (fail name)))
+               (if double? (wasm-set-local! r (list double-op (wasm-flonum-value va) (wasm-flonum-value vb))) (on-fixnums)))
+              (else (wasm-out! `(if ,(wasm-both-fixnums va vb) ,(wasm-collected on-fixnums) ,(wasm-collected on-doubles))))))))
 (define (wasm-quotient-overflows a b) (wasm-both `(i64.eq ,b (l (fix -1))) `(i64.eq ,a (l (raw #x80000000 0)))))
 
 (define (wasm-emit-comparison-tree s)         ; -> i32
@@ -319,11 +329,14 @@
                                                   '((= . i64.eq) (< . i64.lt_s) (> . i64.gt_s) (<= . i64.le_s) (>= . i64.ge_s))))))
   (define (fail) (wasm-emit-trap (wasm-constant-tree (car s)) (wasm-word-of a) (wasm-word-of b)))
   (define (on-doubles) (let* ((p (wasm-operand-double a fail)) (q (wasm-operand-double b fail))) (list (operation 'D) p q)))
-  (if (or (double-atom? a) (double-atom? b)) (on-doubles)
-      (let ((va (wasm-word-of a)) (vb (wasm-word-of b)) (c (wasm-new-local 'i)))
-        (wasm-out! `(if ,(wasm-both-fixnums va vb) ,(wasm-collected (lambda () (wasm-set-local! c (list (operation 'L) va vb))))
-                   ,(wasm-collected (lambda () (wasm-set-local! c (on-doubles))))))
-        c)))
+  (define (either)
+    (let ((va (wasm-word-of a)) (vb (wasm-word-of b)) (c (wasm-new-local 'i)))
+      (wasm-out! `(if ,(wasm-both-fixnums va vb) ,(wasm-collected (lambda () (wasm-set-local! c (list (operation 'L) va vb))))
+                 ,(wasm-collected (lambda () (wasm-set-local! c (on-doubles))))))
+      c))
+  (cond ((or (double-atom? a) (double-atom? b)) (on-doubles))
+        (wasm-stop (let ((va (wasm-word-of a)) (vb (wasm-word-of b))) (wasm-check! (wasm-both-fixnums va vb) fail) (list (operation 'L) va vb)))
+        (else (either))))
 
 ;; ---- Operations ----------------------------------------------------------------------------------------------------------------
 
@@ -738,12 +751,16 @@
      (wasm-among-descriptions (lambda () (describe-procedure! info)))
      (table-set! wasm-descriptions label this-info)
      (if (not (table-ref clause-entries label #f))         ; nobody calls that directly
-         (let ((body (annotate-live body)) (f (wasm-entry-function label)))
+         (let* ((plain body) (body (annotate-live body)) (f (wasm-entry-function label)) (direct (direct-version label))
+                (start (if (eq? direct 'entry) (wasm-new-function (string-append wasm-procedure-name " slow") (wasm-function-signature f)) f)))      ; direct-wasm.scm writes f
            (define first? (tests-first? label rest?))
            (define tested (if first? body (place-tests body)))
            (if (not first?) (check-tests label tested))
            (wasm-note-frame! f params #f '())
-           (set-segment-name! (request-entry! params tested first?) f)
+           (if (not (eq? start f)) (wasm-note-frame! start params #f '()))
+           (let ((s (request-entry! params tested first?)))
+             (set-segment-name! s start)
+             (if direct (wasm-prepare-direct! label params (> nfree 0) s body plain)))
            (for-each wasm-write-segment! (finished-segments label)))))))
 
 (define (wasm-write-low-procedure! p f)
@@ -771,7 +788,8 @@
   ;; %new-thread itself may be put in place where it is called, but not the procedure that a new thread starts with
   (set! wasm-threaded? (any (lambda (p) (memq (cadr p) '(%new-thread %new-thread/start-1))) procs))
   (reset-backend!)
-  (set! target wasm-target)
+  (set! target wasm-target) (set! for-module? #f)
+  (set! stop-often? (let ((n (environment-variable "TOWER_STOPS"))) (and n (string->number n))))      ; every nth test
   (set! c-image (new-image (cadr program) #t #t))          ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
   (forget-inlined!)
@@ -797,7 +815,12 @@
                 (wasm-later! (lambda () (wasm-write-low-procedure! p f)))))
             (filter low? all))
   (set! wasm-function-named (lambda (name) (if (pair? name) (wasm-entry-function (cadr name)) (wasm-runtime-function name))))
+  (find-direct-procedures! procs)
+  (set! wasm-directs '()) (set! wasm-directs-by-label (make-table)) (set! wasm-direct-functions (make-table)) (set! wasm-stops (make-table)) (set! wasm-pauses '())
   (for-each wasm-write-procedure! procs)
+  (set! wasm-directs (reverse wasm-directs))
+  (for-each wasm-write-direct! wasm-directs)
+  (for-each (lambda (d) (if (eq? (direct-version (wasm-direct-label d)) 'entry) (wasm-write-direct-entry! d))) wasm-directs)
   (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume)))
     (let loop ()
@@ -825,5 +848,5 @@
         (set! wasm-info-place (+ end (* 8 n)))
         (let loop ((i 0)) (when (< i (array-size wasm-info)) (put-tree! (wasm-word-tree (vector-ref (array-words wasm-info) i))) (loop (+ i 1))))
         (let* ((table (+ wasm-info-place (* 8 (array-size wasm-info)))) (functions (wasm-code-table data)))
-          (set! wasm-globals (wasm-runtime-globals (+ table (* 8 functions)) end n wasm-info-place table functions))))
+          (set! wasm-globals (append (wasm-runtime-globals (+ table (* 8 functions)) end n wasm-info-place table functions) (reverse wasm-pauses)))))
       (wasm-write port wasm-base data (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)) (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))))))

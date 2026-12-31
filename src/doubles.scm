@@ -1,6 +1,6 @@
 ;; Doubles as parameters and results of C functions: "Doubles as arguments and results" in docs/DIRECT.md.
 ;;
-;; Between segments a flonum is a word. A leaf (leaves.scm) and a direct function (direct.scm) are functions of C, and each has a signature of its own: which
+;; Between segments a flonum is a word. A leaf (leaves.scm) and a direct function (direct.scm, direct-c.scm) are functions of C, and each has a signature of its own: which
 ;; of its parameters are C doubles, and is its result one? There is no second version of a procedure for that: these functions are the version for
 ;; doubles, the segments are the general one, and as such a function can always stop, a signature is only a good guess. Whoever calls the
 ;; function with a word tests that it is a flonum, and if not, goes the general way.
@@ -60,6 +60,27 @@
     ((join) (let ((body (without-dead-ways (list-ref t 4))) (j (cadr t)))
               (if (some-part? (lambda (t) (and (eq? (car t) 'goto) (eq? (cadr t) j))) body) (list 'join j (caddr t) (without-dead-ways (cadddr t)) body) body)))
     ((loop) (list 'loop (cadr t) (caddr t) (cadddr t) (without-dead-ways (list-ref t 4))))
+    (else t)))
+
+;; The body of a procedure, in which each call of a function that returns a double has a variable for it. If the result is needed as a word, that is made in an
+;; operation of its own, which may stop: (call y F args (let x y T)). If this function returns a word, such a call is not its last act, either. One that returns
+;; doubles only ends with calls of others that do, so none comes back from there by a last call: space stays bounded.
+(define (with-double-results t result? note!)        ; note! gets each new variable
+  (define (in t) (with-double-results t result? note!))
+  (define (double!) (let ((y (new-var 'double))) (note! y) y))
+  (case (car t)
+    ((let) (node4 'let (cadr t) (caddr t) (in (cadddr t)) (cddddr t)))
+    ((do) (node3 'do (cadr t) (in (caddr t)) (cdddr t)))
+    ((if) (node4 'if (cadr t) (in (caddr t)) (in (cadddr t)) (cddddr t)))
+    ((join) (list 'join (cadr t) (caddr t) (in (cadddr t)) (in (list-ref t 4))))
+    ((loop) (list 'loop (cadr t) (caddr t) (cadddr t) (in (list-ref t 4))))
+    ((call)
+     (let ((x (cadr t)) (rest (in (list-ref t 4))))
+       (if (or (not x) (flonum-var? x) (not (returns-double? direct-signatures (caddr t)))) (node5 'call x (caddr t) (cadddr t) rest (cdr (cddddr t)))
+           (let ((y (double!))) (node5 'call y (caddr t) (cadddr t) (list 'let x y rest) (cdr (cddddr t)))))))
+    ((tail)
+     (if (or result? (not (returns-double? direct-signatures (cadr t)))) t
+         (let ((y (double!))) (node5 'call y (cadr t) (caddr t) (list 'return y) (cdddr t)))))
     (else t)))
 
 ;; ---- What is a double in a function? ------------------------------------------------------------------------

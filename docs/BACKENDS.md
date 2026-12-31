@@ -97,7 +97,7 @@ needs an engine. The library is compiled with each program, as with `--whole`.
 The compiler writes the bytes of the module itself: no C compiler, assembler or linker takes part. `src/backend-wasm.scm` makes trees of
 WebAssembly from the IR, `src/wasm.scm` turns them into bytes, and `src/wasm-runtime.scm` is the runtime, written as such trees. Values, objects,
 frames and continuations are those of the C target, on a stack of our own in memory; segments are functions that call each other with
-`return_call`. So the engine must have tail calls and bulk memory operations. What a program wants from the system are functions of WASI, preview 1;
+`return_call`. A recursive procedure also has a *direct function* (`src/direct-wasm.scm`, [WASM.md](WASM.md#direct-functions)), which uses ordinary calls, to a limited depth. So the engine must have tail calls, functions with two results and bulk memory operations. What a program wants from the system are functions of WASI, preview 1;
 `runtime/wasm/tower.js` provides the few that we use, in any JavaScript engine.
 
 *Memory.* The collector copies (`lib/collector.scm`, a low-level procedure; the rest is in `wasm-runtime.scm`). There are two spaces of the same

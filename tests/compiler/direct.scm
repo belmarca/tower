@@ -133,6 +133,13 @@
 (define (sum-wide t)
   (if (pair? t) (+ (sum-wide (car t)) (sum-wide (cdr t))) (+ (vector-ref t 0) (vector-ref t 1099))))
 
+;; A double that is there between an effect and what may stop behind it: found by the fuzzer (--direct, number 1148), the compiler gave up here.
+(define place (vector 0 0 0))
+(define (doubles-behind-effects n a b)
+  (if (< n 1) (let ((x 1e300)) (if (pair? x) (car x) x))
+      (- (doubles-behind-effects (- n 1) (* (let ((x (doubles-behind-effects (- n 2) b a))) (vector-set! place 1 x) (- 10 .5)) 1) (let ((x (+ (+ n a) 1))) (if (pair? x) (car x) x)))
+         (let ((x (+ n b))) (if (pair? x) (car x) x)))))
+
 ;; ---- Threads: a long computation lets others run; so does a loop that calls
 (define (count-calls n) (if (= n 0) 1 (+ (count-calls (- n 1)) (count-calls (- n 1)))))
 (define flag (vector #f))
@@ -154,6 +161,7 @@
 (for-each (lambda (n) (check-sums n) (check-lists n) (check-effects n)) '(1 10 500 1000 5000))
 (let ((n (size-argument 200000))) (check-sums n) (check-lists n) (check-effects n))
 (check-trees 16 10)
+(check 'doubles-behind-effects (doubles-behind-effects 5 1e300 2) -7.)
 (check 'wide (sum-wide (wide-tree 8 1)) 2560)
 (check-threads 26)
 (display (if (= failures 0) "direct: all good" "direct: FAILURES"))

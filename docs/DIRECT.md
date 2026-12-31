@@ -110,15 +110,16 @@ programs needed 1.1% *more* instructions: a call of a segment costs about as muc
 short way out before its first call into this *head* (at most 12 operations), which is always inlined, and the *rest*, to which the head jumps. A leaf of the recursion then costs no call at all.
 Direct functions use `preserve_none`: nothing is saved that is not needed.
 
-**In the compiler** the decision is data: `decide-direct` makes the body in the notation of the IR, with the tests, the ways to stop and the late
-frames written out, and `emit-direct` prints it with a few lines for each form. Another back end needs only its own printer.
+**In the compiler** the decision is data: `decide-direct` in src/direct.scm makes the body in the notation of the IR, with the tests, the ways to stop and the late
+frames written out. `emit-direct` in src/direct-c.scm prints it as C with a few lines for each form, and `wasm-emit-direct` in src/direct-wasm.scm as WebAssembly. Two questions to the target (src/target.scm) go with it: `host-stack`, how
+much of the host's stack they may use, or `none`; and `direct-recursion`, whether it must branch to be worth it. What is different in WebAssembly is in [WASM.md](WASM.md#direct-functions).
 
 **GCC** 16 calls itself without end (`find_tail_calls`) if a `musttail` call stands beside a loop that calls nothing. That happened with low-level procedures
 (LOWLEVEL.md) inlined into direct functions. A function that calls such ends with a plain call, and calls nothing that way that could come back to it.
 
 **Which procedures?** Those that call only each other, have at most 8 parameters, 30 operations and no rest
 parameter. Among these, those whose recursion branches: after a
-recursive call comes another one, or the next turn of a loop. What they call has a function too, but its
+recursive call comes another one, or the next turn of a loop. (In WebAssembly any recursion is enough.) What they call has a function too, but its
 first segment does not try it: a loop called by segments gains nothing.
 
 **Modules, the REPL, debuggers.** Direct functions call only what segments would jump to without looking
@@ -271,6 +272,8 @@ What it gives, on 31 December, old against new (instructions of the program part
 | the 12 of bench/real | 0, but kdtree -0.5% | | |
 | ack, fib, binary-trees, nqueens, quicksort | 0, to the last one | | no flonums |
 
+**Only in C.** A target says whether it wants this (`doubles-in-calls` in src/target.scm). In WebAssembly parameters and results are words, and a function makes the words of the doubles in a frame before each call.
+
 How this is tested: tests/compiler/doubles.scm, also with every nth test failing and with a checked heap; random programs with `--direct`, of which two in five have mostly flonums, infinities and nans among them.
 **In blocks of 32768 bytes these functions never run**: with a quarter of the space for frames there is too little. So the tests of doubles have blocks of 131072, and the fuzzer the modes `wide` and `wide-stops-n`. We had missed that at
 first, and all was well; only a planted mistake that nobody caught has shown it (tests/compiler/fuzz/planted.py, `double-untested`).
@@ -372,6 +375,9 @@ With `TOWER_STOPS=1` in the environment of the compiler, and `-DSTOP_EVERY=n` in
 stop is used, in any depth of the recursion, and the results must be those of the segments. The fuzzer does this for programs made at random (modes `stops-1` to `stops-31`, and
 `r7rs-stops`), with the heap checked and blocks of 32 KB. It has found control that fell from a join's body into the code for stopping, so that effects were
 made twice, and a name that was used in a direct function after `cut` had dropped the segment.
+
+In WebAssembly it is the number in `TOWER_STOPS` that counts, as there is no C compiler to tell (modes `wasm-stops-1` to `wasm-stops-31`). As these programs need no gcc, thousands can be run, and they found two mistakes that C had as well. An allocation behind an effect was
+stopped by force though it cannot stop: `(%heap-left n)` has asked for it before the effect. That was a false alarm of the test. And the compiler refused a program in which a double is bound between an effect and what may stop behind it, as it did not know where the box would go.
 
 `TOWER_CALLS=1` writes into the C what keeps each procedure from being direct, and which call each frame is for.
 

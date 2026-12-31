@@ -56,7 +56,7 @@ Few were needed. A program without any gets everything under "What the compiler 
 | `(declare (inlining-limit n))` before a definition | a version for each known argument is worth the space | the program is larger |
 | `(each! r (x y) e)`, `(each (x y) e)` | one loop over whole vectors | an error if the lengths differ |
 
-The first and third were there ([HINTS.md](HINTS.md)); `any-order` and `(tower vectors)` ([R7RS.md](R7RS.md#tower-vectors)) are new. We tried `(declare (fixnum))` in numbers and table: about 10% less, not enough to give up large numbers.
+The first and third were there ([HINTS.md](HINTS.md)); `any-order` and `(tower vectors)` ([VECTORS.md](VECTORS.md)) are new. We tried `(declare (fixnum))` in numbers and table: about 10% less, not enough to give up large numbers.
 What we did not need: a promise that two vectors are not the same. Vectors are whole objects, so two of them are the same or have nothing in common, and gcc's own test before the loop is cheap.
 
 ## What the compiler does
