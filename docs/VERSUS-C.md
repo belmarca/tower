@@ -31,7 +31,7 @@ Milliseconds of processor time (`cores`: of a clock on the wall), the least of 1
 
 ## Where a win is not one of the compiler alone
 
-- **trees** is allocation: `malloc` and `free` for each node in C, a pointer that moves on in Tower, and a collector that only copies what lives. A C programmer who cared would write an arena, and be faster than both (bench/binary-trees-arena.c).
+- **trees** is allocation: `malloc` and `free` for each node in C, a pointer that moves on in Tower, and a collector that only copies what lives. A C programmer who cared would write an arena: about 10 ms, a third of our time (measured with a changed copy of trees.c).
 - **chain** has `(sum (x y) (* x y))`, which allows any order. C may not change the order, and so cannot use vectors for the sum. With `-O3 -march=native -ffast-math` C needs 25 ms, less than our 33.
   That flag is for the whole file, and also says that there is no nan.
 - **generic**: `(declare (inlining-limit 1000))` makes a version of the sort for each order, as a template of C++ would be. The C program calls a function by its pointer, as `qsort` does.
@@ -52,7 +52,7 @@ Few were needed. A program without any gets everything under "What the compiler 
 | hint | says | if it is wrong |
 |---|---|---|
 | `(declare (fixnum))` in cores | numbers here are small | an error, "not both fixnums": never a wrong number |
-| `(sum (x y) e)`, or `(declare (any-order))` in a loop of one's own | the last digits of this sum do not matter | nothing can be wrong but these digits |
+| `(sum (x y) e)`, or `(declare (any-order))` in a loop of one's own | the last digits of this sum do not matter | other last digits; and near the largest doubles, an infinity or nan where the usual order gives a number, or the other way round |
 | `(declare (inlining-limit n))` before a definition | a version for each known argument is worth the space | the program is larger |
 | `(each! r (x y) e)`, `(each (x y) e)` | one loop over whole vectors | an error if the lengths differ |
 
