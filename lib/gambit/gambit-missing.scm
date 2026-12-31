@@ -5,8 +5,8 @@
   (syntax-rules () ((_ (internal name) ...) (begin (define (internal . l) (error "Gambit's procedure is not there:" 'name)) ...))))
 (define-missing
   (address-info-family address-info-family) (address-info-protocol address-info-protocol) (address-info-socket-info address-info-socket-info)
-  (address-info-socket-type address-info-socket-type) (address-info? address-info?) (address-infos address-infos) (all-bits-set? all-bits-set?) (any-bits-set? any-bits-set?) (apropos apropos)
-  (bitwise-merge bitwise-merge)
+  (address-info-socket-type address-info-socket-type) (address-info? address-info?) (address-infos address-infos) (apropos apropos)
+ 
   (call-with-input-vector call-with-input-vector) (call-with-output-vector call-with-output-vector) (char-set->list char-set->list) (char-set->string char-set->string)
   (char-set-adjoin char-set-adjoin) (char-set-adjoin! char-set-adjoin!) (char-set-any char-set-any) (char-set-complement char-set-complement) (char-set-complement! char-set-complement!)
   (char-set-copy char-set-copy) (char-set-count char-set-count) (char-set-cursor char-set-cursor) (char-set-cursor-next char-set-cursor-next) (char-set-delete char-set-delete)
@@ -15,12 +15,12 @@
   (char-set-for-each char-set-for-each) (char-set-hash char-set-hash) (char-set-intersection char-set-intersection) (char-set-intersection! char-set-intersection!) (char-set-map char-set-map)
   (char-set-ref char-set-ref) (char-set-size char-set-size) (char-set-unfold char-set-unfold) (char-set-unfold! char-set-unfold!) (char-set-union char-set-union) (char-set-union! char-set-union!)
   (char-set-xor char-set-xor) (char-set-xor! char-set-xor!) (char-set<= char-set<=) (char-set= char-set=)
-  (compilation-target compilation-target) (copy-bit-field copy-bit-field) (cpu-time cpu-time) (create-fifo create-fifo) (create-link create-link)
+  (compilation-target compilation-target) (create-fifo create-fifo) (create-link create-link)
  (current-processor current-processor)
-  (f32vector-append f32vector-append) (f32vector-concatenate f32vector-concatenate) (f32vector-copy f32vector-copy) (f32vector-copy! f32vector-copy!)
-  (f32vector-fill! f32vector-fill!) (f32vector-set f32vector-set) (f32vector-shrink! f32vector-shrink!) (f32vector-swap! f32vector-swap!) (f64vector-append f64vector-append)
-  (f64vector-concatenate f64vector-concatenate) (f64vector-copy f64vector-copy) (f64vector-copy! f64vector-copy!) (f64vector-fill! f64vector-fill!) (f64vector-set f64vector-set)
-  (f64vector-shrink! f64vector-shrink!) (f64vector-swap! f64vector-swap!) (file-attributes file-attributes) (file-creation-time file-creation-time) (file-device file-device) (file-group file-group)
+ 
+ 
+ 
+  (file-attributes file-attributes) (file-creation-time file-creation-time) (file-device file-device) (file-group file-group)
   (file-inode file-inode) (file-last-access-and-modification-times-set! file-last-access-and-modification-times-set!) (file-last-access-time file-last-access-time)
   (file-last-change-time file-last-change-time) (file-mode file-mode) (file-number-of-links file-number-of-links) (file-owner file-owner)
   (get-output-vector get-output-vector) (input-port-byte-position input-port-byte-position)
@@ -28,7 +28,7 @@
   (open-dummy open-dummy) (open-event-queue open-event-queue) (open-file open-file) (open-input-vector open-input-vector) (open-output-vector open-output-vector) (open-string open-string)
   (open-u8vector open-u8vector) (open-udp open-udp) (open-vector open-vector)
   (open-vector-pipe open-vector-pipe) (output-port-byte-position output-port-byte-position) (output-port-char-position output-port-char-position) (output-port-line output-port-line)
-  (output-port-width output-port-width) (process-times process-times) (processor-id processor-id) (processor? processor?) (random-f64vector random-f64vector)
+  (output-port-width output-port-width) (processor-id processor-id) (processor? processor?) (random-f64vector random-f64vector)
   (readtable-case-conversion? readtable-case-conversion?) (readtable-case-conversion?-set readtable-case-conversion?-set) (readtable-comment-handler readtable-comment-handler)
   (readtable-comment-handler-set readtable-comment-handler-set) (readtable-eval-allowed? readtable-eval-allowed?) (readtable-eval-allowed?-set readtable-eval-allowed?-set)
   (readtable-keywords-allowed? readtable-keywords-allowed?) (readtable-keywords-allowed?-set readtable-keywords-allowed?-set) (readtable-max-unescaped-char readtable-max-unescaped-char)
@@ -36,29 +36,29 @@
   (readtable-max-write-level readtable-max-write-level) (readtable-max-write-level-set readtable-max-write-level-set) (readtable-sharing-allowed? readtable-sharing-allowed?)
   (readtable-start-syntax readtable-start-syntax) (readtable-start-syntax-set readtable-start-syntax-set) (readtable-write-cdr-read-macros? readtable-write-cdr-read-macros?)
   (readtable-write-cdr-read-macros?-set readtable-write-cdr-read-macros?-set) (readtable-write-extended-read-macros? readtable-write-extended-read-macros?)
-  (readtable-write-extended-read-macros?-set readtable-write-extended-read-macros?-set) (s16vector-append s16vector-append)
-  (s16vector-concatenate s16vector-concatenate) (s16vector-copy s16vector-copy) (s16vector-copy! s16vector-copy!) (s16vector-fill! s16vector-fill!) (s16vector-set s16vector-set)
-  (s16vector-shrink! s16vector-shrink!) (s16vector-swap! s16vector-swap!) (s32vector-append s32vector-append) (s32vector-concatenate s32vector-concatenate) (s32vector-copy s32vector-copy)
-  (s32vector-copy! s32vector-copy!) (s32vector-fill! s32vector-fill!) (s32vector-set s32vector-set) (s32vector-shrink! s32vector-shrink!) (s32vector-swap! s32vector-swap!)
-  (s64vector-append s64vector-append) (s64vector-concatenate s64vector-concatenate) (s64vector-copy s64vector-copy) (s64vector-copy! s64vector-copy!) (s64vector-fill! s64vector-fill!)
-  (s64vector-set s64vector-set) (s64vector-shrink! s64vector-shrink!) (s64vector-swap! s64vector-swap!) (s8vector-append s8vector-append) (s8vector-concatenate s8vector-concatenate)
-  (s8vector-copy s8vector-copy) (s8vector-copy! s8vector-copy!) (s8vector-fill! s8vector-fill!) (s8vector-set s8vector-set) (s8vector-shrink! s8vector-shrink!) (s8vector-swap! s8vector-swap!)
-  (script script) (step step) (string-contains-ci string-contains-ci) (string-set string-set) (string-swap! string-swap!) (subf32vector subf32vector)
-  (subf32vector-fill! subf32vector-fill!) (subf32vector-move! subf32vector-move!) (subf64vector subf64vector) (subf64vector-fill! subf64vector-fill!) (subf64vector-move! subf64vector-move!)
-  (subs16vector subs16vector) (subs16vector-fill! subs16vector-fill!) (subs16vector-move! subs16vector-move!) (subs32vector subs32vector) (subs32vector-fill! subs32vector-fill!)
-  (subs32vector-move! subs32vector-move!) (subs64vector subs64vector) (subs64vector-fill! subs64vector-fill!) (subs64vector-move! subs64vector-move!) (subs8vector subs8vector)
-  (subs8vector-fill! subs8vector-fill!) (subs8vector-move! subs8vector-move!) (subu16vector subu16vector) (subu16vector-fill! subu16vector-fill!) (subu16vector-move! subu16vector-move!)
-  (subu32vector subu32vector) (subu32vector-fill! subu32vector-fill!) (subu32vector-move! subu32vector-move!) (subu64vector subu64vector) (subu64vector-fill! subu64vector-fill!)
-  (subu64vector-move! subu64vector-move!) (syntax->vector syntax->vector) (system-stamp system-stamp) (system-version system-version) (thread thread)
+  (readtable-write-extended-read-macros?-set readtable-write-extended-read-macros?-set)
+ 
+ 
+ 
+ 
+ 
+ 
+  (script script) (step step) (string-contains-ci string-contains-ci) (string-set string-set)
+ 
+ 
+ 
+ 
+ 
+  (syntax->vector syntax->vector) (system-stamp system-stamp) (system-version system-version) (thread thread)
   (thread-group-resume! thread-group-resume!) (thread-group-suspend! thread-group-suspend!) (thread-group-terminate! thread-group-terminate!) (thread-resume! thread-resume!)
   (thread-state-running-processor thread-state-running-processor) (thread-suspend! thread-suspend!) (tty-mode-set! tty-mode-set!) (tty-text-attributes-set! tty-text-attributes-set!)
-  (tty-type-set! tty-type-set!) (u16vector-append u16vector-append) (u16vector-concatenate u16vector-concatenate) (u16vector-copy u16vector-copy) (u16vector-copy! u16vector-copy!)
-  (u16vector-fill! u16vector-fill!) (u16vector-set u16vector-set) (u16vector-shrink! u16vector-shrink!) (u16vector-swap! u16vector-swap!) (u32vector-append u32vector-append)
-  (u32vector-concatenate u32vector-concatenate) (u32vector-copy u32vector-copy) (u32vector-copy! u32vector-copy!) (u32vector-fill! u32vector-fill!) (u32vector-set u32vector-set)
-  (u32vector-shrink! u32vector-shrink!) (u32vector-swap! u32vector-swap!) (u64vector-append u64vector-append) (u64vector-concatenate u64vector-concatenate) (u64vector-copy u64vector-copy)
-  (u64vector-copy! u64vector-copy!) (u64vector-fill! u64vector-fill!) (u64vector-set u64vector-set) (u64vector-shrink! u64vector-shrink!) (u64vector-swap! u64vector-swap!) (u8vector-set u8vector-set)
+  (tty-type-set! tty-type-set!)
+ 
+ 
+ 
+ 
   (udp-destination-set! udp-destination-set!) (udp-read-subu8vector udp-read-subu8vector) (udp-read-u8vector udp-read-u8vector) (udp-write-subu8vector udp-write-subu8vector)
-  (udp-write-u8vector udp-write-u8vector) (vector-inc! vector-inc!) (vector-set vector-set) (with-input-from-process with-input-from-process) (with-input-from-u8vector with-input-from-u8vector)
+  (udp-write-u8vector udp-write-u8vector) (with-input-from-process with-input-from-process) (with-input-from-u8vector with-input-from-u8vector)
   (with-input-from-vector with-input-from-vector) (with-output-to-process with-output-to-process) (with-output-to-u8vector with-output-to-u8vector) (with-output-to-vector with-output-to-vector)
   (|##*| |##*|) (|##+| |##+|) (|##-| |##-|) (|##/| |##/|) (|##<=| |##<=|) (|##<| |##<|) (|##=| |##=|) (|##>=| |##>=|) (|##>| |##>|) (|##abort| |##abort|) (|##abs| |##abs|) (|##acosh| |##acosh|)
   (|##acos| |##acos|) (|##address-infos| |##address-infos|) (|##all-bits-set?| |##all-bits-set?|) (|##angle| |##angle|) (|##any-bit-set?| |##any-bit-set?|) (|##any-bits-set?| |##any-bits-set?|)
@@ -96,7 +96,7 @@
   (|##continuation?| |##continuation?|) (|##copy-bit-field| |##copy-bit-field|) (|##copy-bit| |##copy-bit|) (|##cosh| |##cosh|) (|##cos| |##cos|) (|##create-directory| |##create-directory|)
   (|##create-fifo| |##create-fifo|) (|##create-link| |##create-link|) (|##create-temporary-directory| |##create-temporary-directory|) (|##current-directory| |##current-directory|)
   (|##current-error-port| |##current-error-port|) (|##current-input-port| |##current-input-port|) (|##current-output-port| |##current-output-port|) (|##current-processor| |##current-processor|)
-  (|##current-readtable| |##current-readtable|) (|##current-user-interrupt-handler| |##current-user-interrupt-handler|) (|##delete-directory| |##delete-directory|) (|##delete| |##delete|)
+  (|##current-readtable| |##current-readtable|) (|##current-user-interrupt-handler| |##current-user-interrupt-handler|) (|##delete| |##delete|)
   (|##denominator| |##denominator|) (|##digit-value| |##digit-value|) (|##directory-files| |##directory-files|) (|##display-exception| |##display-exception|) (|##display| |##display|)
   (|##division| |##division|) (|##dotted-list?| |##dotted-list?|) (|##drop-right!| |##drop-right!|) (|##drop-right| |##drop-right|) (|##drop| |##drop|) (|##eighth| |##eighth|)
   (|##eq?-hash| |##eq?-hash|) (|##equal?-hash| |##equal?-hash|) (|##eqv?-hash| |##eqv?-hash|)
@@ -107,7 +107,7 @@
   (|##f32vector-set| |##f32vector-set|) (|##f32vector-shrink!| |##f32vector-shrink!|) (|##f32vector-swap!| |##f32vector-swap!|) (|##f64vector->list| |##f64vector->list|)
   (|##f64vector-append| |##f64vector-append|) (|##f64vector-concatenate| |##f64vector-concatenate|) (|##f64vector-copy!| |##f64vector-copy!|) (|##f64vector-copy| |##f64vector-copy|)
   (|##f64vector-fill!| |##f64vector-fill!|) (|##f64vector-set| |##f64vector-set|) (|##f64vector-shrink!| |##f64vector-shrink!|) (|##f64vector-swap!| |##f64vector-swap!|) (|##fifth| |##fifth|)
-  (|##file-info-attributes| |##file-info-attributes|) (|##file-info-last-access-time| |##file-info-last-access-time|) (|##file-info?| |##file-info?|)
+  (|##file-info-attributes| |##file-info-attributes|) (|##file-info?| |##file-info?|)
   (|##file-last-access-and-modification-times-set!| |##file-last-access-and-modification-times-set!|) (|##filter| |##filter|) (|##finite?| |##finite?|) (|##first| |##first|) (|##flacosh| |##flacosh|)
   (|##flacos| |##flacos|) (|##flasinh| |##flasinh|) (|##flasin| |##flasin|) (|##flatanh| |##flatanh|) (|##flatan| |##flatan|) (|##flcosh| |##flcosh|) (|##flcos| |##flcos|)
   (|##fldenominator| |##fldenominator|) (|##fleven?| |##fleven?|) (|##flexpm1| |##flexpm1|) (|##flexpt| |##flexpt|) (|##flexp| |##flexp|) (|##flhypot| |##flhypot|) (|##flilogb| |##flilogb|)
@@ -145,8 +145,8 @@
   (|##pretty-print| |##pretty-print|) (|##println| |##println|) (|##print| |##print|) (|##process-pid| |##process-pid|) (|##process-status| |##process-status|) (|##process-times| |##process-times|)
   (|##promise?| |##promise?|) (|##proper-list?| |##proper-list?|) (|##quotient| |##quotient|) (|##rational?| |##rational?|) (|##rationalize| |##rationalize|) (|##read-all| |##read-all|)
   (|##read-bytevector!| |##read-bytevector!|) (|##read-char| |##read-char|) (|##read-file-string-list| |##read-file-string-list|) (|##read-file-string| |##read-file-string|)
-  (|##read-file-u8vector| |##read-file-u8vector|) (|##read-substring| |##read-substring|) (|##read-subu8vector| |##read-subu8vector|) (|##read-u8| |##read-u8|) (|##readtable?| |##readtable?|)
-  (|##read| |##read|) (|##real-part| |##real-part|) (|##real?| |##real?|) (|##remainder| |##remainder|) (|##remove| |##remove|) (|##remq| |##remq|) (|##replace-bit-field| |##replace-bit-field|)
+  (|##read-file-u8vector| |##read-file-u8vector|) (|##read-substring| |##read-substring|) (|##read-u8| |##read-u8|) (|##readtable?| |##readtable?|)
+  (|##real-part| |##real-part|) (|##real?| |##real?|) (|##remainder| |##remainder|) (|##remove| |##remove|) (|##remq| |##remq|) (|##replace-bit-field| |##replace-bit-field|)
   (|##reverse!| |##reverse!|) (|##round-quotient| |##round-quotient|) (|##round-remainder| |##round-remainder|) (|##round/| |##round/|) (|##round| |##round|)
   (|##s16vector-append| |##s16vector-append|) (|##s16vector-concatenate| |##s16vector-concatenate|) (|##s16vector-copy!| |##s16vector-copy!|) (|##s16vector-copy| |##s16vector-copy|)
   (|##s16vector-fill!| |##s16vector-fill!|) (|##s16vector-set| |##s16vector-set|) (|##s16vector-shrink!| |##s16vector-shrink!|) (|##s16vector-swap!| |##s16vector-swap!|)
@@ -199,3 +199,7 @@
   (missing:delete! delete!) (missing:list->bits list->bits) (missing:syntax->datum syntax->datum) (missing:syntax->list syntax->list) (missing:thread-base-priority-set! thread-base-priority-set!)
   (missing:thread-priority-boost thread-priority-boost) (missing:thread-priority-boost-set! thread-priority-boost-set!) (missing:thread-quantum thread-quantum)
   (missing:thread-quantum-set! thread-quantum-set!) (missing:vector->bits vector->bits) (missing:write-simple write-simple))
+
+;; What std of a newer Gerbil than its bootstrap's runtime calls, as when a contract of std/js is broken. A runtime that has it is the one that counts.
+(define (__raise-contract-violation ctx contract-expr value)
+  (error "contract violation" 'context: ctx 'contract: contract-expr 'value: value))

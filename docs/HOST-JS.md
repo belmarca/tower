@@ -88,11 +88,11 @@ The same procedure gives the same function, so `removeEventListener` works. It i
 
 - **During a call**, as by `array.sort(f)`: the procedure runs at once, on top of the call. The `define-host` needs the flag `calls-back`, as for C; without it the function throws in JavaScript.
   That is so also for a handler that the body sets off without meaning to call it, as `el.click()` or `focus()` do: a page reports the exception and goes on, and the handler has not run. Inside, no thread switch happens (`thread-yield` returns at once; output, and input that is there, are no waiting), so waiting (`sleep`,
-  a channel, a promise) is the error "would block in a synchronous call"; leaving by a continuation made outside is one, too, and so is calling a continuation again. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
+  a channel, a promise) is the error "would block in a synchronous call"; leaving by a continuation made outside is one, too, and so is calling a continuation that was made outside this call of the procedure. Those made inside work as anywhere. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
   again in Scheme as it was.
 - **Later**, as by an event or a timer: a new thread runs the procedure, which may wait; JavaScript gets a promise of the result if it is not `void`, and the promise is rejected by an error.
 
-A program that has given JavaScript a procedure does not end when its last form is done, but goes on while JavaScript holds one, until `(exit)`. (In node, when nothing can call anymore, it ends then; if it ends so before its last form is done, it says that it waits for JavaScript, with status 70.)
+A program that has given JavaScript a procedure does not end when its last form is done, but goes on while JavaScript holds one, until `(exit)`. (In node, when nothing can call anymore, it ends then.) Only after the last form: if nothing is left to happen while the program itself still waits (for a mutex, a channel, a thread), the error is "the program waits for JavaScript, which has nothing left to do" and the status 70, not 0.
 
 **At once: `(function (T ...) R sync)`.** An event handler that calls `preventDefault`, a getter, a comparator that is kept, the render function of a framework: they are called when the program is not in a call, and the caller cannot
 take a promise. With `sync` after the result type, the function answers at once then, too:
@@ -109,6 +109,16 @@ Without `sync` nothing changes. The two are different functions, also for one pr
 
 **Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. `(js-error-object e)`, of `(tower host)`, is what was thrown, a `js` object. A result of the wrong type is an error, too.
 
+**Many texts of one shape.** `(define-host-constant n (js-function (x ...)) (js "..."))` writes the body as a function of these names into
+a table `tower$texts` of `prog.js`, and `n` is its number there. One `define-host` then runs them all, and each text costs nothing in
+`prog.wasm`. The same text is one function.
+
+```scheme
+(define-host-constant greet (js-function (name)) (js "console.log('hello ' + name)"))
+(define-host (run1 (n int) (name string)) void (js "tower$texts[n](name);"))
+(run1 greet "you")
+```
+
 **Two files.** The compiler writes the bodies as ordinary functions into `prog.js`, next to `prog.wasm`; no `new Function`, which many pages forbid (Content-Security-Policy). `prog.wasm` imports them with the types of their parameters, from a module
 whose name holds a hash of `prog.js`, so two files that do not belong together are refused at once. A program without `js` bodies writes no `.js`, imports nothing new, and still runs where there is no JavaScript. In node, deno and gjs the loader
 finds `prog.js` next to `prog.wasm`. A page imports it and passes it:
@@ -117,6 +127,11 @@ finds `prog.js` next to `prog.wasm`. A page imports it and passes it:
 import * as js from "./prog.js";
 const { status } = await tower("prog.wasm", { js });
 ```
+
+The option `js` may be a promise, and then the two files are fetched at once instead of one after the other: `tower("prog.wasm", { js: import("./prog.js") })`.
+A page can ask for them sooner still, before `tower.js` has come: `<link rel=preload href=prog.wasm as=fetch crossorigin>` and `<link rel=modulepreload href=prog.js>`.
+The server must say `application/wasm`, else the program is compiled only when all of it is there, and it should compress the file: most of the time to the start of a
+large program is its transfer.
 
 ## `(tower js)`
 

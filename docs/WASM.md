@@ -633,7 +633,7 @@ And three pieces of advice, if there is room for only three:
 **Procedures that JavaScript holds.** The program keeps a table of them at `procedures`, which the collector moves like any root and then tells the loader (`moved`), since the loader knows a procedure by its address.
 
 - *During a call*: a body with `calls-back` is started by a runtime procedure, not an import, as it must publish `sp` and `hp`; JavaScript then enters by the export `_back`, and `$back-end` returns. While `depth` is not 0 the runtime
-  refuses what would lose the frames under us: a thread switch, a wait, a jump below `base`, calling a full continuation.
+  refuses what would lose the frames under us: a thread switch, a wait, a jump below `base`, calling a full continuation from outside this callback (each carries the number of its callback).
 - *Later*: the loader queues the call and wakes the program, whose thread `%js-pump` waits for it as for a file.
 - *The end*: `then-exit` calls `%js-linger` before `exit` in programs with such parameters. An earlier attempt let `main` return and the loader decide; the implicit `(exit 0)` ended the program first.
 - A variable in `tower.js` must not be called `events`: `poll_oneoff` has a parameter of that name, and shadowed the queue of calls. It looked like a program that just ends.

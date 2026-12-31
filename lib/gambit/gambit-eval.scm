@@ -142,6 +142,12 @@
 (define first-directory (directory-now))
 (define (directory-parameter) (make-parameter first-directory (lambda (path) (if (eq? path first-directory) path (path-normalize path)))))
 (define current-directory (directory-parameter))
+;; A program that goes on in another process (%gambit-checkpoint) is not where it was, and has the environment of that process
+(define (%gambit-restored!)
+  (set! first-directory (directory-now))
+  (set! current-directory (directory-parameter))
+  (set! changed-environment '())
+  (set! start-jiffy #f))
 (define (check-file ok? procedure . arguments) (if (not ok?) (apply no-such-file procedure arguments)))
 (define-record-type <file-info> (new-file-info type mode size time more) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time) (more file-info-more))
 (define (file-info path . chase?)

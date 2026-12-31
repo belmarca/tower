@@ -17,7 +17,9 @@
 (define-record array name piece words size places)     ; places: index -> named, see place-c; or symbol
 (define-record image data symbols-array names info arrays piece symbols strings closures statics)
 
+(define image-texts '())                  ; (the pointer to a text's record . the pointer to its bytes), for src/wasm-pack.scm
 (define (new-image statics for-module?)
+  (set! image-texts '())
   (let* ((t (make-table)) (data (new-array 'data 0))
          (img (make-image data data data data (if for-module? (list data) '()) 0 (make-table) (make-table) (make-table) t)))
     (for-each (lambda (s) (table-set! t (car s) (cdr s))) statics)
@@ -33,6 +35,10 @@
   (set-image-names! img (new! 'names))
   (set-image-info! img (new! 'info)))
 
+;; --cold for WebAssembly: where the objects of an array begin, the last one first, so that each can go to one file or the other. #f: not noted.
+(define image-noted-array #f)
+(define image-starts '())
+
 ;; Reserve n words; returns the index of the first.
 (define (array-allocate! a n)
   (let* ((start (array-size a)) (end (+ start n)))
@@ -41,6 +47,7 @@
           (begin (set-array-words! a (vector-grow (array-words a) (* 2 (vector-length (array-words a)))))
                  (grow))))
     (set-array-size! a end)
+    (if (eq? a image-noted-array) (set! image-starts (cons start image-starts)))
     start))
 (define (array-put! a i w) (vector-set! (array-words a) i w))
 (define (pointer-to a index tag) (list 'pointer index tag a))

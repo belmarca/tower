@@ -303,6 +303,16 @@ try 0 'all of it' cat end1
 tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
 try 0 'all of it' cat end1
 
+# A structure of (gambit) that nobody handles is printed with the name of its type
+cp "$root"/tests/gerbil/gambit*.s* .
+program point.scm <<'PROGRAM'
+(import (scheme base) (gambit))
+(define point (##structure ##type-type 'point-1 'Point 8 #f '#(x 0 #f)))
+(raise (##structure point 1))
+PROGRAM
+try 0 '' tower --gambit point.scm -o point
+try 70 'uncaught exception: #<Point>' ./point
+
 #@ lines
 # `tower run' calls procedures of the library, which is in the compiler, by their names in C. %make-port and make-port
 # had the same but for a number, and that was another one there: the fields of new ports were wrong.

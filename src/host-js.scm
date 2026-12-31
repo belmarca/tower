@@ -19,6 +19,11 @@
 ;; The types (function (T ...) R) of parameters, (number T ... R): each has its imports, cNaI for the I-th argument and cNr for the result
 (define js-signatures '())
 
+;; In a program that loads modules, and in a module, each file of JavaScript is compiled alone, and they share the loader's tables. So what is
+;; a count in a program by itself is there a number made of what it stands for, the same in every file.
+(define (js-shared?) (and (or wasm-with-modules? wasm-side-module) #t))
+(define (js-hash s limit) (modulo (content-hash s) limit))
+
 ;; A type of define-host-type, or `js', number 0, which is anything: class, release: text, or ""
 (define-record js-type name number class release)
 (define js-types (list (make-js-type 'js 0 "" "")))
@@ -183,6 +188,23 @@
     n))
 (define (js-wait-op n) (js-op (string-append (number->string n) "w")))
 
+;; (define-host-constant name (js-function (parameter ...)) (js "...")): a function of prog.js, in the table tower$texts, where a body finds it by
+;; its number, which is the value of name. So many texts of one shape need one define-host between them, which takes the number, and nothing of
+;; their own in prog.wasm. The same text is one function.
+(define js-texts '())                   ; in reverse order: the functions, as JavaScript
+(define js-text-numbers (make-table))
+(define (js-add-text! params body)
+  (let* ((text (host-code-text body))
+         (list (string-append "(" (string-join (map js-parameter params) ", ") ")"))
+         (function (case (js-text-kind text)
+                     ((expression) (string-append list " => (\n" text "\n)"))
+                     (else (string-append "function " list " {\n" text "\n}")))))
+    (or (table-ref js-text-numbers function #f)
+        (let ((n (if (js-shared?) (js-hash function 2147483647) (table-count js-text-numbers))))
+          (table-set! js-text-numbers function n)
+          (set! js-texts (cons function js-texts))
+          n))))
+
 ;; The number of the signature of a parameter (function (T ...) R), with its operations
 (define (js-signature-number types)
   (cond ((find (lambda (s) (equal? (cdr s) types)) js-signatures) => car)
@@ -194,6 +216,11 @@
            k))))
 (define (js-argument-op k i) (js-op (string-append "c" (number->string k) "a" (number->string i))))
 (define (js-result-op k) (js-op (string-append "c" (number->string k) "r")))
+
+;; Under which the loader holds a procedure that is given to JavaScript: its signature, and whether it is sync. (It is part of a key of 53 bits.)
+(define (js-signature-kind types sync?)
+  (let ((k (js-signature-number types)))
+    (+ (* 2 (if (js-shared?) (js-hash (with-output-to-string (lambda () (write types))) 524288) k)) (if sync? 1 0))))
 
 ;; What the dispatcher of lib/js.scm calls, with the procedure and the number of the call: it takes the arguments, and returns what calls the procedure
 (define (js-invoker name type)
@@ -231,7 +258,7 @@
                               (let* ((type (js-base (cdr p)))
                                      (number `(if (procedure? ,v)
                                                   (%js-function ,v ,(js-invoker name type)     ; its kind: the signature, and whether it is sync
-                                                                ,(+ (* 2 (js-signature-number (append (cadr type) (list (caddr type))))) (if (js-sync-type? type) 1 0)))
+                                                                ,(js-signature-kind (append (cadr type) (list (caddr type))) (js-sync-type? type)))
                                                   ,trap)))
                                 (if (type-is? (cdr p) 'maybe) `(if ,v ,number #f) number))
                               (js-check (cdr p) (to-host name (car p) (cdr p) v) trap))))
@@ -285,10 +312,11 @@
     (host-syntax (< number 256) "too many host types:" form)
     (set! host-type-count number)
     (set! host-types (cons (make-host-type name #f #f number) host-types))
-    (let ((t (make-js-type name number class release)))
+    (let ((t (make-js-type name (if (js-shared?) (+ 256 (js-hash (symbol->string name) 1073741824)) number) class release)))
       (set! js-types (cons t js-types))
       `(begin
-         (define ,(js-descriptor t) (%record #t ',name '(address) (lambda (it) (%js-release it))))
+         ;; Assigned, not defined: a definition that a macro of R7RS makes is renamed, and define-host names the descriptor as it is.
+         (set! ,(js-descriptor t) (%record #t ',name '(address) (lambda (it) (%js-release it))))
          (define (,(theirs (symbol-append name '?)) x) (%record? x ,(js-descriptor t)))))))
 
 (define (js-select-body bodies form)
@@ -320,9 +348,12 @@
     (append (map (lambda (i) (cons (js-argument-op k i) (string-append ">" (car (js-result (list-ref types i)))))) (iota n))
             (list (cons (js-result-op k) (string-append "i" (string-append* (map car (js-result-operands result))) ">"))))))
 
+;; Is the program's side of the bridge to JavaScript needed? Where modules can be loaded, a module may bring bodies to a program that has none.
+(define (js-bridged?) (or (pair? js-functions) (and wasm-with-modules? #t)))
+
 ;; (name . signature) of the imports of the module that is being written: none without js bodies
 (define (js-imports)
-  (if (null? js-functions) '()
+  (if (not (js-bridged?)) '()
       (let ((l (reverse js-functions)))
         (append (map (lambda (f) (cons (js-op (js-function-number f)) (js-signature f))) l)
                 (map (lambda (f) (cons (js-wait-op (js-function-number f)) (js-wait-signature f))) (filter js-two-step? l))
@@ -334,7 +365,7 @@
     (and (string-prefix? "%js:" s) (cons (js-module-name) (substring s 4 (string-length s))))))
 
 (define (js-templates)
-  (define none? (null? js-functions))     ; then what lib/js.scm does is never reached
+  (define none? (not (js-bridged?)))      ; then what lib/js.scm does is never reached
   (define (runtime name kind tree otherwise) (list name kind (if none? otherwise tree)))
   (define (call-template op result operands)
     (list op (cadr result) ((cadddr result) `(call ,op ,@operands))))
@@ -363,6 +394,7 @@
          (runtime '%js-take! 'n `(call ,(js-op "take") (i32.wrap_i64 ,(wasm-unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))) '(seq))
          (runtime '%js-adopt 'w `(call $js-adopt (i32.wrap_i64 ,(wasm-unfix '$1)) $2) '(l 5))
          (runtime '%js-release 'n '(call $js-release $1) '(seq))
+         (runtime '%js-hold! 'n '(global.set held (global.get thread)) '(seq))        ; see $breath-due
          (runtime '%js-lingers! 'n '(global.set lingers (i 1)) '(seq))            ; see %js-linger
          (runtime '%js-done 'n '(global.set inside (i32.sub (global.get inside) (i 1))) '(seq))
          (runtime '%js-procedure 'w `(call $js-procedure $1 $2 (i32.wrap_i64 ,(wasm-unfix '$3))) '(l 5))
@@ -391,6 +423,7 @@
 (add-primitive! '%js-release 1 'none)
 (add-primitive! '%js-carries? 1 'bool)
 (add-primitive! '%js-done 0 'none)
+(add-primitive! '%js-hold! 0 'none)
 (add-primitive! '%js-lingers! 0 'none)
 (add-primitive! '%js-procedure 3 'fix)
 (add-primitive! '%js-held 1 'any)
@@ -405,12 +438,18 @@
 (add-primitive! '%js-dropped 0 'fix)
 
 ;; A procedure of ours that runs for JavaScript, during a call: it must come back the way it was called. So it must not wait; and a continuation
-;; from outside of it must not be called inside, where `base' says how deep its frame is from the top of the stack.
+;; from outside of it must not be called inside.
 (define (js-error-operation text . self) (wasm-trap text (if (pair? self) (car self) 'self) '(l 5)))
 (define (js-no-waiting . self) `((if (global.get depth) (,(apply js-error-operation "would block in a synchronous call" self)))))
-(define (js-staying to) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i32.lt_u (i32.sub (global.get high) ,to) (global.get base)))
-                           (,(js-error-operation "a callback cannot be left by a continuation")))))
-(define (js-no-continuing) `((if (global.get depth) (,(js-error-operation "a continuation cannot be called inside a callback")))))
+;; An exit inside a callback must not leave it. A capture moves the top of the stack, so the height of a frame says nothing: $cut looks for the
+;; frame of $back-end on its way to the mark, and answers 1 if it comes to it first.
+(define (js-staying) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i64.eq (i64.load 0 p) (code $back-end))) ((return (i 1))))))
+(define (js-left to) `((if (i32.eq ,to (i 1)) (,(js-error-operation "a callback cannot be left by a continuation")))))
+;; A continuation keeps the number of the callback that it was made in, 0 outside of all of them; the frame of $back-end has that of the one around.
+(define (js-this-callback) (wasm-fix '(i64.extend_i32_u (global.get wasm-callback))))
+(define (js-no-continuing k)
+  `((if (i32.and (i32.ne (global.get depth) (i 0)) (i64.ne ,(wasm-field-of k 3) ,(js-this-callback)))
+        (,(js-error-operation "a continuation cannot be called inside a callback")))))
 ;; The export _back: JavaScript calls the procedure of this number, during a call. $back-end returns to it.
 ;; The export _sync: it calls a sync function while the program has returned from _start or _resume. All threads are saved then, and the stack is
 ;; empty. We run on it, in a thread of our own (see %js-back), and no other runs. What the procedure allocates is above `kept', which moves up.
@@ -422,12 +461,13 @@
     (_back ((id i)) "" ((sp i) (hp i))
       (set sp (global.get back-sp)) (set hp (global.get back-hp))
       (global.set depth (i32.add (global.get depth) (i 1)))
-      ,(wasm-push-frame '$back-end '(i64.extend_i32_u (global.get base)))
-      (global.set base (i32.sub (global.get high) sp))
+      ,(wasm-push-frame '$back-end (js-this-callback))
+      (global.set wasm-callbacks (i32.add (global.get wasm-callbacks) (i 1)))
+      (global.set wasm-callback (global.get wasm-callbacks))
       (return_call $call-1 sp hp (call $js-entry (i 0) (i 0)) ,(wasm-fix '(i64.extend_i32_u id))))
     (segment $back-end ()
       (if (i32.eqz (global.get depth)) (,(wasm-trap 'callback-over '(l 5) '(l 5))))
-      (global.set base (i32.wrap_i64 ,(wasm-saved 1)))
+      (global.set wasm-callback (i32.wrap_i64 (i64.shr_u ,(wasm-saved 1) (l 3))))
       ,(wasm-pop-frame 1)
       (global.set depth (i32.sub (global.get depth) (i 1)))
       (global.set back-sp sp) (global.set back-hp hp)
@@ -435,6 +475,9 @@
           ((global.set idle (i 0)) (global.set kept hp) (global.set thread (l 5)) (global.set dynamic (l #x25))))
       (return))))
 
+;; The names of those of them that start a body with calls-back: one for each such body of this file
+(define (js-starting-functions)
+  (map (lambda (f) (symbol-append '$ (js-op (js-function-number f)))) (filter js-function-calls-back js-functions)))
 ;; What the runtime has for objects, src/wasm-runtime.scm: the table at `handles', [address][bytes][new since the last collection][how many may be new].
 ;; Entry n is the record that stands for the object in slot n, or 0. The collector does not look there: an object that nobody else refers to is gone, and
 ;; its slot is emptied. So the same object has the same record, and `eq?' works.
@@ -542,7 +585,7 @@
                      (map (lambda (p) (js-parameter (car p))) (js-function-params f))))
          (list (string-append "(" (string-join params ", ") ")")))
     (string-append
-     "// " (symbol->string (js-function-name f)) ", " (js-function-file f)
+     "// " (symbol->string (js-function-name f)) ", " (mapped-path (js-function-file f))
      (if (js-function-line f) (string-append ":" (number->string (js-function-line f))) "") "\n"
      "const tower$" (number->string n) " = " (if (js-promise? (js-function-result f)) "async " "")
      (case kind
@@ -651,7 +694,15 @@
 (define (js-code)
   (let ((l (reverse js-functions)) (types (reverse js-types)))
     (string-append (string-append* (map js-type-text types)) (string-append* (map js-body l))
+                   (cond ((js-shared?) "let tower$texts;\n")          ; one table for all files, the loader's
+                         ((null? js-texts) "")
+                         (else (string-append "const tower$texts = [\n" (string-append* (map (lambda (t) (string-append t ",\n")) (reverse js-texts))) "];\n")))
                    "\nexport default rt => {\n"
+                   (if (js-shared?)
+                       (string-append "    tower$texts = Object.assign(rt.texts, {\n"
+                                      (string-append* (map (lambda (t) (string-append (number->string (table-ref js-text-numbers t #f)) ": " t ",\n")) (reverse js-texts)))
+                                      "    });\n")
+                       "")
                    (string-append* (map (lambda (t) (let ((n (number->string (js-type-number t))))
                                                       (if (equal? (js-type-release t) "") "" (string-append "    rt.release(" n ", tower$release" n ");\n"))))
                                         types))
@@ -675,6 +726,8 @@
 (define (js-file imports)               ; the name of the file of static imports, or #f
   (string-append "// Written by Tower next to the .wasm file: the js bodies of the program, and what converts for them. runtime/wasm/tower.js loads both.\n"
                  (if imports (string-append "import * as tower$imported from \"./" (js-base-name imports) "\";\n") "")
+                 ;; a module's file says that it has begun to run: tower.js never asks again for one that has (import() fails for both)
+                 (if wasm-side-module "(globalThis.towerBodiesRan ||= new Set()).add(import.meta.url);\n" "")
                  (js-code)
                  "const tower$module = \"" (js-module-name) "\";\nexport { tower$module as module };\n"))
 
@@ -685,13 +738,14 @@
 (define (js-file-name output)
   (let ((n (string-length output)))
     (string-append (if (and (> n 5) (string=? (substring output (- n 5) n) ".wasm")) (substring output 0 (- n 5)) output) ".js")))
+(define (js-writes-file?) (or (pair? js-functions) wasm-with-modules? (and wasm-side-module (pair? js-texts))))
 (define (js-write-file output)
-  (if (pair? js-functions)
+  (if (js-writes-file?)
       (if output
           (let ((imports (js-static-imports (js-code))))
             (if (pair? imports)
-                (write-file (js-imports-file-name output)
+                (write-file (wasm-note-file! (js-imports-file-name output))
                             (string-append "// Written by Tower: the static imports of the program's JavaScript, which program.js imports. A bundler builds it like any other file.\n"
                                            (string-append* (map (lambda (s) (string-append s "\n")) imports)))))
-            (write-file (js-file-name output) (js-file (and (pair? imports) (js-imports-file-name output)))))
+            (write-file (wasm-note-file! (js-file-name output)) (js-file (and (pair? imports) (js-imports-file-name output)))))
           (error "a program with js bodies is two files: give the name of the first with -o"))))

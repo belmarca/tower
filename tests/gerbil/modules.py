@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""modules.py out source[:source ...] program-directory module ...: the lines of a program that stand for these modules of an app, which gxc has compiled
+"""modules.py [--std directory] [--files program [--merge bytes]] out source[:source ...] program-directory module ...: the lines of a program that stand for these modules of an app, which gxc has compiled
 for the target js from the source directories into out, and for all that they need. To write after the runtime and std/js. Each source directory has
 the gerbil.pkg that names its package.
 
@@ -10,15 +10,29 @@ program's .wasm and .js files are written.
 
 A file of JavaScript that imports modules of the app gets what they export, as with gerbil-loader: each name, also in camel case, `default' for an
 export of that name; a procedure gives a promise. Such a file, and those that import it, are written again into program-directory/tower-js, which goes
-with the program; a module of npm that they name is looked for from there. They run after the modules that they import."""
+with the program; a module of npm that they name is looked for from there. They run after the modules that they import.
+
+With --std, the directory of std's modules, we link those too: the caller writes only Gerbil's runtime before our lines, and not (gerbil-runtime-init!).
+Those that only an import needs do nothing until then, as those of the app. Without it, std is the caller's, and it starts with the program.
+
+With --files, what only imports need goes into files of its own: we write program.files, the assignment for the compiler (--files),
+    file NAME                      a file, program.NAME.wasm
+    unit ID NAME                   the module ID is in that file: what stands in (%gambit-unit "ID" ...)
+and program.files.json, {"modules": {ID: [NAME ...]}}: what an import of ID needs, for a page that asks for them with the program. The modules that the
+same imports need are one file; a file of several imports that is smaller than --merge bytes of source (30000) goes with the one most alike."""
 import json
 import os
 import posixpath
 import re
 import sys
 
+options = {}
+while len(sys.argv) > 2 and sys.argv[1].startswith("--"):
+    options[sys.argv[1]] = sys.argv[2]
+    del sys.argv[1:3]
 out, source, directory = sys.argv[1:4]
 mains = sys.argv[4:]
+std, files_of = options.get("--std"), options.get("--files")
 
 
 def package_of(folder):
@@ -55,7 +69,10 @@ LOAD = re.compile(r'\(load-module "([^"]+)"\)')
 
 
 def loader(module):
-    return os.path.join(out, module + ".scm")
+    path = os.path.join(out, module + ".scm")
+    if std and not os.path.exists(path) and not module.startswith("gerbil/"):
+        return os.path.join(std, module + ".scm")
+    return path
 
 
 def parts(module):
@@ -64,7 +81,7 @@ def parts(module):
 
     def visit(name):
         if name in seen or not os.path.exists(loader(name)):
-            return                              # std and gerbil are the runtime's business
+            return                              # gerbil is the runtime's business, and std without --std
         seen.add(name)
         text = open(loader(name)).read()
         loads = LOAD.findall(text) if "(load-module " in text[:200] else []
@@ -305,7 +322,7 @@ def targets(module):
 
 sys.setrecursionlimit(10000)
 done = set()
-start = reach(mains, done)
+start = reach((["std/js"] if std else []) + mains, done)
 deferred, look = [], list(start)
 while look:
     module = look.pop(0)
@@ -316,6 +333,60 @@ while look:
         more = reach([other], done)
         deferred += more
         look += more
+
+
+# ---- Which file a module that only imports need is in (--files)
+def closure(root):
+    """the modules that an import of root needs and that the start has not"""
+    seen, stack = set(), [root]
+    while stack:
+        m = stack.pop()
+        if m not in seen and m not in start and os.path.exists(loader(m)):
+            seen.add(m)
+            stack += parts(m)[1]
+    return seen
+
+
+def assign(smallest):
+    """module -> file, and imported module -> files"""
+    roots = []
+    for m in start + deferred:
+        for _, other in targets(m):
+            if other not in roots and other not in start and os.path.exists(loader(other)):
+                roots.append(other)
+    needs = {r: closure(r) for r in roots}
+    users = {}
+    for r, ms in needs.items():
+        for m in ms:
+            users.setdefault(m, set()).add(r)
+    groups = {}                                 # the imports that need them -> modules
+    for m in deferred:
+        if m in users:
+            groups.setdefault(frozenset(users[m]), []).append(m)
+    size = lambda g: sum(len(text) for m in groups[g] for _, text in parts(m)[0])
+    while True:
+        several = [g for g in groups if len(g) > 1]
+        small = [g for g in several if size(g) < smallest]
+        if not small or len(several) < 2:
+            break
+        g = min(small, key=lambda g: (size(g), sorted(g)))
+        o = min((o for o in several if o != g), key=lambda o: (len(o ^ g), -size(o), sorted(o)))
+        modules = groups.pop(g) + groups.pop(o)
+        groups[g | o] = groups.pop(g | o, []) + modules
+    names, taken = {}, set()
+    for g in sorted(groups, key=lambda g: (len(g), sorted(g))):
+        base = re.sub(r"[^a-z0-9]+", "-", min(g).lower()).strip("-") if len(g) == 1 else "shared"
+        name, n = base if len(g) == 1 else "shared-1", 1
+        while name in taken:
+            n += 1
+            name = "%s-%d" % (base, n)
+        taken.add(name)
+        names[g] = name
+    unit = {m: names[g] for g, ms in groups.items() for m in ms}
+    return unit, {r: sorted({unit[m] for m in needs[r]}) for r in roots}
+
+
+unit, root_files = assign(int(options.get("--merge", 30000))) if files_of else ({}, {})
 
 
 def quoted(s):
@@ -341,7 +412,7 @@ def lines(module, late):
     if not late and not replacements:
         print("\n".join(before + ["(include %s)" % quoted(name) for name, _ in files] + after))
         return
-    print("(%%gambit-module %s %s (%s) (%s)" % (quoted(module), "#t" if late else "#f", " ".join(quoted(n) for n in needs if n in deferred),
+    print("(%%gambit-module %s %s (%s) (%s)" % (quoted(module), quoted(module) if late and module in unit else "#t" if late else "#f", " ".join(quoted(n) for n in needs if n in deferred),
                                               " ".join("(%s %s)" % (quoted(a), quoted(b)) for a, b in replacements.items())))
     print("\n".join(before + [text for _, text in files] + after))
     print(")")
@@ -359,6 +430,17 @@ if dynamic:
 if any(targets(m) for m in start + deferred) or dynamic:
     print('(##inline-host-statement "globalThis.tower$text.modules = @scm2host@(@1@);" %gambit-run-module!)')
     print("(%%gambit-modules-run! '(%s))" % " ".join(quoted(m) for m in start))
+if std:
+    print("(gerbil-runtime-init! '(%s \"gerbil/runtime\"))" % " ".join(quoted(m) for m in start if m.startswith("std/")))
+if files_of:
+    if any(targets(m) for m in start + deferred):
+        print("(set! %gambit-load-file (lambda (name) (%gambit-wasm-load-file (string->utf8 name))))")
+        for root, names in root_files.items():
+            print("(%%gambit-files! %s '(%s))" % (quoted(root), " ".join(quoted(f) for f in names)))
+    with open(files_of + ".files", "w") as f:
+        f.write("".join("file %s\n" % n for n in sorted(set(unit.values()))) + "".join("unit %s %s\n" % e for e in sorted(unit.items())))
+    with open(files_of + ".files.json", "w") as f:
+        json.dump({"modules": root_files}, f, indent=1)
 for module in deferred:
     lines(module, True)
 for module in start:

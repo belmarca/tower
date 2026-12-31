@@ -60,6 +60,7 @@
 ;; What it defines is not compiled if nobody mentions it. In the debugger and the REPL all is: a procedure that only people call,
 ;; when they look for an error, must be there. In an executable nobody can call it, and places.scm drops what cannot run.
 (define optional-names '())
+(define wasm-method-colds (make-table))  ; --cold: procedures that only methods reach whose selectors nothing names, see r7rs-compile.scm
 (define kept-names '())                  ; those that the program may ask for by name when it runs: see src/r7rs-compile.scm
 (define (optional-in program) (if (or open-calls? interactive? (exports-library? program)) '() optional-names))
 
@@ -159,16 +160,18 @@
 ;; --no-eval: the program has no eval, load and environments when it runs, so it needs neither the evaluator nor the source texts and names that they
 ;; work with, and whoever calls them gets an error. Only the compiler for R7RS programs: src/r7rs-compile.scm.
 (define no-eval? #f)
+;; --level small: --no-eval if the program does not evaluate (src/r7rs-compile.scm)
+(define no-eval-if-unused? #f)
 
 ;; --small with --wasm: smaller code, and where it does not run often, a little slower (docs/BACKENDS.md). All that it changes is here:
 ;;   clauses.scm: a procedure with optional arguments gets no copy of its body for each number of them;
-;;   optimize.scm: a procedure gets a version for what it is given only where the call is in a loop;
-;;   improve.scm: no loop has its first round apart, and only in loops is code made twice for numbers that turn out to be flonums.
+;;   optimize.scm: a procedure gets a version for what it is given only where the call is in a loop, or where it calls a small one of
+;;     these in a loop of its own;
+;;   improve.scm: only in loops is code made twice for numbers that turn out to be flonums.
 (define small-code? #f)
 (define (use-small-code!)
   (set! small-code? #t)
   (set! clauses-limit 0)
-  (set! peel-limit 0)
   (set! split-only-in-loops? #t)
   (set! specialize-only-in-loops? #t)
   ;; Measured: without this one an HTML parser was 7% slower (all? of lib/gambit/gambit-data.scm checks the arguments of arithmetic).
@@ -224,7 +227,7 @@
                                            (append (expand-part "modules.scm") (expand-part "modules-wasm.scm"))
                                            (expand-part "modules-none.scm")))
                                 (else (append (expand-part "modules.scm") (expand-part "modules-native.scm"))))
-                          (if (and wasm? wasm-cold-names) (expand-part "cold.scm") '())
+                          (if (and wasm? (or wasm-cold-names wasm-files-list)) (expand-part "cold.scm") '())
                           (if (wasm-debug-file?) (expand-part "debugfile.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
@@ -381,14 +384,19 @@
        (match (caddr i) (('quote d) (or (pair? d) (vector? d))) (_ #f))))
 
 (define called-by-compiler '(%trap %detached %joined))      ; there may be calls of these that the optimizer has not seen
-(define (also-called) (if (and wasm? wasm-cold-names) (cons '%cold-wait called-by-compiler) called-by-compiler))  ; by the stubs
+(define (also-called) (if (and wasm? (or wasm-cold-names wasm-files-list)) (cons '%cold-wait called-by-compiler) called-by-compiler))  ; by the stubs
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
   (set! library-here? #t) (set! all-here? (null? exported))
   (set! found-names (make-table))
-  (let* ((items (optimize library (append (host-setup) program) (append (also-called) exported) (optional-in program)))
+  (let* ((all (append (host-setup) program))
+         (tables? (and wasm? (or wasm-cold-names wasm-cold-record?) no-eval? (not wasm-with-modules?) (not wasm-side-module)))
+         (deferred (and tables? (wasm-defer-tables library all (append (also-called) exported))))
+         (library (if deferred (car deferred) library))
+         (all (if deferred (cdr deferred) all))
+         (items (optimize library all (append (also-called) exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
          (roots (append (also-called) exported)))

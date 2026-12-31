@@ -21,8 +21,11 @@
 #                                   if the program mentions them, and whoever calls them gets an error
 #     tower prog.scm -o prog --short-backtraces  backtraces show no variables: smaller
 #     tower prog.scm -o prog.wasm --wasm --backtraces full|separate|none
+#     tower prog.scm -o prog.wasm --wasm --hashed-names  prog.DIGEST.wasm and so on, named in prog.json
+#     tower prog.scm -o prog.wasm --wasm --level small  smaller for a browser: --small, names and eval left out (docs/BACKENDS.md)
+#     tower prog.scm -o prog.wasm --wasm --path-map OLD=NEW   files whose names start with OLD are named NEW... in what is made
 #                                      WebAssembly: what backtraces and the names of procedures need is in the program (full, the
-#                                      default), in prog.debug, fetched when first needed (separate), or nowhere
+#                                      default), in prog.debug, fetched when first needed (separate, the default with --small), or nowhere
 #     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
 #                                   Also: tower --safe run prog.scm
 #     tower prog.scm -o prog --small  less C, so gcc is done sooner; with --wasm a smaller module (docs/BACKENDS.md, "--small")
@@ -480,8 +483,9 @@ while [ $# -gt 0 ]; do
         -c) only_c=1 ;;
         --to) [ $# -gt 1 ] || fail "--to needs a stage: core, optimized, lowered, ir or segments"
             stage=$2; shift ;;
-        --explain|--strict|--safe|--small|--no-eval|--short-backtraces) options="$options $1" ;;
-        --backtraces) [ $# -gt 1 ] || fail "--backtraces needs full, separate or none"
+        --explain|--strict|--safe|--small|--no-eval|--short-backtraces|--hashed-names|--eval|--function-names) options="$options $1" ;;
+        --level) options="$options $1 $2"; shift ;;
+        --backtraces|--path-map) [ $# -gt 1 ] || fail "$1 needs a value"
             options="$options $1 $2"; shift ;;
         --whole) whole=1 ;;
         --wasm) wasm=1 ;;

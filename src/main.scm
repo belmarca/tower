@@ -60,6 +60,7 @@
 (include "backend-wasm.scm")
 (include "wasm-module.scm")
 (include "wasm-cold.scm")
+(include "wasm-pack.scm")
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")

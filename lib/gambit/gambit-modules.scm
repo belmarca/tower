@@ -7,7 +7,21 @@
   (set! %gambit-module-table (cons (cons id (vector needed thunk (make-mutex) #f)) %gambit-module-table)))
 (define (%gambit-modules-run! ids)
   (for-each (lambda (id) (set! %gambit-module-table (cons (cons id (vector '() #f (make-mutex) #t)) %gambit-module-table))) ids))
+;; A program in several files (modules.py --files): what an import needs is loaded first, all asked for at once. A file that cannot be had is an
+;; error of the import, and the next one asks again.
+(define %gambit-file-table '())             ; (id . names of files)
+(define %gambit-load-file (lambda (name) 0))       ; %wasm-load-file, where the program has files
+(define (%gambit-files! id names) (set! %gambit-file-table (cons (cons id names) %gambit-file-table)))
+(define (%gambit-load-files! names)
+  (for-each %gambit-load-file names)
+  (for-each (lambda (name)
+              (let loop ()
+                (let ((n (%gambit-load-file name)))
+                  (cond ((< n 0) (error (string-append "the file " name " of the program cannot be loaded")))
+                        ((> n 0) (%gambit-wait-file n) (loop))))))
+            names))
 (define (%gambit-run-module! id)
+  (cond ((assoc id %gambit-file-table) => (lambda (e) (%gambit-load-files! (cdr e)))))
   (let ((entry (assoc id %gambit-module-table)))
     (if (not entry) (error (string-append "no module " id " in this program")))
     (let* ((m (cdr entry)) (lock (vector-ref m 2)))
@@ -16,6 +30,10 @@
           (vector-set! m 3 (with-exception-catcher list (lambda () (for-each %gambit-run-module! (vector-ref m 0)) ((vector-ref m 1)) #t))))
       (mutex-unlock! lock)
       (if (pair? (vector-ref m 3)) (raise (car (vector-ref m 3)))))))
+;; A deferred one's procedures are definitions of the program, so that the compiler knows them (direct calls, inlining, arity); the rest is done
+;; when it is first imported. A definition stays in the module's run where it matters when it is made: the name is defined twice, or a form
+;; before it that is not a procedure mentions it, or the module has define-record-type or the like, which a procedure outside would not see.
+;; deferred?: #f, #t, or the module's id if it is in a file of its own: then (%gambit-unit id ...) stands around what is of that file.
 ;; (%gambit-module "id" deferred? ("needed" ...) (("old" "new") ...) form ...): the forms of a module, with these replacements in its strings (paths,
 ;; which only the build knows). A deferred one defines its names now, and does the rest when it is first imported.
 (define-macro (%gambit-module id deferred? needs replacements . forms)
@@ -41,13 +59,35 @@
     (cond ((not (definition? f)) f)
           ((pair? (cadr f)) (list 'set! (defined f) (cons 'lambda (cons (cdr (cadr f)) (cddr f)))))
           (else (cons 'set! (cdr f)))))
+  (define (in-unit x) (if (string? deferred?) (list '%gambit-unit deferred? x) x))
+  (define (procedure-definition? f)
+    (and (definition? f)
+         (or (pair? (cadr f))
+             (and (pair? (cddr f)) (pair? (caddr f)) (memq (car (caddr f)) '(lambda case-lambda))))))
+  (define (other-definition? f)
+    (and (pair? f) (symbol? (car f)) (not (eq? (car f) 'define))
+         (let* ((s (symbol->string (car f))) (s (if (and (> (string-length s) 2) (string=? (substring s 0 2) "##")) (substring s 2 (string-length s)) s)))
+           (and (>= (string-length s) 6) (string=? (substring s 0 6) "define")))))
+  (define (mentions? x name) (or (eq? x name) (and (pair? x) (or (mentions? (car x) name) (mentions? (cdr x) name)))))
+  (define (split forms)                 ; (procedures to define now . forms to run later)
+    (let ((records (let loop ((l forms)) (and (pair? l) (or (other-definition? (car l)) (loop (cdr l))))))
+          (names (let loop ((l forms)) (cond ((null? l) '()) ((definition? (car l)) (cons (defined (car l)) (loop (cdr l)))) (else (loop (cdr l)))))))
+      (let loop ((l forms) (now '()) (later '()) (earlier '()))         ; earlier: those of later that are not procedures
+        (cond ((null? l) (cons (reverse now) (reverse later)))
+              ((and (not records) (procedure-definition? (car l))
+                    (let ((name (defined (car l))))
+                      (and (not (memq name (cdr (memq name names)))) (not (mentions? earlier name)))))
+               (loop (cdr l) (cons (car l) now) later earlier))
+              (else (loop (cdr l) now (cons (car l) later) (if (procedure-definition? (car l)) earlier (cons (car l) earlier))))))))
   (let ((forms (module-forms (rewritten forms))))
     (if (not deferred?)
         (cons 'begin forms)
-        (cons 'begin
-              (append (let loop ((l forms))
-                        (cond ((null? l) '())
-                              ((definition? (car l)) (cons (list 'define (defined (car l)) #f) (loop (cdr l))))
-                              (else (loop (cdr l)))))
-                      (list (list '%gambit-register-module! id (list 'quote needs)
-                                  (cons 'lambda (cons '() (append (map assignment forms) '(#f)))))))))))
+        (let* ((parts (split forms)) (now (car parts)) (later (cdr parts)))
+          (cons 'begin
+                (append (map in-unit now)
+                        (let loop ((l later))
+                          (cond ((null? l) '())
+                                ((definition? (car l)) (cons (list 'define (defined (car l)) #f) (loop (cdr l))))
+                                (else (loop (cdr l)))))
+                        (list (list '%gambit-register-module! id (list 'quote needs)
+                                    (in-unit (cons 'lambda (cons '() (append (map assignment later) '(#f)))))))))))))

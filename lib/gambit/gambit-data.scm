@@ -174,15 +174,8 @@
 
 ;; ---- Symbols and keywords
 ;; Their hash has to be Gambit's: the compiler of Gerbil makes tables from it for `case'. It is that of Fowler, Noll and Vo, FNV-1a with 32 bits (public domain), of
-;; the characters, of which Gambit keeps 29 bits. Bytes are characters if they are ASCII.
+;; the characters, of which Gambit keeps 29 bits.
 (define (hash-step h c) (|##fxand| (|##fx*| (|##fxxor| h c) 16777619) 4294967295))
-(define (hash-of-bytes b)
-  (declare (not interrupts-enabled))
-  (let ((n (bytevector-length b)))
-    (let loop ((i 0) (h 2166136261))
-      (if (|##fx=| i n) (|##fxand| h 536870911)
-          (let ((c (bytevector-u8-ref b i)))
-            (if (|##fx<| c 128) (loop (|##fx+| i 1) (hash-step h c)) (hash-of-text (utf8->string b))))))))
 (define (hash-of-text s)
   (declare (not interrupts-enabled))
   (let ((n (string-length s)))
@@ -200,12 +193,18 @@
 (define (gensym . prefix)
   (let ((n (atomically (begin (set! gensym-count (+ gensym-count 1)) gensym-count))))
     (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string n)))))
-;; Gerbil's tables ask for it again and again; so the last symbol with this hash of ours is kept, and its hash in Gambit. One pair, so that threads see both.
-(define known-hashes (make-vector 4096 '(#f . #f)))
-(define (symbol-hash s)
-  (let* ((i (|##fxand| (tower:symbol-hash s) 4095)) (known (vector-ref known-hashes i)))
-    (if (eq? (|##car| known) s) (|##cdr| known)
-        (let ((h (hash-of-bytes (symbol-name s)))) (vector-set! known-hashes i (cons s h)) h))))
+;; The count, so that a compiler can name what is in a module as if it had compiled nothing before; a new one, if given
+(define (%gambit-gensym-count . new) (let ((n gensym-count)) (if (pair? new) (set! gensym-count (car new))) n))
+;; The compiler of Gerbil asks for the same symbols again and again: the last hashes are kept, a place for each of 4096 values of
+;; Tower's own hash, which the symbol has. A place holds one pair (symbol . hash), so threads never see half of it.
+(define symbol-hashes (make-vector 4096 '(#f . 0)))
+(define (symbol-hash s) (kept-symbol-hash s))
+(define (kept-symbol-hash s)
+  (let* ((i (|##fxand| (tower:symbol-hash s) 4095)) (kept (|##vector-ref| symbol-hashes i)))
+    (if (eq? (|##car| kept) s) (|##cdr| kept)
+        (let ((h (hash-of-text (symbol->string s))))
+          (|##vector-set!| symbol-hashes i (cons s h))
+          h))))
 (define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))
 (define (equal?-hash x) (hash (if (number-vector? x) (number-vector-elements x) x)))

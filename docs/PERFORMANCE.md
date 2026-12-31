@@ -478,6 +478,31 @@ src/expand.scm, with `clauses-for` in src/clauses.scm, which did this for local 
 The procedure as it was written stays, for all other calls; messages and `procedure-parameters` show only that. The copies have at most 100 operations together; the C of the compiler
 grows by 0.4% (with 200: 3%). If the list is wanted for one argument already, there are no clauses. `tower --to core` shows the clauses.
 
+## Start-up of a page (30 December)
+
+The web app of Gerbil's tutorial at `--level small`, from `WebAssembly.instantiate` to the last element that it shows, 1x and 4x slower CPU (Chromium's
+throttle), medians of 15 runs, headless, a local server, the machine loaded (load 5 to 10).
+
+| engine | first visit | reload |
+|---|---|---|
+| Chromium 157 | 35 ms (150) | 6 to 7 ms |
+| Chromium, everything compiled up front (`--no-wasm-lazy-compilation`, a switch for testing) | 14 ms (61) | |
+| Firefox 160 | 9 to 12 ms (no throttle) | 5 to 6 ms |
+
+*What costs.* Chromium compiles a function when it is first called, on the main thread: 2,376 of the program's 11,897 functions at start, 481 KB of bodies,
+15 ms of baseline compile (V8's `--trace-wasm-compilation-times`). None is large (median 118 bytes, none over 4 KB); the time goes with the bytes, about
+30 µs per KB. Firefox compiles the whole module while it downloads (`compileStreaming`: 25 ms with the fetch). Within a browser session the compiled module
+is kept; after a restart all is compiled again (the code cache on disk holds optimised code only, and a start makes next to none). The default level has
+2,755 functions, 633 KB, and starts in 53 ms.
+
+*What does not pay.* Leaving out the calls that report errors (1% of the bytes compiled at start) or the code that restarts after a test for space (7%).
+Deferring single top levels: most of their time is the first call of code that the program calls anyway. The library's part before the first top level is
+1.4 ms. A page cannot ask for functions to be compiled ahead: compilation hints are a proposal that no browser reads.
+
+*How to measure.* Count and bytes from the trace above, in a new profile each time. Time each top level only in a build like the one that is shipped: probes
+after top levels can keep `eval` in the program (8.4 MB instead of 2.6), and probes themselves add to the time. `tests/gerbil/webapp/measure.js` gives
+download, compile, start and two reloads in any engine.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a

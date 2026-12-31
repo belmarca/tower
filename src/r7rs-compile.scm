@@ -6,6 +6,34 @@
 (define literal-count 0)
 (define literal-prefix "literal:")       ; a module's are its own: see compile-r7rs-module
 
+;; WebAssembly: there are thousands of strings and keywords in a large program, and a variable and a call for each would be some 150 bytes. So
+;; all of a kind are in one vector, static data with their bytes until one loop has made them (lib/r7rs/data.scm); a use takes it from there.
+;; kind: #(name maker count bytes-the-last-first values-while-we-expand places-or-#f). Equal keywords are one object anyway, so one entry.
+(define (%literal-table name maker shared?) (vector name maker 0 '() (make-vector 64 #f) (and shared? (make-table))))
+(define literal-texts (%literal-table "texts" '%literal-texts! #f))
+(define literal-keywords (%literal-table "keywords" '%literal-keywords! #t))
+(define (%literal-table-name table) (string->symbol (string-append literal-prefix (vector-ref table 0))))
+(define (%literal-in-table table x bytes)
+  (list 'prim 'vector-ref (list 'global (%literal-table-name table))
+        (list 'quote (or (and (vector-ref table 5) (table-ref (vector-ref table 5) bytes #f))
+                         (%literal-add! table x bytes)))))
+(define (%literal-add! table x bytes)
+  (let ((k (vector-ref table 2)) (values (vector-ref table 4)))
+    (if (= k (vector-length values))
+        (let ((more (make-vector (* 2 k) #f)))
+          (do ((i 0 (+ i 1))) ((= i k)) (vector-set! more i (vector-ref values i)))
+          (vector-set! table 4 more)))
+    (vector-set! (vector-ref table 4) k x)
+    (vector-set! table 2 (+ k 1))
+    (vector-set! table 3 (cons bytes (vector-ref table 3)))
+    (if (vector-ref table 5) (table-set! (vector-ref table 5) bytes k))
+    (set-symbol-value! (%literal-table-name table) (vector-ref table 4))
+    k))
+(define (%literal-table-items table)
+  (if (= (vector-ref table 2) 0) '()
+      (list (list 'define (%literal-table-name table)
+                  (list 'call (list 'global (vector-ref table 1)) (list 'quote (list->vector (reverse (vector-ref table 3)))))))))
+
 ;; A program for WebAssembly, though not a module for one, has its strings and keywords in static data, records as lib/r7rs/strings.scm and
 ;; data.scm have them: nothing is done at start. Their types are static, too, so that they can say what they are. What is shared: one record for
 ;; each keyword, as equal ones are one object; in R7RS one for equal strings, which then cannot be changed, as symbol->string's cannot; in
@@ -39,7 +67,11 @@
           (constant? (image-string! img chars))
           (else (image-new-string! img chars))))
   (define (text x constant?)
-    (image-object! a 3 (cons (type 'text '(chars)) (cons (chars-word (text-chars x) constant?) (if constant? (list true-word) '())))))
+    (let* ((chars (chars-word (text-chars x) constant?))
+           (record (image-object! a 3 (cons (type 'text '(chars)) (cons chars (if constant? (list true-word) '()))))))
+      (if (and (not (vector? (text-chars x))) (eq? a (image-data img)) (eq? (cadddr chars) a))
+          (set! image-texts (cons (cons record chars) image-texts)))
+      record))
   (cond ((static-type? x) (type (static-type-name x) (static-type-fields x)))
         ((%keyword? x)
          (once records identity-ref identity-set! x
@@ -50,6 +82,7 @@
              (once strings table-ref table-set! (text->utf8 x) (lambda () (text x #t)))))
         (else (error "cannot put this in static data" x))))
 (set! image-other-constant %static-constant)
+(set! source-unit (lambda (source) (identity-ref gambit-unit-of source #f)))
 
 ;; The definitions of the two types, in the library: the static ones.
 (define (%with-static-types library)
@@ -72,6 +105,8 @@
       ((and (not (circular? x)) (not (and %labels-read? (%find-labels x #t -1))) (static? x)) ; 2.4: what #0# stands for is the same object
         (list 'quote x))
       ((and gambit-program? (%gambit-holds-box? x)) (%gambit-late-literal x))
+      ((and wasm? (text? x)) (%literal-in-table literal-texts x (text->utf8 x)))
+      ((and wasm? (%keyword? x)) (%literal-in-table literal-keywords x (text->utf8 (%keyword-text x))))
       (else
         (let ((name (string->symbol (string-append literal-prefix (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
@@ -287,6 +322,7 @@
       (begin (set! wasm-module-kept (make-table))
              (for-each (lambda (name) (table-set! wasm-module-kept (string->symbol name) #t)) (list-ref wasm-module-interface 5))))
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
+  (set! program-own-meanings (cadddr wasm-module-interface))
   (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
   (set! static-literals? #f)
   (set! literal-prefix (string-append "literal:" module-mark))
@@ -600,16 +636,31 @@
     (let ((forms (if (list? source) source (gambit-imports (read-source-file path #f gambit-program?)))))
       (set! block-declared? (and gambit-program? (declares? 'block forms)))
       (set! declared-bindings (filter (lambda (name) (declares? name forms)) '(standard-bindings extended-bindings)))
+      ;; --level small, a program for Gambit: whether to leave out eval must be known before anything is expanded, and Gerbil's runtime
+      ;; mentions eval without needing it. So we look for the names in the program's own files.
+      (if (and no-eval-if-unused? gambit-program? with-eval? (not wasm-side-module))
+          (let ((found (files-that-evaluate path forms)))
+            (if (pair? found) (say-eval-stays found)
+                (begin (set! no-eval? #t)
+                       (if (pair? files-that-load-modules) (say-only-own-modules (car (reverse files-that-load-modules))))
+                       (if (not (member "no-eval" %features)) (set! %features (cons "no-eval" %features)))))))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (usual-libraries) main))
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main)) (evaluates? (and (not (loadable-module?)) (or external-eval? (uses-eval? items))))
+      (let* ((items (expand-program forms main))
+             (evaluates? (and (or (not (loadable-module?)) (and wasm-side-module with-eval?)) (or external-eval? (uses-eval? items))))
+             ;; --level small, a program in Scheme: here we know what it reaches.
+             (decided (if (and no-eval-if-unused? (not gambit-program?) with-eval? (not wasm-side-module))
+                          (if evaluates? (say-eval-stays (list (cons "the program" "eval"))) (set! no-eval? #t))))
              (stubs? (and with-eval? no-eval? evaluates?))
+             (lazy? (and wasm? wasm-lazy-eval? with-eval? evaluates? (not wasm-side-module)))   ; --lazy-eval: see lazy-eval-item
+             (unit-items (if lazy? (append (r7rs-library-file "eval.scm" 'in-program) (r7rs-library-file "eval-constants.scm" 'in-program)) '()))
              (eval-items (cond (external-eval? '())
                                (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
+                               (lazy? (r7rs-library-file "eval-lazy.scm" 'in-program))
                                ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
                                (else '()))))
         (define there (items-of external-libraries))
@@ -620,20 +671,125 @@
         (note-program! main (append library-items items))
         ;; From here on, "evaluates" means that code made at run time may ask for anything.
         (if (and with-eval? no-eval?) (set! evaluates? #f))
-        (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
+        ;; With --lazy-eval the program itself is compiled as with --no-eval, and all that eval needs is one more procedure, in a file of its own.
+        (when lazy?
+          (set! evaluates? #f)
+          (set! eval-items (append eval-items
+                                   (list (lazy-eval-item library theirs (append eval-items items) unit-items
+                                                         (lazy-contents forms theirs items main)
+                                                         ;; %exit-to and the like: what the forms of evaluated code expand into
+                                                         (delete-duplicates (append (defined-names theirs) (standard-globals) r7rs-internal-names))
+                                                         (remove (lambda (name) (string-prefix? "%" (symbol-name name)))
+                                                                 (delete-duplicates (defined-names items))))))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
+        (set! optional-names (if evaluates? '() (defined-names (if (or lazy? (and with-eval? no-eval?)) (append theirs items) theirs))))
+        (when (and gambit-program? (not evaluates?))
+          (set! items (with-class-variables items (append library-items items))))
+        (when (and wasm? wasm-cold-names gambit-program?) (note-unnamed-methods! (append theirs items)))
         (set! module-theirs (append theirs-elsewhere theirs))
         ;; The (gambit) object tells `eval' of its libraries itself: modules run before the program, which tells the rest.
         (if (and (eq? object-part 'gambit) (not no-eval?)) (set! module-note (what-we-contain forms items theirs main)))
         (when (loadable-module?)
           (set! module-items (split-clauses (at-run-time items))))
         (f (%with-static-types library)
-           (reverse literal-items)
+           (append (%literal-table-items literal-texts) (%literal-table-items literal-keywords) (reverse literal-items))
            (append (%static-keyword-items) (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
                    (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '())
                    (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
            (delete-duplicates (append (kept-for-others (append library theirs items))
-                                      (if (or stubs? (null? eval-items)) '() (append kept-names (standard-globals))))))))))
+                                      (cond ((or lazy? stubs? (null? eval-items)) '()) (else (append kept-names (standard-globals)))))))))))
+
+;; Gerbil's std/serde looks a class up by its name, computed: the global variable module#name::t, with ##global-var-ref. Without eval there
+;; is nothing to look in, so a program that reaches that tells (gambit), after each definition of such a variable, how to read it. In the file
+;; where the definition is, so that a file that comes later brings its classes. Only definitions of a top level: a class of a local definition,
+;; or one made at run time, has a type id and no variable, and is not to be found (std/serde takes names from outside).
+(define (with-class-variables items all)
+  (define (named suffix)
+    (let ((x (find (lambda (x) (and (eq? (car x) 'define) (string-suffix? suffix (symbol-name (cadr x))))) all)))
+      (and x (cadr x))))
+  (define (class-variable? name)
+    (let ((s (symbol-name name))) (and (string-suffix? "::t" s) (string-index s #\#))))
+  (define (written name)                  ; as the program has it, without the module's prefix
+    (let ((s (symbol-name name)))
+      (if (string-prefix? "main:" s) (string->symbol (substring s 5 (string-length s))) name)))
+  (define lookup (named "##global-var-ref"))
+  (define register (named "%gambit-class-variable!"))
+  (if (not (and lookup register (refers-to? (list lookup) (reached-items items all)))) items
+      (append-map (lambda (x)
+                    (if (and (eq? (car x) 'define) (class-variable? (cadr x)))
+                        (list x `(call (global ,register) (quote ,(written (cadr x))) (lambda ,(cadr x) () #f (global ,(cadr x)) (#f . #f))))
+                        (list x)))
+                  items)))
+
+;; Gerbil binds its methods at the top level, (bind-method! type 'selector procedure), and most of those of the standard library nobody
+;; calls. A method is called by its selector, so where no code that is reached has that symbol, what only the method leads to can wait in the
+;; second file. It stays bound: a selector that is made when the program runs still finds it, only later. A list of --cold that records what
+;; ran has its own word on this; for a list of "-name" lines, which leaves all else hot, these are cold too.
+(define (note-unnamed-methods! items)
+  (let ((procedures (make-table)) (reached (make-table)) (named (make-table)) (slots-read (make-table)) (waiting '()) (todo '()))
+    (define (procedure? x) (and (eq? (car x) 'define) (pair? (caddr x)) (memq (car (caddr x)) '(lambda case-lambda))))
+    (define (global-name x) (and (pair? x) (eq? (car x) 'global) (symbol->string (cadr x))))
+    (define (method-selector x)          ; of a binding, if x is one whose selector is a literal symbol
+      (and (eq? (car x) 'call) (pair? (cdr x)) (let ((s (global-name (cadr x)))) (and s (string-search s "bind-method!")))
+           (>= (length x) 5) (let ((q (list-ref x 3))) (and (pair? q) (eq? (car q) 'quote) (symbol? (cadr q)) (cadr q)))))
+    (define (name! datum)                 ; every symbol of a literal may be a selector
+      (cond ((symbol? datum) (table-set! named (symbol->string datum) #t))
+            ((pair? datum) (name! (car datum)) (name! (cdr datum)))
+            ((vector? datum) (for-each name! (vector->list datum)))))
+    ;; (definterface I ...) lists the selectors N::I::m of its methods, and calls them through its procedures #I-m, which hold no
+    ;; selector, or, where gxc has inlined the call, reads the method from a slot of the instance with '#f 'm as the last operands:
+    ;; a selector of such a list is named when one of the two is reached.
+    (define (slot-read! e)
+      (if (list? e)
+          (let ((end (reverse e)))
+            (if (and (pair? end) (pair? (cdr end)) (equal? (cadr end) '(quote #f)))
+                (let ((x (car end)))
+                  (if (and (pair? x) (eq? (car x) 'quote) (symbol? (cadr x))) (table-set! slots-read (symbol->string (cadr x)) #t)))))))
+    (define (wrapper! name)
+      (let ((at (string-search name "#")))
+        (when at
+          (let loop ((i (+ at 1)))       ; past "__", "::" or "&" in front of I-m
+            (if (and (< i (string-length name)) (memv (string-ref name i) '(#\_ #\: #\&)))
+                (loop (+ i 1))
+                (table-set! named (substring name i (string-length name)) #t))))))
+    (define (wrapped? selector)          ; "N::I::m" is called through I-m
+      (let* ((s (symbol->string selector)) (colons (let find ((i (- (string-length s) 2)) (found '()))
+                                                     (if (or (< i 0) (>= (length found) 2)) found
+                                                         (if (string=? (substring s i (+ i 2)) "::") (find (- i 2) (cons i found))
+                                                             (find (- i 1) found))))))
+        (and (= (length colons) 2)
+             (let ((interface (substring s (+ (car colons) 2) (cadr colons))) (method (substring s (+ (cadr colons) 2) (string-length s))))
+               (or (table-ref named (string-append interface "-" method) #f) (table-ref slots-read method #f))))))
+    (define (named? selector) (or (table-ref named (symbol->string selector) #f) (wrapped? selector)))
+    (define (visit! x)
+      (let walk ((e x))
+        (if (pair? e)
+            (cond ((eq? (car e) 'quote) (name! (cadr e)))
+                  ((eq? (car e) 'global) (reach! (cadr e)))
+                  ;; the list of an interface's methods names none
+                  ((and (eq? (car e) 'call) (let ((s (global-name (cadr e)))) (and s (string-search s "interface-descriptor:::init!"))))
+                   (for-each walk (list-head (cdr e) 3)))
+                  (else (slot-read! e) (walk (car e)) (walk (cdr e)))))))
+    (define (reach! name)
+      (if (not (table-ref reached name #f))
+          (begin (table-set! reached name #t)
+                 (wrapper! (symbol->string name))
+                 (let ((x (table-ref procedures name #f))) (if x (set! todo (cons (caddr x) todo)))))))
+    (define (root! x)
+      (cond ((eq? (car x) 'begin) (for-each root! (cdr x)))
+            ((method-selector x) (set! waiting (cons x waiting)))
+            ((procedure? x) (table-set! procedures (cadr x) x))
+            (else (set! todo (cons (if (eq? (car x) 'define) (caddr x) x) todo)))))
+    (for-each root! items)
+    (let loop ()
+      (cond ((pair? todo) (let ((x (car todo))) (set! todo (cdr todo)) (visit! x) (loop)))
+            (else (let ((now (filter (lambda (x) (named? (method-selector x))) waiting)))
+                    (when (pair? now)
+                      (set! waiting (remove (lambda (x) (named? (method-selector x))) waiting))
+                      (set! todo now)
+                      (loop))))))
+    (for-each (lambda (name) (table-set! wasm-method-colds (symbol->string name) (not (table-ref reached name #f))))
+              (table-keys procedures))))
 
 ;; The names of --keep, all of which there must be: what is asked for and missing stops the build, not the program that runs.
 (define (kept-for-others items)
@@ -687,6 +843,14 @@
            (quote ,(contents (if (null? imports) (usual-libraries) imports) own-syntax
                              (remove (lambda (x) (and (pair? x) (memq (car x) '(import define-library)))) forms))))))
 
+;; --lazy-eval: what eval is told. It sees of the program what it sees when all is in one file: its variables, of which it may not assign those
+;; that the program never does.
+(define (lazy-contents forms theirs items main)
+  (set! kept-names (delete-duplicates (defined-names (append theirs items))))
+  (let ((contents (what-we-contain forms items theirs main)))
+    (set! kept-names '())
+    contents))
+
 ;; There are no syntax objects at run time: the procedures for them are for transformers, and fail if the program calls them.
 (define (at-run-time items)
   (let ((new (make-table)))
@@ -695,6 +859,54 @@
     (replace-globals items new)))
 
 ;; Does the program refer to a procedure of lib/r7rs/eval.scm, itself or by a procedure of a library that it uses?
+;; The files of a program for Gambit that name eval or load, or ask for eval by its name: (module . name) of each. Every file that is included
+;; counts, those of libraries and packages, too, except the modules of Gerbil's runtime: they name these without needing them.
+;; load-module of Gerbil is not one of them: what the program holds it has loaded, and another is "module not found", or, as a
+;; file of Scheme, the error of load that was compiled out. So std/serde, which asks for the module of a type by its name, needs
+;; no eval.
+(define evaluating-names (map string->symbol '("eval" "load" "##eval" "##load" "eval-syntax" "__eval")))
+(define files-that-load-modules '())      ; those that name load-module, the last one first
+(define (files-that-evaluate path forms)
+  (define found '())                     ; the last one first
+  (define (module-of file)               ; static/std__sugar.scm, gerbil/x~0.scm -> std/sugar, x
+    (let* ((name (substring file (string-length (directory-of file)) (string-length file)))
+           (end (or (string-search name "~0.scm") (string-search name ".scm") (string-length name))))
+      (let loop ((s (substring name 0 end)))
+        (let ((at (string-search s "__" 1)))
+          (if at (loop (string-append (substring s 0 at) "/" (substring s (+ at 2) (string-length s)))) s)))))
+  (define (file! path forms)
+    (define mention #f)
+    (define loads #f)
+    (define (mention! name) (if (not mention) (set! mention (symbol->string name))))
+    (define (walk x)
+      (cond ((symbol? x) (if (memq x evaluating-names) (mention! x)
+                             (if (memq x '(load-module __load-module)) (set! loads #t))))
+            ((not (pair? x)) #f)
+            ;; a name that is data: what (##global-var-ref 'eval) is asked with
+            ((eq? (car x) 'quote) (if (and (pair? (cdr x)) (memq (cadr x) (list 'eval (string->symbol "##eval")))) (mention! (cadr x))))
+            ((and (memq (car x) (list 'include (string->symbol "##include"))) (pair? (cdr x)) (or (string? (cadr x)) (text? (cadr x))))
+             (let* ((name (if (text? (cadr x)) (text->utf8 (cadr x)) (cadr x)))
+                    (other (if (string-prefix? "/" name) name (string-append (directory-of path) name))))
+               (if (and (not (string-search other "/gerbil/runtime/")) (file-exists? other)) (file! other (read-source-file other #f #t)))))
+            (else (walk (car x)) (walk (cdr x)))))
+    (walk forms)
+    (if mention (set! found (cons (cons (module-of path) mention) found)))
+    (if loads (set! files-that-load-modules (cons (module-of path) files-that-load-modules))))
+  (set! files-that-load-modules '())
+  (file! path forms)
+  (reverse found))
+(define (say-eval-stays files)           ; ((module . name) ...)
+  (define (first l n) (if (or (null? l) (= n 0)) "" (string-append (if (< n 5) ", " "") (car (car l)) " (`" (cdr (car l)) "')" (first (cdr l) (- n 1)))))
+  (write-string (string-append "level small: eval stays in the program, which names it in " (first files 5)
+                               (if (> (length files) 5) (string-append " and " (number->string (- (length files) 5)) " more") "")
+                               "; it is much larger with it (--no-eval leaves it out, and to evaluate is then an error)\n")
+                stderr))
+
+(define (say-only-own-modules file)
+  (write-string (string-append "level small: eval is left out; load-module, named in " file
+                               ", finds only the modules that are part of the program (--eval keeps eval)\n")
+                stderr))
+
 (define (uses-eval? items)
   (and (refers-to? (map car evaluator) (append library-items items))
        (refers-to? (map car evaluator) (append (reached-items items library-items) items))))

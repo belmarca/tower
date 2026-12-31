@@ -117,8 +117,9 @@ in Gambit, a function from JavaScript is a new procedure each time. Values are c
 a typed array (not those of 64 bits, which pass as they are), and an error of JavaScript is raised with its name and message. A promise that such a
 function returns is waited for. The limits:
 
-- A `(js-sync p)` procedure can only be called during a call that the program makes, not from an event while it waits.
-- Nor during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
+- A `(js-sync p)` procedure cannot wait (sleep, join, a lock, input, a promise): that raises "would block in a synchronous call". It can be called at any
+  time, also from an event while the program waits.
+- It cannot be called during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
   `calls-back`. Pass a copy made in JavaScript, or call the procedure afterwards.
 - A program that JavaScript holds a procedure of does not end by itself.
 - Under `eval`, and for functions with `await` or `...`, each call is some microseconds.

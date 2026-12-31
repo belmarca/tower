@@ -107,8 +107,65 @@
            (set! %js-thrown (cons (cons %js-throws c) (if (> (length %js-thrown) 15) (list-head %js-thrown 15) %js-thrown)))
            (%js-threw %js-throws (%js-text c))))
     (set! %js-callbacks outer)))
-;; What JavaScript is told of an error. An error in making that text would be one outside of the callback.
-(define (%js-text c) (try (lambda () (condition->string c)) (lambda (e) "an error that cannot be printed")))
+;; What JavaScript is told of an error. An error in making that text would be one outside of the callback. With --cold the printer may be in
+;; the second file, which a call from JavaScript cannot wait for: then the text is a short one, made here, and the full one is written to the
+;; console when the file has come. JavaScript's error keeps the condition, which a handler that gets it later can print in full.
+(define (%js-text c)
+  (try (lambda () (condition->string c))
+       (lambda (e)
+         (if (%js-not-there? e)
+             (let ((short (%js-short-text c)))
+               (%js-full-text-later c short)
+               short)
+             "an error that cannot be printed"))))
+(define (%js-not-there? e)               ; the error of %cold-wait in lib/cold.scm
+  (and (condition? e) (string? (condition-message e))
+       (string=? (condition-message e) "the cold part of the program is not there yet, and a procedure that JavaScript calls during a call cannot wait for it; needed by:")))
+;; The message, and of the irritants those that need no printer. Anything else is named by its type. Strings of an R7RS program are records
+;; named text (lib/r7rs/strings.scm), which hold a string, or a vector of characters if they are not all in Latin-1.
+(define (%js-text-chars x)
+  (and (record? x) (record? (%record-ref x 0)) (eq? (%record-word (%record-ref x 0) 1) 'text)
+       (let ((chars (%record-ref x 1)))
+         (if (string? chars) chars
+             (list->string (map (lambda (c) (if (< (char->integer c) 128) c #\?)) (vector->list chars)))))))
+(define (%js-short-text c)
+  (if (condition? c)
+      (let loop ((l (if (eq? (condition-kind c) 'arity) '() (condition-irritants c)))
+                 (text (or (%js-plain (condition-message c)) (%js-short-datum (condition-message c)))))
+        (if (pair? l) (loop (cdr l) (string-append text " " (%js-short-datum (car l)))) text))
+      (%js-short-datum c)))
+(define (%js-plain x) (if (string? x) x (%js-text-chars x)))
+(define (%js-short-datum x)
+  (cond ((%js-plain x) (string-append "\"" (%js-plain x) "\""))
+        ((symbol? x) (symbol-name x))
+        ((fixnum? x) (%js-short-fixnum x))
+        ((boolean? x) (if x "#t" "#f"))
+        ((null? x) "()")
+        ((pair? x) "#<list>")
+        ((vector? x) "#<vector>")
+        ((flonum? x) "#<flonum>")
+        ((char? x) "#<char>")
+        ((procedure? x) "#<procedure>")
+        (else "#<object>")))
+(define (%js-short-fixnum n)             ; negative digits, so that the least fixnum needs no other number
+  (let loop ((m (if (< n 0) n (- n))) (digits '()))
+    (let ((digits (cons (string-ref "0123456789" (- (remainder m 10))) digits)))
+      (if (< m -9)
+          (loop (quotient m 10) digits)
+          (list->string (if (< n 0) (cons #\- digits) digits))))))
+;; Once for each short text. The thread is no call from JavaScript: it can wait for the file.
+(define %js-told '())
+(define (%js-full-text-later c short)
+  (if (not (member short %js-told))
+      (begin
+        (set! %js-told (cons short (if (> (length %js-told) 15) (list-head %js-told 15) %js-told)))
+        (spawn (lambda ()
+                 (try (lambda ()
+                        (let ((full (condition->string c)))
+                          (if (not (string=? full short))
+                              (begin (write-string (string-append "an error in a call from JavaScript, in full: " full "\n") stderr)
+                                     (flush-output stderr)))))
+                      (lambda (e) #f)))))))
 
 ;; Events, and promises to be given: each in a new thread. -1: JavaScript holds nothing of ours anymore.
 (define (%js-pump)
@@ -127,5 +184,6 @@
   (let* ((failed (lambda (c) (if (not (%js-rejected call (%js-text c))) (raise c)))))
     (try (lambda ()                       ; the arguments are converted here, the procedure runs in its thread
            (let ((run (invoker procedure call)))
-             (spawn (lambda () (try run failed)))))
+             ;; It runs without a turn of the event loop until it waits: see $breath-due in src/wasm-runtime.scm
+             (spawn (lambda () (%js-hold!) (try run failed)))))
          failed)))

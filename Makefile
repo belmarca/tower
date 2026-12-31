@@ -344,6 +344,11 @@ check-gambit-mode: all
 	tests/gambit-mode/run.py
 	@if command -v node >/dev/null; then tests/gambit-mode/run.py --wasm; else echo "Gambit mode in WebAssembly: not tested, there is no node"; fi
 
+# The compiler as WebAssembly, many programs in one process (runtime/wasm/compiler.mjs): the same files as from the native one. Minutes, 3 GB.
+check-compiler-wasm: all
+	@if command -v node >/dev/null; then bin/tower --wasm --core --strict src/r7rs-main.scm -o build/compiler.wasm && node tests/wasm/compiler.mjs build/compiler.wasm; \
+	else echo "The compiler in WebAssembly: not tested, there is no node"; fi
+
 # No procedure of our stand-in for Gambit crashes or hangs with wrong arguments: a million calls, but for what tests/gerbil/wrong/wrong.py names. Some minutes.
 check-gambit-wrong: all
 	tests/gerbil/wrong/wrong.py
@@ -351,6 +356,10 @@ check-gambit-wrong: all
 # What Gerbil counts on when TOWER_CORES lets its threads run on several processors: tests/gerbil/smp/smp.py. Under a minute.
 check-gambit-smp: all
 	tests/gerbil/smp/smp.py
+
+# The list of what is cold in a Gerbil program for WebAssembly (tests/gerbil/cold-runtime.txt), anew. GERBIL=directory of its sources.
+gerbil-cold-list: all
+	tests/gerbil/cold-list.sh
 
 # Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
 # STD=1: its library, too; TESTS=1: and the tests of the library; ENGINE=node: all this in WebAssembly as well. An hour then.
