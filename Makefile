@@ -14,7 +14,7 @@ known   = $(shell $(CC) -Werror $(1) -E -x c /dev/null >/dev/null 2>&1 && echo $
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter $(call known,-Wno-maybe-musttail-local-addr)
 # Segments jump to each other with `musttail': say so at once if the compiler has none
 ifneq ($(shell printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | $(CC) -std=gnu23 -Werror -S -x c - -o /dev/null >/dev/null 2>&1 && echo yes),yes)
-$(error $(CC) cannot compile Tower: it needs GCC 15, clang 20 or Apple clang 21 or later)
+$(error $(CC) cannot compile Tower: it needs GCC 15, clang 18 or Apple clang 21 or later)
 endif
 # clang works from 18 on; without these (before 20) executables are three times as large and calls slower
 ifneq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
