@@ -59,8 +59,8 @@
              (check 'inexact z #f z (inexact z) (inexact (make-rectangular x y)))
              (check 'sum z #f (apply + (list (apply + (list z z)) 1 (apply * (list 2 z)))) (doubled x y) (doubled x y))
              (check 'magnitude z #f
-                    (if (or (infinite? x) (infinite? y)) +inf.0
-                        (let* ((a (abs x)) (b (abs y)) (l (if (< a b) b a)) (s (if (< a b) a b))) (if (= l 0.) 0. (let ((q (/ s l))) (* l (sqrt (+ 1. (* q q))))))))
+                    (cond ((or (infinite? x) (infinite? y)) +inf.0) ((or (nan? x) (nan? y)) +nan.0) (else
+                        (let* ((a (abs x)) (b (abs y)) (l (if (< a b) b a)) (s (if (< a b) a b))) (if (= l 0.) 0. (let ((q (/ s l))) (* l (sqrt (+ 1. (* q q)))))))))
                     (apply magnitude (list z)) (magnitude (make-rectangular x y)))))
          values-of-parts values-of-parts)
 
