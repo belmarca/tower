@@ -132,3 +132,4 @@
 (gambit)u8vector-set
 (gambit)vector-inc!
 (gambit)vector-set
+(gambit)__raise-contract-violation
