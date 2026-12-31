@@ -223,6 +223,10 @@
                (if (i32.eqz n) ((global.set wasm-debug-there (i 1)) (call $adopt-described)))
                ,(wasm-return-word (wasm-fix '(i64.extend_i32_s n))))))
      (_resume () "" () (i32.store 0 (i ,wasm-left) (i 0))
+       ;; `wish': a poll has asked that we leave for JavaScript (see $schedule), and we have left: by there, by a breath, to be saved. Kept, the
+       ;; next $schedule would leave again without a look at who waits for what, and nobody might ever wake us. So it ends here, where every turn
+       ;; begins; a poll after this asks anew.
+       (global.set wish (i 0))
        ,@(if (null? js-functions) '()
              '((global.set breathed (l 0))
                (if (i64.ne (global.get aside) (l 5)) ((return_call $go-on (global.get kept))))))
