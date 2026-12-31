@@ -128,13 +128,16 @@
   (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments arguments)))
 ;; One path for each file: links are followed in its directory, which must be there, but not if the file itself is one; a directory has a slash at the end. Gerbil tells modules apart by it.
 (define (path-normalize path . options)
-  (define (real path)                     ; of a directory
-    (let ((r (real-path path))) (and r (= (file-stat r 1 0) #x4000) (path-append r ""))))
+  (define (real path)                     ; of a directory: with a slash at the end only if it had one, as Gambit's does
+    (let ((r (real-path path)))
+      (and r (= (file-stat r 1 0) #x4000)
+           (if (and (> (string-length path) 0) (char=? (string-ref path (- (string-length path) 1)) #\/))
+               (path-append r "") r))))
   (define (absolute path)
     (or (real path)
         (let ((name (path-strip-directory path)) (directory (real (path-directory path))))
           (check-file (and directory (not (member name '("" "." "..")))) 'path-normalize path)
-          (string-append directory name))))
+          (path-append directory name))))
   (let* ((relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
          (path (absolute (path-expand path origin))))
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
