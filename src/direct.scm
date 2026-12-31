@@ -255,23 +255,25 @@
 (define (direct-version label) (table-ref direct-table label #f))
 
 ;; May this procedure stop where the segment needs a flonum, which is a C double here? If that takes a box, it is made in the reserve, so we must know where
-;; the heap ends. This is where a loop, what follows a join with a call, or a resumption uses one from outside.
+;; the heap ends. This is where a loop, what follows a join with a call, or a resumption uses one from outside. (It may be bound after the effect for which
+;; there is a resumption, hence the last test.)
 (define (doubles-at-stops? proc body)
   (define (outer? t) (any as-double? (free-in t some-part?)))
   (define loops '())
   (look-for-doubles! (cadr proc) (list-ref proc 5))
   (and (pair? (list-ref (list-ref proc 6) 4)) (not doubles-stop?)
-       (some-part? (lambda (t)
-                     (case (car t)
-                       ((loop) (set! loops (cons (cadr t) loops)) (or (any as-double? (caddr t)) (outer? (list-ref t 4))))
-                       ((goto) (and (memq (cadr t) loops) (any (lambda (a) (and (var? a) (as-double? a))) (cddr t))))       ; it may stop there, before a further round
-                       ((tail) (and (eq? (callee t) (cadr proc)) (any (lambda (a) (and (var? a) (as-double? a))) (caddr t))))
-                       ((join) (and (or (really-calls? (list-ref t 4)) (contains-effect? (list-ref t 4))) (or (any as-double? (caddr t)) (outer? (cadddr t)))))
-                       ((let) (and (effect? (caddr t)) (outer? (cadddr t))))
-                       ((do) (and (effect? (cadr t)) (outer? (caddr t))))
-                       ((if) (and (effect? (cadr t)) (or (outer? (caddr t)) (outer? (cadddr t)))))
-                       (else #f)))
-                   body)))
+       (or (some-part? (lambda (t)
+                         (case (car t)
+                           ((loop) (set! loops (cons (cadr t) loops)) (or (any as-double? (caddr t)) (outer? (list-ref t 4))))
+                           ((goto) (and (memq (cadr t) loops) (any (lambda (a) (and (var? a) (as-double? a))) (cddr t))))       ; it may stop there, before a further round
+                           ((tail) (and (eq? (callee t) (cadr proc)) (any (lambda (a) (and (var? a) (as-double? a))) (caddr t))))
+                           ((join) (and (or (really-calls? (list-ref t 4)) (contains-effect? (list-ref t 4))) (or (any as-double? (caddr t)) (outer? (cadddr t)))))
+                           ((let) (and (effect? (caddr t)) (outer? (cadddr t))))
+                           ((do) (and (effect? (cadr t)) (outer? (caddr t))))
+                           ((if) (and (effect? (cadr t)) (or (outer? (caddr t)) (outer? (cadddr t)))))
+                           (else #f)))
+                       body)
+           (some-part? (lambda (t) (and (eq? (car t) 'join) (memq (cadr t) resumptions) (outer? (cadddr t)))) (with-resumptions (cadr proc) body)))))
 
 ;; All that can be, by giving up those that cannot until nothing changes. Of these,
 ;; those whose recursion branches, and what they call.
