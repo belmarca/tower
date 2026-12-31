@@ -97,14 +97,25 @@
       (let ((name (string-append "x" (number->string (+ (table-count js-variables) 1)))))
         (table-set! js-variables (var-id v) name)
         name)))
+;; A variable that is held as a double (see improve.scm) always has a raw number here: in locals, parameters, registers and frames.
+;; It gets a box where it is used as a word. A raw number that got out as a word would silently be a fixnum, so all uses
+;; go through `js-atom' (a word) or `js-raw' (a double); `js-var' only declares, assigns, pushes and pops.
+(define (js-flo? v) (and (not js-low-mode?) (record? v) (flonum-var? v)))
+(define (js-parenthesized text) (if (string-prefix? "-" text) (string-append "(" text ")") text))
 (define (js-atom a)
-  (cond ((record? a) (js-var a))
+  (cond ((record? a) (if (js-flo? a) (string-append "new $F(" (js-var a) ")") (js-var a)))
         ((and js-low-mode? (eq? (car a) 'quote))
-         (let* ((d (cadr a)) (text (cond ((flonum? d) (js-double d)) ((fixnum? d) (number->string d)) (else (js-datum d)))))
-           (if (string-prefix? "-" text) (string-append "(" text ")") text)))
+         (let ((d (cadr a)))
+           (js-parenthesized (cond ((flonum? d) (js-double d)) ((fixnum? d) (number->string d)) (else (js-datum d))))))
         ((eq? (car a) 'quote) (js-datum (cadr a)))
         ((eq? (car a) 'proc) (js-static-closure (cadr a)))
         (else (error "JavaScript back end: not an atom:" a))))
+(define (js-raw a)                       ; the atom as a double
+  (cond (js-low-mode? (js-atom a))
+        ((record? a) (if (flonum-var? a) (js-var a) (string-append (js-var a) ".v")))
+        (else (let ((d (cadr a)))        ; another constant: a test before has failed, this is not reached
+                (cond ((flonum? d) (js-parenthesized (js-double d))) ((fixnum? d) (js-parenthesized (number->string d))) (else "0"))))))
+(define (js-for v a) (if (js-flo? v) (js-raw a) (js-atom a)))     ; the value of a to assign to v
 
 ;; ---- Procedures and closures --------------------------------------------------------------------------
 
@@ -178,29 +189,34 @@
    (%sum-fits? "$sumfits($1,$2)") (%difference-fits? "$difffits($1,$2)") (%product-fits? "$prodfits($1,$2)")
    (%fx-sum-fits? "$sumfits($1,$2)") (%fx-difference-fits? "$difffits($1,$2)") (%fx-product-fits? "$prodfits($1,$2)")
    (%index? "$index($1,$2)")
-   (%fl+ "new $F($num($1)+$num($2))") (%fl- "new $F($num($1)-$num($2))") (%fl* "new $F($num($1)*$num($2))") (%fl/ "new $F($num($1)/$num($2))")
-   (%fl= "$num($1)===$num($2)") (%fl< "$num($1)<$num($2)") (%fl> "$num($1)>$num($2)") (%fl<= "$num($1)<=$num($2)") (%fl>= "$num($1)>=$num($2)")
-   (%root? "$num($1)===$num($1)")
-   (%flonum "$flonum($1)") (%promised-flonum "$flonum($1)") (%fixnum->flonum "new $F(Number($1))") (%need-flonum "$needfl($1,$2)")
-   (%fl*alone "new $F($num($1)*$num($2))") (%flsqrt "new $F(Math.sqrt($num($1)))") (%flfloor "new $F(Math.floor($num($1)))")
-   (fixnum->flonum "$tofl($1)") (flonum->fixnum "$tofix($1)")
-   (flsqrt "new $F(Math.sqrt($fl(\"flsqrt\",$1)))") (flfloor "new $F(Math.floor($fl(\"flfloor\",$1)))")
-   (flonum-high "$high($1)") (flonum-low "$low($1)") (make-flonum "$mkfl($1,$2)")
    (char->integer "$chi($1)") (%char->integer "$1.c") (integer->char "$ich($1)") (%integer->char "$ch($1)")
    (string-length "$slen($1)") (%string-length "$1.length") (byte-ref "$bref($1,$2)") (%byte-ref "$bref($1,$2)") (%byte "$1[$2]")
    (byte-set! "$bset($1,$2,$3)") (%byte-set! "$bset($1,$2,$3)") (%set-byte! "$1[$2]=$3")
    (vector-length "$vlen($1)") (%vector-length "$1.length") (vector-ref "$vref($1,$2)") (%vector-ref "$vref($1,$2)") (%element "$1[$2]")
    (vector-set! "$vset($1,$2,$3)") (%vector-set! "$vset($1,$2,$3)") (%set-element! "$1[$2]=$3")
-   (f64vector-length "$flen($1)") (%f64vector-length "$1.length") (f64vector-ref "$fref($1,$2)") (%f64vector-ref "$fref($1,$2)")
-   (%f64-element "new $F($1[$2])") (f64vector-set! "$fset($1,$2,$3)") (%f64vector-store! "$fstore($1,$2,$3)")
-   (%f64vector-set! "$fstore($1,$2,$3)") (%set-f64-element! "$1[$2]=$num($3)")
+   (f64vector-length "$flen($1)") (%f64vector-length "$1.length")
+   
    (symbol-value "$symval($1)") (set-symbol-value! "$setsym($1,$2)") (symbol-bound? "$bound($1)")
    (symbol-name "$symname($1)") (symbol-hash "$symhash($1)")
    (%record? "$isrec($1,$2)") (%record-ref "$1.f[$2]") (%record-word "$1.f[$2]") (%record-set! "$1.f[$2]=$3")
-   (%set-record-word! "$1.f[$2]=$3") (%record-ref-flonum "$1.f[$2]") (%record-set-flonum! "$1.f[$2]=$flonum($3)")
+   (%set-record-word! "$1.f[$2]=$3")
    (void "$void") (eof-object "$eof") (%dynamic "$dyn") (%set-dynamic! "$dyn=$1") (%dynamic-binding "$binding($1)")
    (%thread "$thread") (%set-thread! "$thread=$1") (%record-cas! "$cas($1,$2,$3,$4)") (%record-word-cas! "$cas($1,$2,$3,$4)")
    (cell "new $B($1)") (cell-ref "$1.v") (cell-set! "$1.v=$2")))
+
+;; Operations on doubles: op -> (kind template), where %1 is an operand as a double and $1 as a word. kind d: the result is a
+;; double; w: it is a word.
+(define js-flo-templates (make-table))
+(for-each
+ (lambda (e) (table-set! js-flo-templates (car e) (cdr e)))
+ '((%fl+ d "%1+%2") (%fl- d "%1-%2") (%fl* d "%1*%2") (%fl*alone d "%1*%2") (%fl/ d "%1/%2")
+   (%flsqrt d "Math.sqrt(%1)") (%flfloor d "Math.floor(%1)") (%flonum d "%1")
+   (%fixnum->flonum d "Number($1)") (fixnum->flonum d "$tofl($1)") (make-flonum d "$mkfl($1,$2)")
+   (f64vector-ref d "$fref($1,$2)") (%f64vector-ref d "$fref($1,$2)") (%f64-element d "$1[$2]")
+   (%record-ref-flonum d "$1.f[$2].v")
+   (%fl= w "%1===%2") (%fl< w "%1<%2") (%fl> w "%1>%2") (%fl<= w "%1<=%2") (%fl>= w "%1>=%2") (%root? w "%1===%1")
+   (%f64vector-store! w "$fstore($1,$2,%3)") (%f64vector-set! w "$fstore($1,$2,%3)") (%set-f64-element! w "$1[$2]=%3")
+   (%record-set-flonum! w "$1.f[$2]=new $F(%3)")))
 
 ;; In a low-level procedure doubles and words are numbers. A word of a fixnum is 8 times its value, as with C.
 (define js-low-templates (make-table))
@@ -215,32 +231,81 @@
 ;; These say something to a debugger, a profiler or a collector, of which we have none here.
 (define js-ignored '(%blame! %note-caller! %line %unchecked %inlining %in-order! %hold! %let-go!))
 
-(define (js-fill template operands)      ; replaces $1 ... $9; other $ are names of the runtime
+(define (js-fill template operands)      ; replaces $1 ... $9 by words and %1 ... %9 by doubles; other $ are names of the runtime
   (let ((n (string-length template)))
     (let loop ((i 0) (start 0) (parts '()))
       (cond ((= i n) (string-append* (reverse (cons (substring template start n) parts))))
-            ((and (= (byte-ref template i) 36) (< (+ i 1) n) (< 48 (byte-ref template (+ i 1))) (< (byte-ref template (+ i 1)) 58))
+            ((and (memv (byte-ref template i) '(36 37)) (< (+ i 1) n) (< 48 (byte-ref template (+ i 1))) (< (byte-ref template (+ i 1)) 58))
              (loop (+ i 2) (+ i 2)
-                   (let* ((operand (list-ref operands (- (byte-ref template (+ i 1)) 49)))
+                   (let* ((convert (if (= (byte-ref template i) 37) js-raw js-atom))
+                          (operand (convert (list-ref operands (- (byte-ref template (+ i 1)) 49))))
                           ;; 1.f is no JavaScript
                           (operand (if (and (< (+ i 2) n) (= (byte-ref template (+ i 2)) 46) (char-numeric? (string-ref operand 0)))
                                        (string-append "(" operand ")") operand)))
                      (cons operand (cons (substring template start i) parts)))))
             (else (loop (+ i 1) start parts))))))
 
-(define (js-operation s)                 ; an expression, or #f if nothing is to be done
-  (if (or (record? s) (memq (car s) '(quote proc))) (js-atom s)
+;; The operations that are done on doubles, or not by their templates above: -> (kind . expression), or #f.
+(define (js-flo-operation op args into)
+  (define (double? a) (double-atom? a))
+  (define (any-double?) (and (pair? args) (pair? (cdr args)) (or (double? (car args)) (double? (cadr args)))))
+  (define (operand a other first)        ; of arithmetic with doubles: a word is converted, or traps
+    (if (double? a) (js-raw a)
+        (string-append "$nd(\"" (symbol->string op) "\"," (js-atom a) "," (js-raw other) "," (if first "true" "false") ")")))
+  (define (binary operator)
+    (let ((a (car args)) (b (cadr args)))
+      (string-append (operand a b #t) operator (operand b a #f))))
+  (define (checked)                      ; the operand, with a test unless it is known to be a double
+    (if (double? (car args)) (js-raw (car args)) (string-append "$fl(\"" (symbol->string op) "\"," (js-atom (car args)) ")")))
+  (case op
+    ((+ - * /)
+     (cond ((any-double?) (cons 'd (binary (symbol->string op))))
+           ((eq? into 'double)
+            (cons 'd (js-fill (case op ((+) "$dadd($1,$2)") ((-) "$dsub($1,$2)") ((*) "$dmul($1,$2)") (else "$ddiv($1,$2)")) args)))
+           (else #f)))
+    ((%negate) (and (double? (cadr args)) (cons 'd (string-append "-" (js-raw (cadr args))))))
+    ((= < > <= >=) (and (any-double?) (cons 'w (binary (if (eq? op '=) "===" (symbol->string op))))))
+    ((eq?)
+     (let ((a (car args)) (b (cadr args)))
+       (cond ((and (double? a) (double? b)) (cons 'w (string-append "Object.is(" (js-raw a) "," (js-raw b) ")")))
+             ((double? a) (cons 'w (string-append "$eqfl(" (js-atom b) "," (js-raw a) ")")))
+             ((double? b) (cons 'w (string-append "$eqfl(" (js-atom a) "," (js-raw b) ")")))
+             (else #f))))
+    ((%promised-flonum)
+     (let ((a (car args)))
+       (cons 'd (if (or (double? a) (not (record? a))) (js-raw a) (js-fill "$num($1)" args)))))
+    ((flsqrt) (cons 'd (string-append "Math.sqrt(" (checked) ")")))
+    ((flfloor) (cons 'd (string-append "Math.floor(" (checked) ")")))
+    ((flonum->fixnum) (cons 'w (string-append "$tofix(" (checked) ")")))
+    ((flonum-high) (cons 'w (string-append "$high(" (checked) ")")))
+    ((flonum-low) (cons 'w (string-append "$low(" (checked) ")")))
+    ((%need-flonum) (cons 'd (if (double? (car args)) (js-raw (car args)) (js-fill "$needfl($1,$2).v" args))))
+    ((f64vector-set!)
+     (cons 'w (js-fill (if (double? (caddr args)) "$fstore($1,$2,%3)" "$fset($1,$2,$3)") args)))
+    (else (let ((e (table-ref js-flo-templates op #f))) (and e (cons (car e) (js-fill (cadr e) args)))))))
+
+;; into: what the value is for: 'word, 'double, or #f: nothing. -> an expression, or #f if nothing is to be done
+(define (js-operation s into)
+  (define (result kind text)
+    (cond ((eq? kind 'd) (if (eq? into 'word) (string-append "new $F(" text ")") text))
+          ((eq? into 'double) (string-append "$num(" text ")"))
+          (else text)))
+  (if (or (record? s) (memq (car s) '(quote proc)))
+      (if (eq? into 'double) (js-raw s) (js-atom s))
       (let ((op (car s)) (args (cdr s)))
         (define (operands) (map js-atom args))
         (cond
-         ((table-ref js-low op #f) => (lambda (low) (js-low-call low (operands))))
+         ((table-ref js-low op #f) => (lambda (low)
+                                        (result (if (eq? (caddr low) 'double) 'd 'w) (js-low-call low args))))
          (js-low-mode?
           (let ((t (table-ref js-low-templates op #f)))
-            (if t (js-fill t (operands)) (string-append "$missing(\"the low-level operation " (symbol->string op) "\")"))))
-         ((table-ref js-templates op #f) => (lambda (t) (js-fill t (operands))))
+            (if t (js-fill t args) (string-append "$missing(\"the low-level operation " (symbol->string op) "\")"))))
+         ((js-flo-operation op args into) => (lambda (r) (result (car r) (cdr r))))
+         ((table-ref js-templates op #f) => (lambda (t) (result 'w (js-fill t args))))
          ((memq op js-ignored) #f)
          (else
-          (case op
+          (result 'w
+           (case op
             ((self) "$self")
             ((free) (string-append "$self.e[" (number->string (car args)) "]"))
             ((global) (string-append "$glob(" (js-symbol (car args)) ")"))
@@ -255,15 +320,13 @@
             ((%record-with-flonums)     ; a 0 where the C target has a header: the numbers of the fields stay
              (let* ((n (cadar args)) (k (- (length args) n 1)) (words (map js-atom (cdr args))))
                (string-append "new $R([" (js-join (append (list-head words k) (cons "0" (list-tail words k)))) "])")))
-            (else (string-append "$missing(\"the operation " (symbol->string op) "\")"))))))))
+            (else (string-append "$missing(\"the operation " (symbol->string op) "\")")))))))))
 
 ;; A low-level procedure takes and gives numbers where C has doubles.
-(define (js-low-call low operands)
-  (let ((call (string-append (car low) "("
-                             (js-join (map (lambda (type x) (if (and (eq? type 'double) (not js-low-mode?)) (string-append "$num(" x ")") x))
-                                           (cadr low) operands))
-                             ")")))
-    (if (and (eq? (caddr low) 'double) (not js-low-mode?)) (string-append "new $F(" call ")") call)))
+(define (js-low-call low args)
+  (string-append (car low) "("
+                 (js-join (map (lambda (type a) (if (eq? type 'double) (js-raw a) (js-atom a))) (cadr low) args))
+                 ")"))
 
 (define (js-write-low-procedure! p)
   (match p
@@ -331,7 +394,7 @@
   (define (go-to-function l args)        ; push what it needs, and pass the arguments
     (let ((name (car (table-ref labels (label-id l) #f))))
       (js-push (map js-var (label-info l)))
-      (js-load-registers args)
+      (js-load-registers (map js-for (caddr (table-ref labels (label-id l) #f)) args))
       (js-emit "return " name ";")))
   (define (label-function! name l params body loop?)
     (js-later!
@@ -344,11 +407,12 @@
            (emit body '() #f))
        (js-emit "}\n"))))
   (define (statement s)
-    (let ((e (js-operation s)))
+    (let ((e (js-operation s #f)))
       (if e (js-emit e ";"))))
   (define (condition c)
-    (cond ((or (record? c) (memq (car c) '(quote proc))) (string-append (js-atom c) "!==false"))
-          (else (js-operation c))))
+    (cond ((js-flo? c) "true")
+          ((or (record? c) (memq (car c) '(quote proc))) (string-append (js-atom c) "!==false"))
+          (else (js-operation c 'word))))
   (define (target f n)                   ; after the registers are loaded
     (cond ((and (pair? f) (eq? (car f) 'known))
            (if (pair? (cddr f)) (js-emit "$self=" (js-atom (caddr f)) ";"))
@@ -362,7 +426,7 @@
        (let* ((v (cadr t)) (s (caddr t)))
          (if (and (not entry?) (pair? s) (memq (car s) '(self free)))
              (error "JavaScript back end: the closure is not known here:" s))
-         (let ((e (js-operation s)))
+         (let ((e (js-operation s (cond ((not v) #f) ((js-flo? v) 'double) (else 'word)))))
            (cond ((and v e) (js-emit "let " (js-var v) "=" e ";"))
                  (v (js-emit "let " (js-var v) "=$void;"))
                  (e (js-emit e ";")))))
@@ -389,7 +453,7 @@
           (lambda ()
             (js-emit "function " name "(){")
             (js-pops live)
-            (if x (js-emit "let " (js-var x) "=$v;"))
+            (if x (js-emit "let " (js-var x) (if (js-flo? x) "=$num($v);" "=$v;")))
             (emit rest '() #f)
             (js-emit "}\n")))))
       ((join)
@@ -408,24 +472,26 @@
       ((loop)
        (match t
          ((_ l params inits body . more)
-          (let ((name (label-name! l #t params)) (values (map js-atom inits)))
+          (let ((name (label-name! l #t params)))
             (if (label-function? l)
                 (begin (label-function! name l params body #t)
-                       (go-to-function l values))
+                       (go-to-function l inits))
                 (begin
-                  (js-declare (map js-var params) values)
+                  (js-declare (map js-var params) (map js-for params inits))
                   (js-emit name ":for(;;){")
                   (emit body here entry?)
                   (js-emit "}")))))))
       ((goto)
-       (let* ((l (cadr t)) (args (map js-atom (cddr t))) (info (table-ref labels (label-id l) #f))
-              (name (car info)) (loop? (cadr info)) (params (map js-var (caddr info))))
+       (let* ((l (cadr t)) (args (cddr t)) (info (table-ref labels (label-id l) #f))
+              (name (car info)) (loop? (cadr info)) (params (caddr info)))
          (if (and (label-function? l) (not (and loop? (memv (label-id l) here))))
              (go-to-function l args)
-             ;; All at once: through temporaries if an argument is a parameter that was just assigned.
-             (let* ((moves (filter (lambda (m) (not (equal? (car m) (cadr m)))) (map list params args)))
+             ;; All at once: through temporaries if an argument reads a parameter that was just assigned. A move:
+             ;; (parameter value variable-that-the-value-reads).
+             (let* ((moves (filter (lambda (m) (not (equal? (car m) (cadr m))))
+                                   (map (lambda (p a) (list (js-var p) (js-for p a) (and (record? a) (js-var a)))) params args)))
                     (clash? (let check ((l moves) (written '()))
-                              (and (pair? l) (or (member (cadr (car l)) written) (check (cdr l) (cons (car (car l)) written)))))))
+                              (and (pair? l) (or (member (caddr (car l)) written) (check (cdr l) (cons (car (car l)) written)))))))
                (if clash?
                    (let ((temporaries (map (lambda (m) (js-new-name "t")) moves)))
                      (js-declare temporaries (map cadr moves))
@@ -447,7 +513,9 @@
            (set! js-variables (make-table))
            (expand-labels! body)
            (js-emit "function " name "(){")
-           (js-declare (map js-var params) (map js-register (iota (length params))))
+           (js-declare (map js-var params)
+                       (map (lambda (p i) (if (js-flo? p) (string-append "$num(" (js-register i) ")") (js-register i)))
+                            params (iota (length params))))
            (js-emit-procedure body)
            (js-emit "}\n"))))))
 

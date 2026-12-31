@@ -71,6 +71,14 @@ const $div = (a, b) => {
   }
   return $arith("/", a, b);
 };
+// Arithmetic on doubles. $nd: the other operand of a double, a word, as a double; $dadd ...: of two words.
+const $nd = (op, w, d, first) => typeof w === "number" ? w : w instanceof $F ? w.v : typeof w === "bigint" ? Number(w)
+  : first ? $trap(op, w, new $F(d)) : $trap(op, new $F(d), w);
+const $dadd = (a, b) => a instanceof $F && b instanceof $F ? a.v + b.v : $num($add(a, b));
+const $dsub = (a, b) => a instanceof $F && b instanceof $F ? a.v - b.v : $num($sub(a, b));
+const $dmul = (a, b) => a instanceof $F && b instanceof $F ? a.v * b.v : $num($mul(a, b));
+const $ddiv = (a, b) => a instanceof $F && b instanceof $F ? a.v / b.v : $num($div(a, b));
+const $eqfl = (w, d) => w instanceof $F && Object.is(w.v, d);
 // Comparisons: JavaScript compares a number with a BigInt exactly.
 const $cmp = (op, a, b) => { if (!$isnum(a) || !$isnum(b)) $trap(op, a, b); return [a instanceof $F ? a.v : a, b instanceof $F ? b.v : b]; };
 const $eq = (a, b) => { if (typeof a === "number" && typeof b === "number") return a === b; const [x, y] = $cmp("=", a, b); return x == y; };
@@ -112,18 +120,17 @@ const $prodfits = (a, b) => $isfix(a) && $isfix(b) && $fits($big(a) * $big(b));
 const $index = (i, n) => typeof i === "number" && i >= 0 && i < n;
 
 // ---- Flonums.
-const $flonum = a => a instanceof $F ? a : new $F(Number(a));
 const $needfl = (a, op) => a instanceof $F ? a : $trap("%need-flonum", a, op);
 const $fl = (op, a) => a instanceof $F ? a.v : $trap(op, a);
-const $tofl = a => $isfix(a) ? new $F(Number(a)) : $trap("fixnum->flonum", a);
+const $tofl = a => $isfix(a) ? Number(a) : $trap("fixnum->flonum", a);
 const $tofix = a => {
-  if (!(a instanceof $F) || !(a.v >= -1152921504606846976 && a.v < 1152921504606846976)) $trap("flonum->fixnum", a);
-  const r = Math.trunc(a.v) + 0; return r <= $MAX && r >= -$MAX ? r : BigInt(r);
+  if (!(a >= -1152921504606846976 && a < 1152921504606846976)) $trap("flonum->fixnum", new $F(a));
+  const r = Math.trunc(a) + 0; return r <= $MAX && r >= -$MAX ? r : BigInt(r);
 };
 const $dv = new DataView(new ArrayBuffer(8));
-const $high = x => { $dv.setFloat64(0, $fl("flonum-high", x)); return $dv.getUint32(0); };
-const $low = x => { $dv.setFloat64(0, $fl("flonum-low", x)); return $dv.getUint32(4); };
-const $mkfl = (h, l) => { $two("make-flonum", h, l); $dv.setUint32(0, Number($big(h) & 0xffffffffn)); $dv.setUint32(4, Number($big(l) & 0xffffffffn)); return new $F($dv.getFloat64(0)); };
+const $high = x => { $dv.setFloat64(0, x); return $dv.getUint32(0); };
+const $low = x => { $dv.setFloat64(0, x); return $dv.getUint32(4); };
+const $mkfl = (h, l) => { $two("make-flonum", h, l); $dv.setUint32(0, Number($big(h) & 0xffffffffn)); $dv.setUint32(4, Number($big(l) & 0xffffffffn)); return $dv.getFloat64(0); };
 
 // ---- Data.
 const $car = x => x instanceof $P ? x.a : $trap("car", x);
@@ -141,9 +148,9 @@ const $vref = (v, i) => Array.isArray(v) && $index(i, v.length) ? v[i] : $trap("
 const $vset = (v, i, x) => { if (!(Array.isArray(v) && $index(i, v.length))) $trap("vector-set!", v, i); v[i] = x; };
 const $isfv = v => v instanceof Float64Array;
 const $flen = v => $isfv(v) ? v.length : $trap("f64vector-length", v);
-const $fref = (v, i) => $isfv(v) && $index(i, v.length) ? new $F(v[i]) : $trap("f64vector-ref", v, i);
+const $fref = (v, i) => $isfv(v) && $index(i, v.length) ? v[i] : $trap("f64vector-ref", v, i);
 const $fset = (v, i, x) => { if (!($isfv(v) && $index(i, v.length) && x instanceof $F)) $trap("f64vector-set!", v, i); v[i] = x.v; };
-const $fstore = (v, i, x) => { if (!($isfv(v) && $index(i, v.length))) $trap("f64vector-set!", v, i); v[i] = x.v; };
+const $fstore = (v, i, x) => { if (!($isfv(v) && $index(i, v.length))) $trap("f64vector-set!", v, i); v[i] = x; };
 const $needsym = (op, s) => s instanceof $Sy ? s : $trap(op, s);
 const $glob = s => s.v === undefined ? $trap("unbound", s) : s.v;
 const $symval = s => $needsym("symbol-value", s).v === undefined ? $trap("unbound", s) : s.v;
