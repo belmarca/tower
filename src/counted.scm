@@ -458,12 +458,12 @@
        (let* ((loop (emitted (lambda ()
                                (if (pair? totals) (emit-side-by-side steps totals (lambda () (emit-byte-indices) (for-each emit-step body))))
                                (emit-rounds (if (pair? totals) "grouped" "0")))))
-              (wide (and (not (string-search loop "goto")) (vectors-likely? params growths totals) (emit-wide-call l steps body loop))))
+              (wide (and (not (string-search loop "goto")) (not (string-search loop "STORE")) (vectors-likely? params growths totals) (emit-wide-call l steps body loop))))
          (emit (if wide "        else {\n" "") loop (if wide "        }\n" "")))
        (set! current-stop outer)
        (emit "        if (rounds == FAST_ROUNDS) { if (NO_INTERRUPT) goto " fast "; " interrupted " }\n    }\n")))))
 
-;; Not for steps by a variable, and not for sums of flonums whose order is fixed.
+;; Not for steps by a variable, and not for sums of flonums whose order is fixed. Nor for stores of values (STORE), which other threads may see: GCC makes no vectors of these.
 (define (vectors-likely? params growths totals)
   (every (lambda (e) (if (cdr e) (fixnum? (cdr e)) (or (not (flonum-var? (car e))) (assq (car e) totals)))) (map cons params growths)))
 (define (growth-c n) (if (record? n) (atom-c n) (string-append "FIX(" (number->string n) ")")))
