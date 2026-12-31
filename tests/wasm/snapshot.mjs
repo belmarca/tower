@@ -17,7 +17,7 @@ const check = (ok, what, more) => { if (!ok) { failures++; console.error("FAILED
 const held = "files functions incoming calls sources objects answers loaded fetched slots parts promises ids dropped held thrown".split(" ");
 const anew = ("memory bridge allowed called frame running ended exports seen symbols keywords raws compiled referred lastAnswer lastObject stored frames free lastStored refs lastPromise checkpoint " +
     "channel queue began idle probing timer over copies given result answer program ours debugWanted debugThere colds partsComing asking done coldNested manifest name i instance total used v slow " +
-    "clocks time ready ms pending heap s hostValues last pending types releases resume imported special typed gambitErrors names unknown at all out turns f system").split(" ");
+    "clocks time ready ms pending heap s hostValues last pending types releases resume imported special typed gambitErrors names unknown at all out turns f system place list places").split(" ");
 const declared = new Set();
 const loader = fs.readFileSync(root + "runtime/wasm/tower.js", "utf8").split("\n");
 for (const line of loader.slice(loader.findIndex(l => /^    let memory;/.test(l)))) {
