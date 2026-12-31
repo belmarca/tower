@@ -92,7 +92,7 @@ The same procedure gives the same function, so `removeEventListener` works. It i
   again in Scheme as it was.
 - **Later**, as by an event or a timer: a new thread runs the procedure, which may wait; JavaScript gets a promise of the result if it is not `void`, and the promise is rejected by an error.
 
-A program that has given JavaScript a procedure does not end when its last form is done, but goes on while JavaScript holds one, until `(exit)`. (In node, when nothing can call anymore, it ends then.)
+A program that has given JavaScript a procedure does not end when its last form is done, but goes on while JavaScript holds one, until `(exit)`. (In node, when nothing can call anymore, it ends then; if it ends so before its last form is done, it says that it waits for JavaScript, with status 70.)
 
 **At once: `(function (T ...) R sync)`.** An event handler that calls `preventDefault`, a getter, a comparator that is kept, the render function of a framework: they are called when the program is not in a call, and the caller cannot
 take a promise. With `sync` after the result type, the function answers at once then, too:

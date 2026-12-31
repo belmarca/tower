@@ -169,6 +169,13 @@ for engine; do
         timeout 60 node "$loader" "$many-cold.wasm" | cmp -s - "$many.want" && node tests/wasm/parameters.js "$many.wasm" "$many-cold.wasm" "$many-cold.cold.wasm" >/dev/null
     then echo "tests/wasm/many-parameters.scm, node: ok"; else echo "tests/wasm/many-parameters.scm, node: FAILED"; tail -n 5 "$many.log"; : >"$tmp/failed"; fi
 done
+# A program that waits for what cannot come is no good end, also while JavaScript holds one of its procedures
+for engine; do
+    [ "$engine" = node ] || continue
+    build/tower-compiler tests/wasm/js-stuck.scm --library lib/ --wasm -o "$tmp/stuck.wasm" || { echo "tests/wasm/js-stuck.scm: does not compile"; : >"$tmp/failed"; continue; }
+    got=$(timeout 60 node "$loader" "$tmp/stuck.wasm" 2>&1; echo "status $?")
+    case $got in "waiting"*"which has nothing left to do"*"status 70") echo "tests/wasm/js-stuck.scm, node: ok" ;; *) echo "tests/wasm/js-stuck.scm, node: FAILED"; echo "$got"; : >"$tmp/failed" ;; esac
+done
 # cond-expand (compilation-target ...): one program, both targets
 for engine; do
     [ "$engine" = node ] || continue
