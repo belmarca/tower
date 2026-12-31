@@ -17,23 +17,31 @@ Gerbil bootstraps from Gambit, always. Tower is a back end that one can choose, 
 |---|---|---|
 | Correctly rounded `exp`, `log`, `expt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `sqrt`, without libm | `lib/elementary.scm` | [#2](https://github.com/belmarca/tower/pull/2), merged on 2026-12-29 |
 | A back end for WebAssembly that needs nothing but a JavaScript engine: `--wasm` | `src/backend-wasm.scm`, `src/wasm.scm`, `src/wasm-runtime.scm`, `runtime/wasm/tower.js` | [#3](https://github.com/belmarca/tower/pull/3), merged on 2026-12-29 |
-| `eval` finds what a library passes on under another name, and what comes from `(tower core)` | `src/r7rs-compile.scm` | [#4](https://github.com/belmarca/tower/pull/4) |
-| JavaScript as a host: `(js "...")` bodies of `define-host`, promises, callbacks, `(tower js)` | `src/host-js.scm`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5) |
+| `eval` finds what a library passes on under another name, and what comes from `(tower core)` | `src/r7rs-compile.scm` | [#4](https://github.com/belmarca/tower/pull/4), open |
+| JavaScript as a host: `(js "...")` bodies of `define-host`, promises, callbacks, `(tower js)` | `src/host-js.scm`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5), open |
 | [Gambit mode](#gambit-mode): `--gambit` compiles Scheme written for Gambit, such as what `gxc` writes | `lib/gambit/gambit.sld`, `lib/gambit/gambit-*.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | Gambit's threads are Tower's own green threads, on one processor or several | `lib/threads.scm`, `lib/gambit/gambit-threads.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | `(declare (not interrupts-enabled))`: no other thread runs meanwhile, in both back ends | `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | In a page, the event loop has a turn after 8 ms of computing, so the page is painted meanwhile | `src/wasm-runtime.scm`, `runtime/wasm/tower.js`, `docs/THREADS.md` | [#1](https://github.com/belmarca/tower/pull/1), draft |
-| `make install PREFIX=...`, into a prefix that can be moved: what Gerbil's `--enable-tower` runs | `Makefile`, `tools/install-commands`, `tests/install` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| `make install PREFIX=...`, into a prefix that can be moved: what Gerbil's `--enable-targets=wasm` runs | `Makefile`, `tools/install-commands`, `tests/install` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | [Smaller programs](#smaller-programs): `--small`, `--no-eval`, `--no-function-names`, `--short-backtraces`, `--keep` | `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | `--cold NAMES`: a second WebAssembly file with the procedures that a recording didn't see, loaded when one is called | `src/`, `runtime/wasm/tower.js`, `docs/SIDE-MODULES.md` | [#1](https://github.com/belmarca/tower/pull/1), draft |
-| `--small`: a resumed loop loads the captured variables again that only the code behind it uses | `src/backend-c.scm`, `tests/compiler/resumed.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft; reported there on 2026-12-29 |
-| A loop's temporary variables are declared also where its parameters are declared already; gcc rejected `std/text/rx` | `src/backend-c.scm`, `tests/compiler/regressions.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft; reported there on 2026-12-29 |
+| `--small`: a resumed loop loads the captured variables again that only the code behind it uses | `src/backend-c.scm`, `tests/compiler/resumed.scm` | [#8](https://github.com/belmarca/tower/pull/8), open |
+| A loop's temporary variables are declared also where its parameters are declared already; gcc rejected `std/text/rx` | `src/backend-c.scm`, `tests/compiler/regressions.scm` | [#8](https://github.com/belmarca/tower/pull/8), open |
 | Gambit mode under node: IPv4 addresses of a name come first, as in Gambit | `lib/gambit/gambit-js.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | Gambit's error messages and exceptions where ours differed, the writing of cycles, `##vector-index?` | `lib/gambit/`, `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | WebAssembly: no function takes more than 26 parameters (V8 on arm64 ends the process otherwise) | `src/wasm.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | `--backtraces full\|separate\|none`: where the descriptions of procedures are | `src/`, `lib/debug*.scm`, `runtime/wasm/tower.js` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| WebAssembly: a breath no longer leaves the program's wish to leave set, which lost a wakeup | `src/wasm-runtime.scm`, `tests/gerbil/js-wish.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| A program that waits for what cannot come ends with status 70, also while JavaScript holds its procedures | `runtime/wasm/tower.js`, `lib/js.scm`, `tests/wasm/js-stuck.scm` | [#5](https://github.com/belmarca/tower/pull/5), open |
+| C: the arguments of a jump and of `%trap` are read before the heap pointer (wrong results with clang) | `runtime/c/vm.h`, `tests/compiler/order.py` | [#6](https://github.com/belmarca/tower/pull/6), open |
+| C: a compare-and-swap whose answer is unused is still made; a table filled by several threads no longer loops for ever | `src/`, `lib/srfi/69.sld`, `lib/r7rs/data.scm` | [#9](https://github.com/belmarca/tower/pull/9), open |
+| The next collection waits for 4 times the size of the static data: much faster with large programs | `runtime/c/heap.c` | [#10](https://github.com/belmarca/tower/pull/10), open |
+| Builds with clang 18 or later, and on ARM64 Linux | `Makefile`, `bin/tower`, `runtime/c/vm.h`, `src/direct.scm` | [#11](https://github.com/belmarca/tower/pull/11), draft |
 
-#1 shows all of it in one diff until the others are merged. What is left of it then will be split, too.
+The states are those of 2026-12-30. #1 shows the Gambit mode and what goes with it in one diff; what is left of it when the others are merged will be split, too.
+
+Not yet in this branch: the smaller-WebAssembly work on the fork's `gerbil-app`, native modules, and the JavaScript back end ([#7](https://github.com/belmarca/tower/pull/7), draft).
 
 When you add a change, commit it with its tests, and add it to this table. When upstream merges one, write that here: the next
 merge of upstream may conflict with our version, and then upstream's is the one to keep.
