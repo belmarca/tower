@@ -144,8 +144,10 @@
         (let ((name (path-strip-directory path)) (directory (real (path-directory path))))
           (check-file (and directory (not (member name '("" "." "..")))) 'path-normalize path)
           (path-append directory name))))
-  (let* ((relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
+  (let* ((directory? (directory-syntax? path)) (relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
          (path (absolute (path-expand path origin))))
+    (if (and directory? (> (string-length path) 0) (not (char=? (string-ref path (- (string-length path) 1)) #\/)))
+        (set! path (path-append path "")))           ; as Gambit: a path that says a directory keeps its slash
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
 (define-host (system-directory) (maybe (owned string)) (c "getcwd(NULL, 0)") (wasm "#f"))
 (define (directory-now) (path-append (or (system-directory) (environment-value "PWD") "/") ""))
