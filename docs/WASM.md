@@ -469,20 +469,24 @@ How to look for such things: take all names that should exist, ask each program 
 
 ## 21. Speed and size
 
-Seconds of processor time, C with `gcc -O2`, node 22, on a machine that did other things as well (2026-12-28, one run each). Good for the order of magnitude, no more:
+Seconds of processor time in node 24 (V8 13.6), without and with [direct functions](#direct-functions), run in turn, the least of 5 (`closures`: of 3); 2026-12-31, on a machine that did other things as well, so differences below 5% say nothing. C with `gcc -O2` is from 28 December,
+one run each, good for the order of magnitude:
 
-| | C | node | |
-|:--|--:|--:|:--|
-| `mandelbrot 2000` | 0.99 | 1.39 | loops over doubles in locals |
-| `sha256 200` | 0.14 | 0.24 | loops over fixnums and bytes; includes the start |
-| `nqueens 12` | 0.23 | 0.48 | |
-| the compiler compiles itself | 2.3 | 5.3 | includes compiling 10.5 MB of WebAssembly |
-| `binary-trees 20` | 3.0 | 7.7 | allocation and collector |
-| `closures 3000000` | 4.3 | 19.9 | unknown calls: `return_call_indirect` |
-| `fib 40` | 0.33 | 2.7 | calls that are not tail calls: frames in memory. gcc also inlines the recursion |
+| | C | node, before | node | |
+|:--|--:|--:|--:|:--|
+| `mandelbrot 2000` | 0.99 | 1.48 | 1.48 | loops over doubles in locals |
+| `sha256 200` | 0.14 | 0.32 | 0.31 | loops over fixnums and bytes; includes the start |
+| `nqueens 12` | 0.23 | 0.65 | 0.51 | |
+| the compiler compiles itself | 2.3 | 6.8 | 6.3 | includes compiling 11 MB of WebAssembly |
+| `binary-trees 20` | 3.0 | 7.8 | 3.8 | allocation and collector |
+| `closures 3000000` | 4.3 | 24.5 | 25.3 | unknown calls: `return_call_indirect` |
+| `fib 40` | 0.33 | 3.2 | 0.82 | calls that are not tail calls. gcc also inlines the recursion |
+| `ack 11` | | 1.05 | 1.15 | recursion so deep that direct functions stop again and again |
+
+`quicksort` takes 0.8 of the time. The twelve programs of `bench/real` are the same within the noise: 1.006 on average, from 0.97 to 1.06. Most of what they call are procedures that are not known, or not recursive. The modules are 1 to 2.5% larger, the compiler 0.7%.
 
 - **Loops are good, calls are expensive.** What helps most is what the compiler does before the back end: inlining, known calls, loops in one segment, doubles without boxes.
-- The smallest program has 330 KB: 210 of code, 96 of data with descriptions, 22 of names. The compiler has 10.5 MB. With gzip they are 84 KB and 2.1 MB.
+- The smallest program has about 310 KB, the compiler 11 MB. (28 December: 330 KB, of which 210 were code, 96 data with descriptions, 22 names; with gzip 84 KB, and the compiler 2.1 MB.)
 - Engines compile lazily or in two stages; a program that runs for less than a second is mostly running slow code. Measure long enough.
 - An `i32.wrap_i64` costs nothing on x86-64. An indirect call costs a bounds check and a comparison of the signature.
 - Look at a profile before you believe anything: `node --cpu-prof`. In one test of 89 seconds, 18 were sleep in our loader.
