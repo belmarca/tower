@@ -1140,15 +1140,29 @@ static word new_value(word v)
 #ifdef GENERATIONAL
 /*
 ** After a collection. The next one looks at new objects only, if `space` blocks can still be allocated before everything must be collected.
+**
+** That is not always worth it. To collect everything costs `live_then` for each `distance` that is allocated; to collect what is new costs what survives, and half as
+** much later, when everything is collected, as that comes earlier. If this is more, the new objects are not the ones that die, as when a program
+** builds something large. Then the next collection is of everything, and only after the one after it we try again: so no program copies much more than
+** with the other collector.
+**
 ** Values of C that nobody refers to any more are found by collections of everything only, if they are old. They may hold much more
 ** than our memory; so if there are any, such a collection comes some day, however little gets old.
 */
 static size_t allocated, used_before;                       /* blocks, since the last collection of everything; used after the last one */
+static size_t round_allocated, words_before;                /* blocks, since the last collection; words copied before it */
+static size_t live_then, distance;                          /* used after the last collection of everything, and what could be allocated until the next one */
 static void plan_generations(size_t space)
 {
-    all_next = blocks_used + space >= all_limit || (allocated > 4 * all_limit && host_values_managed());
+    static int in_vain;
+    size_t survived = (words_copied - words_before) / BLOCK_WORDS;
+    if (everything) live_then = blocks_used, distance = all_limit > blocks_used ? all_limit - blocks_used : 0;
+    int skip = everything && in_vain;
+    in_vain = !everything && 3 * survived * distance > 2 * live_then * round_allocated;
+    all_next = in_vain || skip || blocks_used + space >= all_limit || (allocated > 4 * all_limit && host_values_managed());
     blocks_limit = all_next ? all_limit : blocks_used + space;
     used_before = blocks_used;
+    words_before = words_copied;
 }
 #endif
 
@@ -1156,7 +1170,8 @@ static void plan_generations(size_t space)
 static void collect(struct processor *P, int nobody_helps)
 {
 #ifdef GENERATIONAL
-    allocated = everything ? 0 : allocated + blocks_used - used_before;
+    round_allocated = blocks_used - used_before;
+    allocated = everything ? 0 : allocated + round_allocated;
 #endif
     word *stacks = malloc(processor_count * sizeof(word));
     if (!stacks) fatal("out of memory");
@@ -1242,26 +1257,24 @@ static void collect(struct processor *P, int nobody_helps)
     size_t space = 64 * alive / BLOCK_WORDS + 1, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
     if (space > usual) space = usual;
     if (space < least) space = least;
+    static size_t more;
 #ifdef GENERATIONAL
-    if (!everything) { plan_generations(space); return; }   /* some of what is old may be garbage: only when all is collected can we tell */
-    size_t new = space;
-    /* What gets old and dies then may take twice what is alive, less the new objects; and at least as much as is alive, and
-    ** as a round of new objects: with less than that, a program with little data collects everything every second time. */
-    size_t old = live > new ? live : new;
-    space += live > 2 * new ? 2 * (live - new) : old;
-#else
+    size_t new = space;                                     /* the next round of new objects */
+    if (!everything) { more += processor_count; plan_generations(new); return; }        /* some of what is old may be garbage: only when all is collected can we tell */
+#endif
     /* From some MB on a collection costs what is alive, and we have as many of them as `space` goes into what is allocated. To have twice as many costs
     ** time, to have half as many costs memory; and the best compromise is proportional to the square root of what is alive (Kirisame, Shenoy and
     ** Panchekha, "Optimal Heap Limits for Reducing Browser Memory Use", 2022): 1 MB for each processor: the usual; 4 MB: twice as much; 64 MB:
     ** eight times as much, which is 2 * live. From there on that is the rule, so that we never copy more than half of what is allocated.
     ** But memory that is new from the system costs as much as what one collection less saves: so we take only one block more for each
     ** collection, and a program that ends soon has not paid for what it could not use. */
-    static size_t more;
     if (space == usual) {
         while (space < usual + more && space / 8 * space < usual * USUAL_BLOCKS / 8 * (alive / BLOCK_WORDS)) space++;
         more = space - usual + processor_count;
     }
     if (space < 2 * live) space = 2 * live;
+#ifdef GENERATIONAL
+    if (space < 2 * new) space = 2 * new;                   /* else a program with little data collects everything every second time */
 #endif
     all_limit = blocks_used + space;
     size_t most = most_alive(), may = may_survive();
