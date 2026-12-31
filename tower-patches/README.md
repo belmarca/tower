@@ -46,7 +46,7 @@ compilers would be back ends of a shared Gerbil kernel.
 
 The states are those of 2026-12-30. #1 shows the Gambit mode and what goes with it in one diff; what is left of it when the others are merged will be split, too.
 
-Not yet in this branch: the smaller-WebAssembly work on the fork's `gerbil-app`.
+Not yet in this branch: the smaller-WebAssembly work for web apps, ported into staging in #14 (WIP) from the fork's `gerbil-app`.
 
 When you add a change, commit it with its tests, and add it to this table. When upstream merges one, write that here: the next
 merge of upstream may conflict with our version, and then upstream's is the one to keep.
