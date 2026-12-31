@@ -484,7 +484,8 @@
 (define (emit-check tests blame a b)
   (emit "    if (UNLIKELY(!(" (tests-c tests) "))) " (trap-c (blame-c blame) (atom-c a) (if b (atom-c b) "FALSE")) ";\n"))
 (define (tests-c tests) (string-join (map test-c tests) " && "))
-(define (test-c test) (fill (cadr (table-ref op-templates (car test) #f)) (cdr test)))
+(define (test-c test) (if (and (eq? (car test) '%stopped?) (flonum-var? (cadr test))) (string-append "DOUBLE_STOPPED(" (var-c (cadr test)) ")") (usual-test-c test)))
+(define (usual-test-c test) (fill (cadr (table-ref op-templates (car test) #f)) (cdr test)))
 (define (blame-c blame)                  ; the operation as the program knows it
   (if (symbol? blame) (constant-c blame)
       (string-append (test-c (car blame)) " ? " (constant-c (cadr blame)) " : " (constant-c (caddr blame)))))
@@ -580,7 +581,9 @@
             (emit "    word " r "; FIX_OP(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ", " (cddr e) ", "
                   (failed-arithmetic-c (constant-c 'overflow) (cadr e) (car args) (cadr args)) ");\n"))))
        ((assq op comparison-ops) (result 't (emit-comparison s)))
-       ((leaf-op? s) (result 'w (leaf-call-c (car args) (cdr args))))
+       ((leaf-op? s)
+        (let ((double? (and x (flonum-var? x))))
+          (result (if double? 'd 'w) (leaf-call-c (car args) (cdr args) double? (if (eq? op '%leaf!) "LEAF_FLONUM" "LEAF_WORD")))))
        (else
         (case op
           ((cons) (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
@@ -819,7 +822,7 @@
      (emit "    RESUME(" (segment-c (segment-code s)) ", " (segment-number s) ");\n"))
     (else
      (if (not (eq? kind 'return)) (enter-with params)
-         (if (car params) (emit "    " (declare-c (car params)) " = " (if (flonum-var? (car params)) "flonum_value(a1)" "a1") ";\n")))
+         (if (car params) (emit "    " (declare-c (car params)) " = " (if (flonum-var? (car params)) "FLONUM_OR_ZERO(a1)" "a1") ";\n")))
      (if (eq? kind 'loop) (own-label! (segment-label s)))
      (let ((test (emitted (lambda ()
                             (cond (tested? (emit-test (cadr test)))
@@ -1184,7 +1187,7 @@
       (let ((s (request-entry! params tested first?)))
         (set-segment-name! s (need! entry))
         (if direct                       ; it calls other direct functions, not leaves
-            (emit-direct-procedure name label entry s params closure? (annotate-live (with-resumptions label plain))))
+            (emit-direct-procedure name label entry s params closure? plain))
         (if (and (not direct) (not rest?) (or (not closure?) (own-closure body))) (know-self! label s closure? body))))
     (for-each emit-segment (finished-segments label))
     (set! self-label #f) (set! self-variable #f)
@@ -1396,6 +1399,7 @@
   (for-each low-procedure-c '(%hash-bytes %find-symbol))
   (find-direct-procedures! (remove low? (cddr program)))
   (find-leaves! (if (or steps? count-tests? (not leaves?)) '() (remove low? (cddr program))))
+  (find-doubles! (if (or steps? count-tests?) '() (remove low? (cddr program))))
   (let* ((procs (remove low? (cddr program))) (labels (map cdr procs))
          (parts (code-parts (lambda () (emit-host-segments (if for-module? (used-host-functions program) host-functions)))
                             (append (if (divided?) (start-up-first procs) procs)

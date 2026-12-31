@@ -100,6 +100,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Park, Miller: *Random Number Generators: Good Ones Are Hard to Find*, CACM 1988 (from memory) | `random-integer` of the stand-in for Gambit, tests/gerbil |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
 | Dybvig, Hieb: *A New Approach to Procedures with Variable Arity*, Lisp and Symbolic Computation 1990 (from memory) | that a list of arguments is not needed if it is only taken apart or handed on: src/clauses.scm |
+| Peyton Jones, Launchbury: *Unboxed values as first class citizens*, FPCA 1991; Leroy: *Unboxed objects and polymorphic typing*, POPL 1992 (both from memory) | that a function can take and return raw numbers, beside a general version with words: src/doubles.scm. Ours is a guess that may be wrong, and stops |
 | two tests of `letrec` with `call/cc` in `tests/r7rs/4-rules.scm`, tests of macros in `4.3-macros.scm` | Alan Bawden and Al Petrofsky, comp.lang.scheme |
 
 docs/FASTER.md lists more papers, with what each of them says.

@@ -68,6 +68,16 @@ stopped 1
 #@ direct-stopped-often long
 stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
 for n in 2 3 7 101; do stopped $n; done
+#@ doubles
+$limited "$root/tools/compile-and-run" "$here/doubles.scm"
+#@ doubles-checked long
+# blocks of 32768 bytes are too small for direct functions with doubles: they would never run (TRY_DIRECT_BOXING in runtime/c/vm.h)
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 20000
+#@ doubles-stopped
+OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072 -DSTOP_EVERY=3" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 2000
+#@ doubles-stopped-often long
+stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 2000; }
+for n in 1 2 7 101; do stopped $n; done
 #@ leaves
 $limited "$root/tools/compile-and-run" "$here/leaves.scm"
 #@ leaves-checked long
@@ -211,5 +221,7 @@ TOWER_CHECK_TYPES=1 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --records --
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
 #@ fuzz-direct-stops long
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 5000 --count 60 --batch 30 --jobs "$JOBS" --modes stops-1,stops-3
+#@ fuzz-direct-wide long
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 10000 --count 60 --batch 30 --jobs "$JOBS" --modes wide,wide-stops-1,wide-stops-3
 #@ unsafe long
 python "$here/fuzz/unsafe.py" --first 1000 --count 200

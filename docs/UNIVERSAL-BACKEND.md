@@ -222,7 +222,7 @@ properties an answer depends on. Open for a target with small fixnums: `wrap+` i
 
 **5, direct functions**: `src/direct.scm` decides, `src/direct-c.scm` and `src/direct-wasm.scm` print, 190 and 330 lines. Two questions more for a target: `host-stack` (C: the runtime finds out; WebAssembly: 262144 bytes; `none`: no direct functions) and `direct-recursion` (must it branch to be worth it?). The first is in bytes and not a
 number of calls, as the design above had it: a function with 40 variables takes many times the stack of a small one, and the compiler knows which is which. The C is byte for byte the same as before for 126 programs, among them the compiler and the R7RS one. `fib` in WebAssembly takes a third of the time ([WASM.md](WASM.md#21-speed-and-size)).
-Leaves are still only for C.
+Leaves are still only for C. So are doubles as arguments and results of direct functions ([DIRECT.md](DIRECT.md#doubles-as-arguments-and-results)): the question is `doubles-in-calls`, and WebAssembly says no.
 
 **How 1 to 3 were proved.** The old and the new compiler made C and WebAssembly from 53 programs, among them the compiler itself and both libraries. No output is byte for byte the same in C, for two reasons that were looked at: a segment made a description of itself for debuggers even if
 nothing in it can fail, and now only if one is needed, so there are fewer of them, with other numbers; and 30 variables in the library were loaded from a frame and never used. Without the numbers, all else is identical. In WebAssembly only the second changes anything, and in two of the outputs.

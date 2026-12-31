@@ -39,7 +39,7 @@ Milliseconds of processor time (`cores`: of a clock on the wall), the least of 1
 
 ## Losses
 
-- **nbody** (1.46): `attract!` is not inlined, `dt` becomes an object when it is an argument, and the types of both records are tested in each call. C has the bodies in one array, not behind pointers.
+- **nbody** (1.46; since then `attract!` is a leaf, see the end of this page): the types of both records are tested in each call. C has the bodies in one array, not behind pointers.
 - **numbers** (1.42): each digit is `(+ (* 10 n) digit)`, with two tests for overflow, and one whether another thread wants to run. C would give a wrong sum of large numbers; ours is right for any.
 - **table** (1.47): the elements of a vector can be anything, so `(+ (vector-ref counts i) 1)` tests that it is a fixnum, and keeps a way to larger numbers, which is why `count!` is a call with a frame.
 - **quicksort** (1.18): the elements are tested to be fixnums in each comparison.
@@ -82,7 +82,8 @@ None of these knows about a program here. The twelve programs of bench/real exec
 
 ## What is left
 
-- Doubles as arguments and results, for nbody.
+- Doubles as arguments and results are there since 31 December (DIRECT.md). For nbody that was less than expected: what helped was that `attract!` has become a leaf (169 to 141 ms, C 99, on a busy machine; the table above is older).
+  The rest is in the types of the records, tested in each call, and the pointers.
 - A loop with an exit that depends on an element (a search) is still tested in each round. It was tried once: most such loops end after a few rounds, and the tests before them were in vain.
 - Vectors of fixnums, `(srfi 160 s64)` or so: general vectors are written with atomic stores, for other threads, and gcc makes no vectors of these.
 - AVX-512, and ARM, whose usual vectors have 128 bits: there the plain rounds are all there is.

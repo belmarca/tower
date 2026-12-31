@@ -254,7 +254,7 @@ void rt_stopped(int *pause)
 {
     int limit = __atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) != RESERVE_BYTES
         || (char *)vm.sp - (char *)vm.floor < (sword)RESERVE_BYTES
-        || (char *)vm.floor - (char *)vm.hp < (sword)(2 * RESERVE_BYTES);
+        || (char *)vm.heap_end - (char *)vm.hp < (sword)RESERVE_BYTES;
     if (!limit) __atomic_store_n(pause, DIRECT_PAUSE, __ATOMIC_RELAXED);
 }
 

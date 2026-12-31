@@ -21,6 +21,8 @@
 (define (direct-args-of label) (table-ref args-of-direct label 0))
 (define allocating (make-table))         ; label -> does it, or what it calls, allocate? Then the end of the heap is one more parameter, and result
 (define (allocating? label) (table-ref allocating label #f))
+(define boxing (make-table))             ; label -> may it, or what it calls, make boxes for doubles when it stops? If it is not `allocating', the heap ends at vm.hp
+(define (boxing? label) (table-ref boxing label #f))
 (define direct-size 30)                  ; operations at most. Larger ones gain nothing: GCC does not inline them, and they save more variables at each call
 
 ;; Can x = s stop the function? can-fail?: because one of its tests fails, or a flonum needs a box; may-stop?: for want of space, too. can-fail? must say yes
@@ -161,7 +163,7 @@
 (define (with-resumptions label body)
   ;; dirty: has there been an effect since the start of the segment? covered: is there a test for space before that?
   (define labels '())                    ; ((label . parameters) ...)
-  (define doubles? #f)                   ; have we met a flonum that is a C double? It may need a box when it is passed, or saved for a call
+  (define doubles? #f)                   ; have we met a flonum that is a C double? It may need a box when it is saved before a call: see `words-before-calls?'
   (define (walk t dirty covered)
     (define (rest t s) (walk t (or dirty (effect? s)) covered))
     (define (first-may-stop?)            ; the first thing in t
@@ -170,9 +172,9 @@
           (case (car t)
             ((let) (operation? (cadr t) (caddr t)))
             ((do if) (operation? #f (cadr t)))
-            ((call) doubles?)
-            ((return) (> (boxes (cdr t)) 0))
-            ((tail) (> (boxes (caddr t)) 0))
+            ((call) (or (call-may-stop? direct-signatures (caddr t) (cadddr t)) (and doubles? (words-before-calls?))))
+            ((return) (box-at-return? t))
+            ((tail) (call-may-stop? direct-signatures (cadr t) (caddr t)))
             ((goto) (box-for? (cdr (assq (cadr t) labels)) (cddr t)))
             ((loop) (box-for? (caddr t) (cadddr t)))
             (else #f))))
@@ -199,6 +201,8 @@
   (set! resumptions '())
   (look-for-doubles! label body)
   (walk body #f #t))
+(define (box-at-return? t) (and (not (direct-result-double?)) (> (boxes (cdr t)) 0)))
+(define (direct-result-double?) (returns-double? direct-signatures (list 'known direct-label)))
 ;; Nothing decided may stop behind an effect in the same segment. form: from `direct-form'
 (define (check-direct form)
   (define labels '())
@@ -216,9 +220,10 @@
            ((%no-interrupt) (walk (caddr t) dirty))
            (else (clean! dirty (can-fail? #f s) s) (walk (caddr t) (or dirty (effect? s)))))))
       ((if) (clean! dirty (can-fail? #f (cadr t)) (cadr t)) (let ((dirty (or dirty (effect? (cadr t))))) (walk (caddr t) dirty) (walk (cadddr t) dirty)))
-      ((call) (clean! dirty (> (+ (boxes (cadddr t)) (boxes (list-ref t 5))) 0) t) (walk (list-ref t 6) #f))
-      ((return again) (clean! dirty (> (boxes (cdr t)) 0) t))
-      ((tail) (clean! dirty (> (boxes (caddr t)) 0) t))
+      ((call) (clean! dirty (or (call-may-stop? direct-signatures (caddr t) (cadddr t)) (and (words-before-calls?) (> (boxes (list-ref t 5)) 0))) t) (walk (list-ref t 6) #f))
+      ((return) (clean! dirty (box-at-return? t) t))
+      ((again) (clean! dirty (call-may-stop? direct-signatures (list 'known direct-label) (cdr t)) t))
+      ((tail) (clean! dirty (call-may-stop? direct-signatures (cadr t) (caddr t)) t))
       ((goto) (clean! dirty (box-for? (cdr (assq (cadr t) labels)) (cddr t)) t))
       ((join) (label! (cadr t) (caddr t)) (walk (list-ref t 4) dirty) (walk (cadddr t) (or dirty (decided-part? effect-now? (list-ref t 4)))))
       ((loop) (label! (cadr t) (caddr t)) (clean! dirty (box-for? (caddr t) (cadddr t)) t) (walk (list-ref t 4) dirty))
@@ -254,6 +259,9 @@
 (define direct-table (make-table))
 (define (direct-version label) (table-ref direct-table label #f))
 
+;; If the target does not have doubles in calls (`doubles-in-calls' in target.scm), all functions take and return words, a function makes the words of the doubles in a frame before the
+;; call, and finds the end of the heap only if it is `allocating': so that is what it is if it may stop with a double. Else see `find-boxing!'.
+(define (words-before-calls?) (target-is? 'doubles-in-calls 'no))
 ;; May this procedure stop where the segment needs a flonum, which is a C double here? If that takes a box, it is made in the reserve, so we must know where
 ;; the heap ends. This is where a loop, what follows a join with a call, or a resumption uses one from outside. (It may be bound after the effect for which
 ;; there is a resumption, hence the last test.)
@@ -275,6 +283,34 @@
                        body)
            (some-part? (lambda (t) (and (eq? (car t) 'join) (memq (cadr t) resumptions) (outer? (cadddr t)))) (with-resumptions (cadr proc) body)))))
 
+;; Which functions may have to make a word of a double when they stop: for a frame, or for the segment that goes on? If that takes a box, it is made then,
+;; so we must know where the heap ends. A function that allocates knows it; for the others it is in vm.hp, which those that call them see to. And there must be space
+;; for a box for each word of all frames: TRY_DIRECT_BOXING in vm.h. When src/doubles.scm knows what is a double.
+(define (find-boxing! procs)
+  (define (functions) (filter (lambda (p) (memq (direct-version (cadr p)) '(entry inner))) procs))
+  (define calls (make-table))
+  (define (has-doubles? proc)
+    (define s (table-ref direct-signatures (cadr proc) #f))
+    (look-for-doubles! (cadr proc) (list-ref proc 5))
+    (let ((body (reached (list-ref proc 5))))
+      (some-part? (lambda (t) (if (callee t) (table-set! calls (cadr proc) (cons (callee t) (calls-in calls (cadr proc))))) #f) body)
+      (or (and s (or (pair? (signature-doubles s)) (signature-result? s)))
+          (some-part? (lambda (t)
+                        (case (car t)
+                          ((let) (as-double? (cadr t)))
+                          ((call) (returns-double? direct-signatures (caddr t)))
+                          ((join loop) (any as-double? (caddr t)))
+                          (else #f)))
+                      body))))
+  (let ((l (functions)))
+    (for-each (lambda (p) (if (has-doubles? p) (table-set! boxing (cadr p) #t))) l)
+    (mark-callers! boxing l (lambda (label) (calls-in calls label)))))
+(define (mark-callers! table procs calls-of)        ; whoever calls one that is in the table gets there, too
+  (let again ()
+    (define new (filter (lambda (p) (and (not (table-ref table (cadr p) #f)) (any (lambda (l) (table-ref table l #f)) (calls-of (cadr p))))) procs))
+    (for-each (lambda (p) (table-set! table (cadr p) #t)) new)
+    (if (pair? new) (again))))
+
 ;; All that can be, by giving up those that cannot until nothing changes. Of these,
 ;; those whose recursion branches, and what they call.
 ;; None if the target has no use for them, if steps are explored, or if the tests of segments are a clock: see docs/REPLAY.md.
@@ -295,7 +331,7 @@
     (if (and (able? l) (not (direct-version l)))
         (begin (table-set! direct-table l 'inner) (for-each choose! (calls-of l)))))
   (define (arguments p extra) (+ (length (caddr p)) (min 1 (list-ref p 4)) extra))
-  (set! direct-table (make-table)) (set! args-of-direct (make-table)) (set! allocating (make-table)) (set! calling-low (make-table)) (set! known-calls (make-table))
+  (set! direct-table (make-table)) (set! args-of-direct (make-table)) (set! allocating (make-table)) (set! boxing (make-table)) (forget-signatures!) (set! calling-low (make-table)) (set! known-calls (make-table))
   (for-each (lambda (e) (apply note-library-direct! e)) (if for-module? (functions-of-library 'direct) '()))
   (set! able? (lambda (l) (or (table-ref bodies l #f) (eq? (direct-version l) 'library))))
   (for-each (lambda (p) (table-set! bodies (cadr p) (list-ref p 5)) (table-set! args-of-direct (cadr p) (arguments p 1)) (note-calls! p (list-ref p 5) known-calls)) procs)      ; as if all allocated
@@ -305,12 +341,9 @@
   (for-each (lambda (p)
               (define body (able? (cadr p)))
               (note-calls! p body direct-calls)
-              (if (or (some-part? allocates-now? body) (doubles-at-stops? p body)) (table-set! allocating (cadr p) #t)))
+              (if (or (some-part? allocates-now? body) (and (words-before-calls?) (doubles-at-stops? p body))) (table-set! allocating (cadr p) #t)))
             procs)
-  (let again ()
-    (define new (filter (lambda (p) (and (not (allocating? (cadr p))) (any allocating? (calls-of (cadr p))))) procs))
-    (for-each (lambda (p) (table-set! allocating (cadr p) #t)) new)
-    (if (pair? new) (again)))
+  (mark-callers! allocating procs calls-of)
   (for-each (lambda (p) (table-set! args-of-direct (cadr p) (arguments p (if (allocating? (cadr p)) 1 0)))) procs)
   (for-each (lambda (p)
               (define (recursive? label) (reaches? label (cadr p) direct-calls))
@@ -435,12 +468,16 @@
     ((do) (operation (cadr t) (caddr t) (lambda (rest) (list 'do (cadr t) rest))))
     ((return) t)
     ((if)                                ; a compare-and-swap is an effect, too
+     (case (decided-by-doubles (cadr t) double-atom?)
+       ((yes) (go (caddr t)))
+       ((no) (go (cadddr t)))
+       (else
      (let* ((effect? (effect? (cadr t))) (words (if (and effect? (not space?)) (allocates t) 0))
             (test? (and effect? (not tested?) (or (needs-stack? (caddr t)) (needs-stack? (cadddr t)))))
             (arm (lambda (t) (decide-direct t (or tested? test?) (or polled? test?) (or space? (> words 0)))))
             (yes (arm (caddr t))) (no (arm (cadddr t))) (new (list 'if (cadr t) yes no))
             (new (if (> words 0) (list 'do (list '%heap-left words) new) new)))
-       (if test? (test-stack new) new)))
+       (if test? (test-stack new) new)))))
     ((tail)
      (if (and (eq? (callee t) direct-label) (not direct-self))
          (poll (cons* 'at direct-entry '() #f (caddr t)) (cons 'again (caddr t)))

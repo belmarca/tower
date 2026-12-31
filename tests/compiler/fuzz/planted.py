@@ -129,9 +129,18 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '            p += OBJECT_WORDS(v);\n            continue;', '            p += HEADER_KIND(v) == KIND_FLONUM ? 1 : OBJECT_WORDS(v);\n            continue;', 'records'),
     # Of direct functions, and so found with --direct:
     ('late-frame', 'a direct function that stops does not leave its frame if there is nothing to save in it', 'src/direct-c.scm',
-     '{ LATE_FRAME(" n ", " back ");")', '{ ") (if (> n 0) (emit "LATE_FRAME(" n ", " back ");"))', 'direct'),
+     '"LATE_FRAME(" n ", " back ");")', '(if (> n 0) (string-append "LATE_FRAME(" (number->string n) ", " back ");") ""))', 'direct'),
     ('late-variable', 'a direct function that stops saves only the first variable in its frame', 'src/direct-c.scm',
-     '(emit-saved "SAVED" (map frame-word-c frame))', '(emit-saved "SAVED" (if (pair? frame) (list (frame-word-c (car frame))) (quote ())))', 'direct'),
+     '(emit-saved "SAVED" (map atom-c frame))', '(emit-saved "SAVED" (if (pair? frame) (list (atom-c (car frame))) (quote ())))', 'direct'),
+    # Of doubles in them: two in five of these programs have mostly flonums.
+    ('double-untested', 'what a call passes as a double is not tested, it may be a fixnum', 'src/doubles.scm',
+     '(filter (lambda (a) (not (double-atom? a))) (arguments-passed signatures f args #t))', "'()", 'direct'),
+    ('double-stopped', 'each nan that a direct function returns is taken for a stop', 'runtime/c/vm.h',
+     '(UNLIKELY((d) != (d)) && vm.stopped && (vm.stopped = 0, 1))', '(UNLIKELY((d) != (d)) && (vm.stopped = 0, 1))', 'direct'),
+    ('double-boxes-lost', 'the boxes that a direct function makes when it stops are not kept', 'src/direct-c.scm',
+     '(if (allocating? direct-label) "" "vm.hp = hp; ")', '""', 'direct'),
+    ('double-dead-way', 'a test for a fixnum is thought to say yes for a double', 'src/doubles.scm',
+     "%flcomplex? %index?) (and (double? (cadr c)) 'no))", "%flcomplex? %index?) (and (double? (cadr c)) 'yes))", 'direct'),
     ('effects-twice', 'a direct function may stop after an effect, which then happens twice', 'src/direct.scm',
      '(if (and dirty (first-may-stop?))', '(if (and #f (first-may-stop?))', 'direct'),
     ('calls-twice', 'a direct function that stops after a join repeats the calls before it', 'src/direct.scm',
@@ -356,7 +365,7 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'records':
         os.environ['TOWER_CHECK_TYPES'] = '1'       # programs check what places.scm says
     more = {'direct': ['--direct'], 'wasm-direct': ['--direct'], 'records': ['--records'], 'arithmetic': ['--arithmetic']}.get(mode, [])
-    mode = {'direct': 'gc,stops-3', 'wasm-direct': 'wasm,wasm-stops-3', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
+    mode = {'direct': 'gc,stops-3,wide,wide-stops-3', 'wasm-direct': 'wasm,wasm-stops-3', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',

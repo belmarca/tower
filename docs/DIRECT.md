@@ -85,7 +85,7 @@ stopping adds a constant to the cost of a call.
 took 3.1 ns instead of 2.1: after the first test GCC knows that `n` is a fixnum, and
 the values need not survive another call. But a recursion on flonums would stop each time. So the compiler looks at what is
 meant (`look-for-doubles!`): if all flonums of a procedure are on the second way of an arithmetic whose first way is for fixnums, it is for integers, and stops at them. If
-there is another one, as in `(- x 1.)`, it is for flonums, and calculates with C doubles, which become words where they are passed, returned or saved. And
+there is another one, as in `(- x 1.)`, it is for flonums, and calculates with C doubles, which can also be parameters and results: "Doubles as arguments and results" below. And
 after a stop that had nothing to do with space or interrupts, `f_fib` does not try again for
 1000 calls.
 This count belongs to the procedure (a static variable in its first segment), not to a thread or processor: all
@@ -225,6 +225,58 @@ by less than 0.1%, and those of json by +0.2%. So it has a leaf. In general the 
 
 Not solved: some leaves nearly always stop, as those of `append` and `map`, which are only good for empty lists (query: 2.8 of 6.3 million tries in vain). Refusing leaves for procedures whose own recursion is not in them would also
 refuse the best (`prune` in infer: 0.7 of 7.1 million in vain).
+
+## Doubles as arguments and results
+
+A flonum is a word: most have their bits rotated and a tag, a few (infinities, nans, very large and very small ones) are boxes. A call that passes one makes the word, and who gets it tests it and makes a
+double again. So the C functions of a procedure, direct function and leaf, have a *signature*: which parameters are C doubles, and is the result one? (src/doubles.scm)
+
+**Where may a parameter be a double?** One answer is: where all calls are known, and all pass flonums. But hardly anything is proved to be a flonum, and one call with `(f 1)` would spoil it for all. The other is a second
+version of the procedure beside the general one. We have that already: the segments take words, as ever, and direct functions and leaves are attempts that can stop anywhere. So **the function has doubles, the procedure has not**,
+and a signature need only be a good guess. A word that is passed as a double is tested where the call is, `IS_FLONUM`; if it is something else, the general way is taken, with the same words.
+
+`find-signatures` supposes that all parameters and results are doubles, and takes back what is wrong until nothing changes. A parameter stays one if
+
+- the function computes with it, and needs it nowhere as a word (to store it, for a test like `eq?`, for a call that wants a word);
+- no call passes what is certainly something else (for leaves; the calls that go to a direct function from other direct functions stop there);
+- it is clear that flonums are meant: some call passes one, or the procedure computes with it as with a flonum and never tests it, since src/places.scm has proved it.
+
+A result is one if all that the function returns are flonums, and all functions that it ends with return doubles. Inside, `flonum?` of a double is yes and `fixnum?` no, so the ways for fixnums and for the general arithmetic
+are gone, and more variables are doubles. These are doubles in this function only: var-info says so while it is looked at or written (`holding-doubles`), and not when the segments are cut.
+The exception is the result of a leaf which is only used as a double: it is one in the segments, too, and decided before anything is written, as a direct function and the segments share their labels.
+
+**The result says STOPPED.** A double can have any bits, and which nan a program computes must not decide whether it has stopped. So a function that stops returns a nan *and* sets `vm.stopped`: `DOUBLE_STOPPED(d)` is `d != d`,
+which costs a comparison, and only then looks into memory. A double that is no nan is never looked at twice. We have rejected one special nan, which a program could make itself, and a struct of a double and a flag, with
+which gcc did not always make jumps of last calls. A function that allocates leaves the end of the heap in `vm.hp` if its result is a double.
+
+**Boxes only when it stops.** Frames are written when a function stops, and so are the words for the doubles in them (before, each call made these words first). Then a word may need a box. So the entry leaves space for
+one box for each word of all frames: a quarter of the space for the frames, a half for the boxes (`TRY_DIRECT_BOXING` in vm.h). A function that does not allocate finds the end of the heap in `vm.hp`; `find-boxing!` finds those that
+need it, and whoever calls them. The collector and other threads never see a double: it is a C variable, and what is in a frame is a word.
+
+**Last calls.** A last call must be a jump for C, and finds only as many places in memory as the function has got arguments there itself. Doubles leave the registers for words, so a function can have fewer: then it has no
+signature (`needs-more-places?`).
+
+**Effects.** A leaf cannot stop after an effect. Returning a double needs no box, and neither do arithmetic on doubles and stores of raw doubles, so more procedures with effects have leaves. If a word is wanted of such a result, the
+caller makes it, with a box if need be (`LEAF_FLONUM`), and not by another call.
+
+What it gives, on 31 December, old against new (instructions of the program part by tools/count-blocks; times are the least of 15 by turns, user and system, on a machine with a load of 30 to 36, so they are rough):
+
+| | instructions | ms | |
+|---|--:|--:|---|
+| a recursion like fib with flonums, `(fibfp 35.)` | 1202M to 299M | 198 to 62 | parameter, result and what waits in frames |
+| versus-c/mandelbrot | -35.7% | 81 to 80 | a third fewer instructions, and hardly less time: why was not looked into |
+| versus-c/nbody | -9.6% | 169 to 141 | `attract!` has a leaf now: arithmetic on doubles does not stop. That `dt` is a double as well is worth 0.4% |
+| bench/mandelbrot | +3.4% | 507 to 500 | the C lost two conversions and is the same else; in two of the copies of the inner loop gcc has 20 instructions, not 19: one more copy between registers |
+| bench/matmul | +0.2% | | not looked into |
+| versus-c: stencil, numbers; bench: nbody, spectral-norm | 0 | | no such calls in their loops |
+| the 12 of bench/real | 0, but kdtree -0.5% | | |
+| ack, fib, binary-trees, nqueens, quicksort | 0, to the last one | | no flonums |
+
+**Only in C.** A target says whether it wants this (`doubles-in-calls` in src/target.scm). In WebAssembly parameters and results are words, and a function makes the words of the doubles in a frame before each call.
+
+How this is tested: tests/compiler/doubles.scm, also with every nth test failing and with a checked heap; random programs with `--direct`, of which two in five have mostly flonums, infinities and nans among them.
+**In blocks of 32768 bytes these functions never run**: with a quarter of the space for frames there is too little. So the tests of doubles have blocks of 131072, and the fuzzer the modes `wide` and `wide-stops-n`. We had missed that at
+first, and all was well; only a planted mistake that nobody caught has shown it (tests/compiler/fuzz/planted.py, `double-untested`).
 
 ## Measurements
 
@@ -399,7 +451,7 @@ With 200, deriv needed 3.5% fewer. All that gain much are small. The compiler it
 
 ## Open
 
-- Doubles as parameters and results of direct functions. Now each call of fibfp makes a word of its argument, tests it and makes a double of it again, and so for the result. The same function by hand in C, with
-  a double for both and one NaN that says STOPPED: about half the time. Of the 66 programs only fibfp has such calls.
+- Doubles between segments, for unknown calls, and for functions of the library that programs call: words, as ever. A direct function with a double for a parameter that is no flonum
+  in some call tests it there, and the call goes the general way: there is no second function for such calls.
 - A direct function calls the direct version of a library procedure, also if there is a leaf. A leaf is an ordinary function of C, over which our values can stay in registers; over
   a `preserve_none` one all must be saved. That was one reason why conform lost with larger functions.

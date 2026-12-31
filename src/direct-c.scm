@@ -19,32 +19,51 @@
   (set! ways-out (+ ways-out 1))
   (if (string? current-stop) current-stop
       (begin (set-cdr! current-stop #t) (string-append "goto " (car current-stop)))))
-(define returned #f)                     ; the C variable with what the last call has returned
-(define frame-words '())                 ; ((variable . C) ...): the words of flonums that are C doubles here, for frames
-(define (frame-word-c a) (let ((e (assq a frame-words))) (if e (cdr e) (atom-c a))))
+(define returned #f)                     ; the C of the word that the last call has returned
 (define (stopping-c how)
   (define outer current-stop)
   (define (stop frame args pushed)
-    (if (and (> (boxes (append frame args)) 0) (not (allocating? direct-label))) (error "compiler: a direct function stops with flonums, but it does not know where the heap ends:" direct-label))
-    (let ((c (string-append "{ STACK_END(" (number->string (if pushed (length frame) 0)) ");" (if pushed (emitted (lambda () (emit-saved "PUSHED" (map atom-c frame)))) "") " word r_ = ")))
-      (lambda (call) (string-append c call "; return " (result-c "r_") "; }"))))
+    (define boxes? (> (boxes (append frame args)) 0))
+    (let ((c (string-append "{ " (if boxes? (late-boxes-c) "") "STACK_END(" (number->string (if pushed (length frame) 0)) ");"
+                            (if pushed (emitted (lambda () (emit-saved "PUSHED" (map atom-c frame)))) ""))))
+      (lambda (call)
+        (if (or boxes? (direct-result-double?)) (string-append c " " call "; " (if boxes? (boxes-made-c) "") (return-stopped-c) "; }")
+            (string-append c " word r_ = " call "; return " (result-c "r_") "; }")))))
   (set! current-stop #f)                 ; now flonums get boxes, if they need them
   (let ((c (match how
              (('at to frame self . args)
               ((stop frame args #t)
                (string-append "rt_stop(" (commas (cons* "sp" (segment-c to) (if self "self" "NOTHING") (number->string (length args)) (map atom-c args))) ")")))
              (('behind x to frame)
-              ((stop '() '() #f)
-               (string-append "rt_stop_returning(" (commas (cons* "sp" returned (segment-c to) (number->string (length frame)) (map frame-word-c frame))) ")"))))))
+              ((stop '() (cons x frame) #f)
+               (string-append "rt_stop_returning(" (commas (cons* "sp" returned (segment-c to) (number->string (length frame)) (map atom-c frame))) ")"))))))
     (set! current-stop outer)
     c))
+;; Boxes that are made when a function stops: the end of the heap is in `hp' if it allocates, else in vm.hp.
+(define (late-boxes-c)
+  (if (not (boxing? direct-label)) (error "compiler: a direct function stops with flonums, but it does not know where the heap ends:" direct-label))
+  (if (allocating? direct-label) "BOXES_ALLOWED(); " "LATE_BOXES(); "))
+(define (boxes-made-c) (if (allocating? direct-label) "" "vm.hp = hp; "))
+(define (return-stopped-c)
+  (cond ((not (direct-result-double?)) (string-append "return " (result-c "STOPPED")))
+        ((allocating? direct-label) "vm.hp = hp; return STOPPED_DOUBLE")
+        (else "return STOPPED_DOUBLE")))
 (define (result-c c) (if (allocating? direct-label) (string-append "WITH_HP(" c ")") c))
-(define (direct-call-c f room args)
+(define (direct-call-c f room args)      ; the arguments must have been tested: `emit-flonum-tests'
+  (define (all) (map atom-c args))
+  (define s (called-signature direct-signatures f))
   (string-append (direct-name (cadr f))
-                 "(" (commas (cons room (append (if (allocating? (cadr f)) '("hp") '()) (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args)))) ")"))
-(define (direct-declaration label name args)
-  (string-append "DIRECT " (if (allocating? label) "value_and_hp " "word ") name
-                 "(" (commas (cons "word room" (append (if (allocating? label) '("word *hp") '()) (map (lambda (a) (string-append "word " a)) args)))) ")"))
+                 "(" (commas (cons room (append (if (allocating? (cadr f)) '("hp") '()) (if (pair? (cddr f)) (list (atom-c (caddr f))) '())
+                                                (if s (map (lambda (a double?) (without-parentheses (if double? (atom-double-c a) (atom-c a)))) args (signature-params s)) (all))))) ")"))
+(define (emit-flonum-tests f args)       ; what is passed as a double must be one
+  (let ((l (arguments-to-test direct-signatures f args)))
+    (if (and stop-often? (pair? l)) (emit "    if (STOP_NOW) " (stop-c) ";\n"))
+    (for-each (lambda (a) (emit "    if (UNLIKELY(!IS_FLONUM(" (atom-c a) "))) " (stop-c) ";\n")) l)))
+;; Before a call by a function that has the end of the heap in hp, of one that has not, but looks for it in vm.hp; and when that one has stopped
+(define (needs-hp-in-vm? f) (and (allocating? direct-label) (not (allocating? (cadr f))) (boxing? (cadr f))))
+(define (direct-declaration label name params)       ; params: declarations
+  (string-append "DIRECT " (cond ((returns-double? direct-signatures (list 'known label)) "double ") ((allocating? label) "value_and_hp ") (else "word ")) name
+                 "(" (commas (cons "word room" (append (if (allocating? label) '("word *hp") '()) params))) ")"))
 (define start-used? #f)                  ; does it call itself last? Then there is a label, `start`
 (define direct-params '())
 
@@ -57,6 +76,8 @@
 ;; some low-level procedures. If we call such, we do not insist: a callee that can lead back to us is not called then, see `direct-callee?', so space stays bounded.
 (define (last-call-c) (if (calls-low? direct-label) "    return " "    GOTO "))
 
+(define (emit-return-of-word t)
+  (emit "    return " (result-c (if (var? (cadr t)) (string-append "NOT_STOPPED(" (atom-c (cadr t)) ")") (atom-c (cadr t)))) ";\n"))
 (define (emit-direct t)
   (case (car t)
     ((stopping)
@@ -76,35 +97,44 @@
           (if (not (and (eq? (car (caddr t)) 'goto) (next-round? (cadr (caddr t))))) (emit "    if (!NO_INTERRUPT) " (stopping-c (cadr s)) ";\n")))
          (else (emit-that #f s (lambda () (emit-op #f s)))))
        (emit-direct (caddr t))))
-    ((return) (emit "    return " (result-c (if (var? (cadr t)) (string-append "NOT_STOPPED(" (atom-c (cadr t)) ")") (atom-c (cadr t)))) ";\n"))
+    ((return)
+     (if (direct-result-double?) (emit (if (allocating? direct-label) "    vm.hp = hp; return " "    return ") (without-parentheses (atom-double-c (cadr t))) ";\n")
+         (emit-return-of-word t)))
     ((if) (emit-arm (emit-that #f (cadr t) (lambda () (condition-c (cadr t)))) (lambda () (emit-direct (caddr t)))) (emit-direct (cadddr t)))
     ((rest) (emit (last-call-c) (rest-call-c "room" (map var-c (cdr t))) ";\n"))
     ((again)
+     (emit-flonum-tests (list 'known direct-label) (cdr t))
      (if direct-rest (emit (last-call-c) (direct-call-c (list 'known direct-label) "room" (cdr t)) ";\n")
          (begin (assign-parallel direct-params (cdr t)) (set! start-used? #t) (emit "    goto start;\n"))))
     ((tail)                              ; what does not allocate never comes back to what does: so if this is no jump for C, it does no harm
+     (emit-flonum-tests (cadr t) (caddr t))
      (let ((c (direct-call-c (cadr t) "room" (caddr t))))
-       (if (eq? (allocating? direct-label) (allocating? (cadr (cadr t)))) (emit (last-call-c) c ";\n")
-           (emit "    HP_IN_VM; return " (result-c c) ";\n"))))
+       (cond ((eq? (allocating? direct-label) (allocating? (cadr (cadr t)))) (emit (last-call-c) c ";\n"))
+             ((direct-result-double?) (emit "    vm.hp = hp;\n" (last-call-c) c ";\n"))
+             ((boxing? (cadr (cadr t))) (emit "    vm.hp = hp; word r_ = " c "; hp = vm.hp; return " (result-c "r_") ";\n"))
+             (else (emit "    HP_IN_VM; return " (result-c c) ";\n")))))
     ((call)
      (match t
        ((_ x f args to frame rest . origin)
-        (for-each (lambda (v)
-                    (when (and (var? v) (flonum-var? v))
-                      (let ((w (string-append "w" (number->string (next-temporary)))))
-                        (emit "    word " w " = " (atom-c v) ";\n")
-                        (set! frame-words (cons (cons v w) frame-words)))))
-                  frame)
-        (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length frame)) (back (return-c to #f origin)))
+        (emit-flonum-tests f args)
+        (let* ((double? (returns-double? direct-signatures f)) (convert? (and x (flonum-var? x) (not double?)))
+               (r (if (and x (not convert?)) (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length frame)) (back (return-c to #f origin))
+               (boxes? (> (boxes frame) 0)) (outer current-stop))
           (let ((c (direct-call-c f (string-append "room - " (number->string (+ n 1)) " * sizeof(word)") args)))
-            (cond ((allocating? (cadr f))
+            (if (needs-hp-in-vm? f) (emit "    vm.hp = hp;\n"))
+            (cond (double? (emit (if (allocating? direct-label) "    HP_IN_VM; double " "    double ") r " = " c ";" (if (allocating? (cadr f)) " hp = vm.hp;" "") "\n"))
+                  ((allocating? (cadr f))
                    (let ((both (string-append "b" (number->string (next-temporary)))))
                      (emit "    value_and_hp " both " = " c "; word " r " = VALUE_OF(" both "); hp = HP_OF(" both ");\n")))
                   (else (emit (if (allocating? direct-label) "    HP_IN_VM; word " "    word ") r " = " c ";\n"))))
-          (emit "    if (UNLIKELY(" r " == STOPPED)) { LATE_FRAME(" n ", " back ");")
-          (emit-saved "SAVED" (map frame-word-c frame))
-          (emit " return " (result-c "STOPPED") "; }\n")
-          (set! returned r)
+          (emit (if double? (string-append "    if (DOUBLE_STOPPED(" r ")) { ") (string-append "    if (UNLIKELY(" r " == STOPPED)) { "))
+                (if (needs-hp-in-vm? f) "hp = vm.hp; " "") (if boxes? (late-boxes-c) "") "LATE_FRAME(" n ", " back ");")
+          (set! current-stop #f)         ; if a word needs a box, it is made now
+          (emit-saved "SAVED" (map atom-c frame))
+          (set! current-stop outer)
+          (emit " " (if boxes? (boxes-made-c) "") (return-stopped-c) "; }\n")
+          (if convert? (emit "    " (declare-c x) " = FLONUM_OR_ZERO(" r ");\n"))
+          (set! returned (cond ((not double?) r) (x (string-append "FLO(" r ")")) (else "VOID")))       ; nobody needs it: no box
           (emit-direct rest)))))
     ((join) (emit-join (cadr t) (caddr t) (lambda () (emit-direct (list-ref t 4))) (lambda () (emit-direct (cadddr t)))))
     ((loop)
@@ -132,25 +162,33 @@
 
 ;; The function for a procedure whose segments start with `segment`, which is called `entry`; and if this is not `name`, a
 ;; segment `name` that tries the function first, unless the call is a leaf.
-(define (emit-direct-procedure name label entry segment params closure? body)
-  (define args (append (if closure? '("self") '()) (map var-c params)))
-  (define declaration (direct-declaration label (direct-name label) args))
+(define (emit-direct-procedure name label entry segment params closure? plain)
+  (define signature (or (table-ref direct-signatures label #f) (make-signature (map (lambda (p) #f) params) #f '())))
   (define start (named-c entry))
-  (define form (direct-form label params closure? segment body))
-  (define split (split-direct form))
+  (define body #f)
+  (define declaration #f)
+  (define split #f)
+  (define (declared vars) (append (if closure? '("word self") '()) (map declare-c vars)))
   (define (emit-body form)
-    (set! direct-params params) (set! start-used? #f) (set! frame-words '())
+    (set! direct-params params) (set! start-used? #f)
     (let ((function (emitted (lambda () (emit-direct form)))))
       (emit "    " (if (allocating? label) "IN_DIRECT" "IN_DIRECT_NO_HP") ";\n" (if start-used? "  start:;\n" "") function)))
-  (check-direct form)
-  (set! direct-rest (and split (new-named (unique-name (string-append (direct-name label) "_rest")) #f)))
-  (define-inline! (named-direct label) (string-append (if split "HEAD " "inline ") declaration)
-    (comment-text label (map var-name params))
-    (lambda () (need! entry) (emit-body (if split (car split) form))))
-  (if split
-      (define-inline! direct-rest (string-append "static inline " (direct-declaration label (named-c direct-rest) (append (if closure? '("self") '()) (map var-c (cadr split))))) "the rest"
-        (lambda () (need! entry) (emit-body (cddr split)))))
-  (set! direct-rest #f)
+  (define (emit-functions!)
+    (let ((form (direct-form label params closure? segment body)))
+      (set! split (split-direct form))
+      (check-direct form)
+      (set! declaration (direct-declaration label (direct-name label) (declared params)))
+      (set! direct-rest (and split (new-named (unique-name (string-append (direct-name label) "_rest")) #f)))
+      (define-inline! (named-direct label) (string-append (if split "HEAD " "inline ") declaration)
+        (comment-text label (map var-name params))
+        (lambda () (need! entry) (emit-body (if split (car split) form))))
+      (if split
+          (define-inline! direct-rest (string-append "static inline " (direct-declaration label (named-c direct-rest) (declared (cadr split)))) "the rest"
+            (lambda () (need! entry) (emit-body (cddr split)))))
+      (set! direct-rest #f)))
+  (let* ((new '()) (plain (holding-doubles signature (lambda () (with-double-results plain (signature-result? signature) (lambda (y) (set! new (cons y new))))))))
+    (holding-doubles (make-signature (signature-params signature) (signature-result? signature) (append new (signature-doubles signature)))
+      (lambda () (set! body (annotate-live (with-resumptions label plain))) (emit-functions!))))
   (emit "\nextern " declaration ";\n")  ; other parts may have a copy, but the definition for all is here
   (when (not (eq? name start))
     (emit "\nSEGMENT(" name ") {\n")
@@ -158,7 +196,12 @@
     (set! current-stop (list "recursive"))
     (emit-quick (quick-ways body))
     (set! current-stop #f)
-    (emit "  recursive:\n    TRY_DIRECT" (if (allocating? label) "_HP(" "(") (direct-name label) "(" (commas (cons "room" (append (if (allocating? label) '("hp") '()) args))) "));\n")
+    (let ((doubles (map car (filter cdr (map cons params (signature-params signature))))))
+      (emit "  recursive:\n")
+      (if (pair? doubles) (emit "    if (" (string-join (map (lambda (p) (string-append "IS_FLONUM(" (var-c p) ")")) doubles) " && ") ")\n"))
+      (emit "    TRY_DIRECT" (cond ((signature-result? signature) "_DOUBLE(") ((allocating? label) (if (boxing? label) "_HP_BOXING(" "_HP(")) ((boxing? label) "_BOXING(") (else "("))
+            (direct-name label) "(" (commas (cons "room" (append (if (allocating? label) '("hp") '()) (if closure? '("self") '())
+                                                                 (map (lambda (p double?) (if double? (atom-double-c p) (var-c p))) params (signature-params signature))))) "));\n"))
     (emit-jump start "self" (map var-c params))
     (emit "}\n")))
 
@@ -166,12 +209,12 @@
 
 ;; The library is compiled apart. Programs call its direct functions as functions that GCC does not see: `functions-for-programs' in leaves.scm.
 (define (direct-for-programs procs)
-  (append-map (lambda (p) (if (and (direct-version (cadr p)) (table-has? linked-names (cadr p))) (list (list (cadr p) (direct-args-of (cadr p)) (allocating? (cadr p)))) '())) procs))
-(define (note-library-direct! label args allocating?)
-  (table-set! direct-table label 'library) (table-set! args-of-direct label args) (if allocating? (table-set! allocating label #t))
+  (append-map (lambda (p) (if (and (direct-version (cadr p)) (table-has? linked-names (cadr p))) (list (list (cadr p) (direct-args-of (cadr p)) (allocating? (cadr p)) (boxing? (cadr p)))) '())) procs))
+(define (note-library-direct! label args allocating? boxing?)
+  (table-set! direct-table label 'library) (table-set! args-of-direct label args) (if allocating? (table-set! allocating label #t)) (if boxing? (table-set! boxing label #t))
   (let ((name (named-direct label)))
     (set-named-foreign?! name #t)
-    (set-named-declaration! name (string-append (direct-declaration label (named-c name) (map (lambda (i) "") (iota (- args (if allocating? 1 0))))) ";\n"))))
+    (set-named-declaration! name (string-append (direct-declaration label (named-c name) (map (lambda (i) "word") (iota (- args (if allocating? 1 0))))) ";\n"))))
 
 ;; ---- Why not? ---------------------------------------------------------------------------------------------
 

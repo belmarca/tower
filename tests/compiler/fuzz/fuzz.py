@@ -53,6 +53,9 @@ MODES = {'plain': '', 'gc': '-DCHECK_HEAP -DBLOCK_BYTES=32768',
          'asan': '-g -fsanitize=address,undefined -DBLOCK_BYTES=32768'}
 # In these, direct functions stop at each place where they can, now and then: see STOP_EVERY in runtime/c/vm.h.
 MODES |= {f'stops-{n}': MODES['gc'] + f' -DSTOP_EVERY={n}' for n in (1, 2, 3, 7, 31)} | {'r7rs-stops': MODES['gc'] + ' -DSTOP_EVERY=5'}
+# In blocks of 32768 bytes direct functions with doubles never run: they want space for boxes, too (TRY_DIRECT_BOXING).
+MODES |= {'wide': '-DCHECK_HEAP -DBLOCK_BYTES=131072'}
+MODES |= {f'wide-stops-{n}': MODES['wide'] + f' -DSTOP_EVERY={n}' for n in (1, 2, 3, 7, 31)}
 # WebAssembly, in node; wasm-stops-n: the same stops there.
 MODES |= {'wasm': '', 'r7rs-wasm': '', 'r7rs-wasm-stops': ''} | {f'wasm-stops-{n}': '' for n in (1, 2, 3, 7, 31)}
 MODES |= {'whole': '', 'separate': MODES['gc'], 'run': ''}

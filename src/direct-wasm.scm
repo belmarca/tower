@@ -23,8 +23,9 @@
   calls                                  ; labels of the direct functions that it calls, when it has been written
   host)                                  ; at most how many bytes of the engine's stack for each byte of ours: `wasm-note-stack!'
 
-(define (wasm-direct-signature label words)   ; words: how many of them are passed
-  (string-append (if (allocating? label) "ii" "i") (make-string words 76) (if (allocating? label) ">iL" ">L")))
+(define (wasm-direct-signature label words) (wasm-signature-for label (make-string words 76)))        ; words: how many of them are passed
+(define (wasm-signature-for label types)
+  (string-append (if (allocating? label) "ii" "i") types (if (allocating? label) ">iL" ">L")))
 (define (wasm-direct-function label)
   (or (table-ref wasm-direct-functions label #f)
       (let ((f (wasm-new-function (string-append (symbol->string label) " direct") (wasm-direct-signature label (- (direct-args-of label) (if (allocating? label) 1 0))))))
@@ -35,7 +36,7 @@
 (define (wasm-prepare-direct! label parameters closure? segment body plain)
   (define form (direct-form label parameters closure? segment (annotate-live (with-resumptions label plain))))
   (define split (split-direct form))
-  (define (rest-function) (wasm-new-function (string-append (symbol->string label) " direct rest") (wasm-direct-signature label (+ (if closure? 1 0) (length (cadr split))))))
+  (define (rest-function) (wasm-new-function (string-append (symbol->string label) " direct rest") (wasm-signature-for label (string-append (if closure? "L" "") (string-append* (map (lambda (v) (symbol->string (wasm-tree-type v))) (cadr split)))))))      ; a double stays one
   (define (go-on! how) (if (eq? (car how) 'at) (wasm-segment-function (cadr how)) (wasm-return-function (caddr how) #f '())))
   (define (name-segments! t)
     (case (car t)
@@ -136,14 +137,14 @@
      (let ((c (wasm-emit-that #f (cadr t) wasm-emit-condition)))
        (wasm-out! `(if ,c ,(wasm-collected (lambda () (wasm-emit-direct (caddr t)))) ,(wasm-collected (lambda () (wasm-emit-direct (cadddr t))))))))
     ((rest)
-     (let ((words (append (if direct-self (list wasm-self-tree) '()) (map wasm-word-of (cdr t)))))
+     (let ((words (append (if direct-self (list wasm-self-tree) '()) (map (lambda (v) (if (flonum-var? v) (wasm-local-of v) (wasm-word-of v))) (cdr t)))))
        (cond (wasm-inside
               (wasm-out! (wasm-set-result (car wasm-inside) direct-label
                                           `(call ,(wasm-direct-rest wasm-writing) (i32.sub ,wasm-room (i ,wasm-room-used)) ,@(if (allocating? direct-label) (list wasm-hp) '()) ,@words)))
               (wasm-out! `(if (i64.eq ,(car wasm-inside) ,wasm-stopped) ((br ,(caddr wasm-inside)))))
               (wasm-out! `(br ,(cadr wasm-inside))))
              (wasm-rest-to
-              (for-each wasm-set-local! wasm-rest-to (map (lambda (w) (wasm-in-local 'L w)) words))
+              (for-each wasm-set-local! wasm-rest-to (map (lambda (w type) (wasm-in-local type w)) words (append (if direct-self '(L) '()) (map wasm-tree-type (cdr t)))))
               (set-cdr! wasm-start #t)
               (wasm-out! `(br ,(car wasm-start))))
              (else (wasm-direct-jump! (wasm-direct-rest wasm-writing) words)))))

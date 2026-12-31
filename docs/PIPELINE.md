@@ -26,6 +26,7 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
       | check                                  src/ir-check.scm        always; a mistake stops the compiler
       v
       | leaves, direct: functions of the host  src/leaves.scm (only for C), src/direct.scm
+      |   which of their values are doubles    src/doubles.scm         if the target has them (only C)
       | live, frames: what calls save          src/live.scm, src/blocks.scm
       | cut, share                             src/cut.scm, src/segments.scm
       | settle: tests, stores, who is to blame src/settle.scm, src/checks.scm
@@ -295,6 +296,7 @@ In the order in which they happen. "Limit" is what keeps them from making the pr
 |:----|:---------|:-----|:----|
 | Leaves | the ways through a procedure without call and allocation are also a C function, which gcc can inline; tried first | 150 operations | leaves.scm; C only |
 | Direct functions | recursion like that of `fib` uses the stack of C, and can turn into segments at any moment, also behind effects; the short ways out are inlined | 30 operations, 8 parameters | direct.scm: decided as data; printed only as C |
+| Doubles as arguments and results | direct functions and leaves pass and return flonums as C doubles, without words, tests and boxes | where all else in the function agrees | doubles.scm, [DIRECT.md](DIRECT.md); C only |
 | Liveness | a call saves only what is needed later | | live.scm |
 | Places in frames | what stays needed over several calls stays where it is, and is stored once | | blocks.scm |
 | One test for space | heap, stack, time slice and collector are one comparison, only on the ways that need it, and not again if the test before covers it | | segments.scm, cut.scm |

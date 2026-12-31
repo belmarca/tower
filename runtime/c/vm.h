@@ -67,6 +67,7 @@ struct processor {
 #endif
     word *floor, *heap_end;     /* see TRY_DIRECT */
     word direct_bytes;          /* the same */
+    word stopped;               /* see STOPPED_DOUBLE */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word blamed;                /* who makes a tail call: see TAIL_CALL_1 */
     word dynamic;               /* dynamic state of the current thread */
@@ -627,6 +628,23 @@ typedef unsigned __int128 value_and_hp;                     /* a struct is in th
 #define WITH_HP(v)   ((value_and_hp)(uintptr_t)hp << 64 | (v))
 #define VALUE_OF(b)  ((word)(b))
 #define HP_OF(b)     ((word *)(uintptr_t)((b) >> 64))
+/* If the result is a double, it can have any bits. So one that has stopped returns some nan, and says in vm.stopped that this is no value. Nobody looks there
+** for another double. If such a function allocates, it leaves the end of the heap in vm.hp. The same for leaves. See src/doubles.scm. */
+#define STOPPED_DOUBLE      __extension__({ vm.stopped = 1; __builtin_nan(""); })
+#define DOUBLE_STOPPED(d)   (UNLIKELY((d) != (d)) && vm.stopped && (vm.stopped = 0, 1))
+/* What a leaf returns, as a word: one that needs a box counts as stopped, or, if the leaf cannot be repeated, gets it. */
+#define LEAF_WORD(call) \
+    __extension__({ double r_ = (call); word e_ = flonum_encode(r_); UNLIKELY(!IS_FLONUM_WORD(e_)) ? ((void)DOUBLE_STOPPED(r_), STOPPED) : e_; })
+#define LEAF_FLONUM(call)   __extension__({ double r_ = (call); DOUBLE_STOPPED(r_) ? STOPPED : FLO(r_); })
+/* The double that a call has returned, where src/leaves.scm has seen that it is only used as one. (Unsafe code may return something else, which it then does not use.) */
+#define FLONUM_OR_ZERO(w)   __extension__({ word u_ = (w); IS_FLONUM(u_) ? flonum_value(u_) : 0.0; })
+/* Boxes for the doubles in frames are made when a function stops: there is space for them below vm.floor, TRY_DIRECT_BOXING. */
+#ifdef CHECK_HEAP
+# define BOXES_ALLOWED()  (vm.untouched = 0)
+#else
+# define BOXES_ALLOWED()  ((void)0)
+#endif
+#define LATE_BOXES()        word *hp = vm.hp; BOXES_ALLOWED()
 
 __attribute__((cold, noinline)) word rt_stop(word *sp, segment s, word self, int n, ...);
 __attribute__((cold, noinline)) word rt_stop_returning(word *sp, word value, segment back, int n, ...);
@@ -672,28 +690,33 @@ static _Thread_local unsigned tests_before_stop;
 #endif
 #define DIRECT_MINIMUM  1024                                /* bytes for frames: less is not worthwhile */
 
-#define TRY_DIRECT_(call_and_result)                                      \
+#define TRY_DIRECT_(share, boxes, HP, RESULT, call_and_result)                                 \
     do {                                                                  \
         static int pause_;                  /* so many calls without it */ \
         int p_ = __atomic_load_n(&pause_, __ATOMIC_RELAXED);              \
-        word room = SPACE_LEFT / 2 & ~(word)7;     /* so there is as much for the heap */ \
+        word room = SPACE_LEFT / (share) & ~(word)7;    /* so there is as much for the heap */ \
         if (room > DIRECT_BYTES) room = DIRECT_BYTES;                     \
         if (UNLIKELY(p_)) __atomic_store_n(&pause_, p_ - 1, __ATOMIC_RELAXED); \
         else if (LIKELY((sword)room >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + DIRECT_MINIMUM))) { \
             vm.floor = (word *)((char *)sp - room);                       \
-            vm.heap_end = (word *)((char *)vm.floor - RESERVE_BYTES);     \
-            HP_IN_VM;                                                     \
-            word result_;                                                 \
-            call_and_result;                                              \
-            if (LIKELY(result_ != STOPPED)) RETURN(result_);              \
+            vm.heap_end = (word *)((char *)vm.floor - (boxes) * room - RESERVE_BYTES); \
+            HP;                                                           \
+            RESULT(call_and_result);                                      \
             vm.hp = hp;                                                   \
             rt_stopped(&pause_);                                          \
             sp = vm.sp;                                                   \
             RETURN(VOID);                   /* to the frame of rt_stop */ \
         }                                                                 \
     } while (0)
-#define TRY_DIRECT(call)     TRY_DIRECT_(result_ = call)
-#define TRY_DIRECT_HP(call)  TRY_DIRECT_(value_and_hp both_ = call; result_ = VALUE_OF(both_); hp = HP_OF(both_))
+#define WORD_RESULT(call_and_result)    word result_; call_and_result; if (LIKELY(result_ != STOPPED)) RETURN(result_)
+#define DOUBLE_RESULT(call)             double result_ = call; hp = vm.hp; if (LIKELY(!DOUBLE_STOPPED(result_))) RETURN(FLO(result_))
+#define TRY_DIRECT(call)     TRY_DIRECT_(2, 0, HP_IN_VM, WORD_RESULT, result_ = call)
+#define TRY_DIRECT_HP(call)  TRY_DIRECT_(2, 0, HP_IN_VM, WORD_RESULT, value_and_hp both_ = call; result_ = VALUE_OF(both_); hp = HP_OF(both_))
+/* The same if there are doubles, for which the function makes boxes when it stops: at most one for each word of its frames, which is twice as much. So the
+   frames get a quarter of the space, their boxes a half. */
+#define TRY_DIRECT_BOXING(call)     TRY_DIRECT_(4, 2, vm.hp = hp, WORD_RESULT, result_ = call; hp = vm.hp)
+#define TRY_DIRECT_HP_BOXING(call)  TRY_DIRECT_(4, 2, vm.hp = hp, WORD_RESULT, value_and_hp both_ = call; result_ = VALUE_OF(both_); hp = HP_OF(both_))
+#define TRY_DIRECT_DOUBLE(call)     TRY_DIRECT_(4, 2, vm.hp = hp, DOUBLE_RESULT, call)
 
 /*
 ** The tests of direct functions. STACK_LEFT: is there space for the frames of this function? That stays so until it returns, as the heap
@@ -707,7 +730,8 @@ static _Thread_local unsigned tests_before_stop;
 # define HEAP_LEFT(words)  (HEAP_ENOUGH(words) && UNTOUCHED(words))
 # define HP_IN_VM          (vm.hp = hp)                     /* for functions without hp */
 # define IN_DIRECT         STACK_END(0); (void)sp
-# define IN_DIRECT_NO_HP   IN_DIRECT; word *hp = vm.hp; (void)hp
+/* A word, no pointer: only for the tests here. Whoever makes a box with it has forgotten LATE_BOXES, and must not be compiled, as it is not without CHECK_HEAP. */
+# define IN_DIRECT_NO_HP   IN_DIRECT; word hp = (word)vm.hp; (void)hp
 #else
 # define STACK_LEFT        STACK_ENOUGH
 # define HEAP_LEFT(words)  HEAP_ENOUGH(words)

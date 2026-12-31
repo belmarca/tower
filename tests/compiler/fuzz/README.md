@@ -233,6 +233,16 @@ where every third test that can stop a direct function does:
 | direct-space | no: nothing goes wrong unless more than the reserve of 1024 words is allocated at once, and no program does. `wide-tree` in `../direct.scm` does | no |
 | returned-value | 1 of 30, number 20 | 7 of 30, number 0 |
 
+Four more are in what makes doubles of parameters and results (src/doubles.scm). They are run in the modes `wide` and `wide-stops-3`, too, with blocks of 131072 bytes: in those of `gc` such functions never
+run, and then nobody finds double-untested (480 programs). With them:
+
+| Bug | Found |
+|---|---|
+| double-untested | 11 of 30, number 8 |
+| double-stopped | 2 of 30, number 24 |
+| double-boxes-lost | 2 of 30, number 11 |
+| double-dead-way | 1 of 120, number 53, since the programs with only arithmetic ask `fixnum?`, too; none of 120 before. `asks-later` in `../doubles.scm` finds it for certain |
+
 Three more are in src/direct-wasm.scm, and run in the modes `wasm` and `wasm-stops-3`:
 
 | Bug | Found |

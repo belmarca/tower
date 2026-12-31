@@ -122,23 +122,24 @@ build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADER
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
 
+# Several bin/tower at once may each make these, while others link with them. So an archive or object file has its name only when it is complete.
+define make-archive
+	new=$@.$$$$ && trap "rm -f $$new" EXIT && ar rcs $$new $^ && mv $$new $@
+endef
 build/runtime.a: $(RUNTIME:%=build/%.o)
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 
 # The runtime with the generational collector, and compilers that run with it, for the programs that they load: docs/GENERATIONS.md.
 # bin/tower makes them when they are needed.
 build/runtime-generational.a: $(RUNTIME:%=build/%.generational.o)
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 
 build/%.generational.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@
+	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 generational: build/tower-compiler-generational build/tower-r7rs-generational
 build/tower-compiler-generational: build/tower-compiler build/runtime-generational.a
@@ -152,10 +153,10 @@ define make-generational
 endef
 
 build/%.explore.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@
+	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 build/%.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 build:
 	mkdir -p build
