@@ -30,6 +30,16 @@
 ;; Side modules (wasm-module.scm, docs/SIDE-MODULES.md). Both #f: the program is one file.
 (define wasm-with-modules? #f)                ; --with-modules: modules can be loaded into the program
 (define wasm-side-module #f)                  ; --base file: this is a module for that program
+;; The same for C (docs/MODULES.md, "Modules loaded into a program"): --loadable-module file.scm -o file.so; the program is one built --with-modules.
+(define native-module? #f)
+(define native-abi #f)                        ; --native-abi: what a module and its program must agree on (bin/tower)
+(define native-object? #f)                    ; a module to be linked into an executable: an object, not a shared object
+(define object-part #f)                       ; gambit or eval: the module is that part of a --gambit program
+(define module-objects '())                   ; the objects to link with this program, in the order their top levels run
+(define object-name #f)                        ; of the table of the object that is made, different for each: the program's refers to it
+(define object-names '())                     ; and the names of their tables
+(define native-note #f)                       ; what the C says for the loader (runtime/c/module.c): lines, the first "tower-abi:..."
+(define (loadable-module?) (or native-module? (and wasm-side-module #t)))
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
 (define wasm-cold-record? #f)            ; --cold-record: the program notes which run

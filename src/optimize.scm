@@ -51,6 +51,16 @@
       (cond ((stays-open? e) (set-global-open?! g #t))
             ((or (constant? e) (and (pair? e) (eq? (car e) 'global))) (set-global-sets! g (+ (global-sets g) 1)))))))
 
+;; A program that modules are loaded into, and such a module: whoever is loaded later may assign what is defined here, so no value
+;; of it may be in the code. Calls of its procedures look at the variable, and other variables count as assigned.
+(define shared-globals? #f)
+(define block-declared? #f)               ; (declare (block)) in the file: as Gambit, its own definitions are its own, unless it assigns them
+(define (share-global! item)
+  (when (eq? (car item) 'define)
+    (let ((g (global-info (cadr item))) (e (caddr item)))
+      (cond ((stays-open? e) (set-global-open?! g #t))
+            ((not (lambda-form? e)) (set-global-sets! g (+ (global-sets g) 1)))))))
+
 ;; A constant that may be duplicated: no identity to preserve, no space used.
 (define (small-constant? x)
   (and (constant? x)
@@ -763,6 +773,7 @@
                       program))
          (program (if (null? optional) program (without-unused program optional roots)))
          (_ (if open-calls? (for-each keep-open! program)))
+         (_ (if (and shared-globals? (not block-declared?)) (for-each share-global! program)))
          (program (begin (find-early-reads! program) (map simplify-item program)))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.

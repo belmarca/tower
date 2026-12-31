@@ -142,7 +142,7 @@ word rt_dynamic_binding(word key);
 /* The processor we run on. An OS thread is a processor, so this is a variable
 ** of the thread: on x86-64, reached through %fs in a single instruction. */
 #if defined(FOR_MODULE) && !defined(FOR_EXECUTABLE)
-extern _Thread_local struct processor vm;
+extern _Thread_local struct processor vm __attribute__((tls_model("initial-exec")));    /* the program's own thread variable, known when a module is loaded */
 #else                           /* in the same executable: its offset is a constant, and no register is needed for it */
 extern _Thread_local struct processor vm __attribute__((tls_model("local-exec")));
 #endif

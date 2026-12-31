@@ -67,12 +67,22 @@
   (if (and (pair? x) (eq? (car x) 'begin) (list? x)) (fold add-parts l (cdr x)) (cons x l)))
 ;; An "object file", x.o1, x.o2 and so on, is the Scheme that Gerbil's compiler made: see gsc.sh. No hook of the expander is for it.
 (define (object-file? path) (let ((e (path-extension path))) (and (prefix? ".o" e) (string->number (substring e 2 (string-length e))) #t)))
+;; A shared object that tower --loadable-module made (docs/MODULES.md), known by its first bytes, is linked into the program: never read as Scheme.
+(define (shared-object? path)             ; ELF; Mach-O later
+  (and (|##file-exists?| path)
+       (let* ((port (open-binary-input-file path)) (start (read-bytevector 4 port)))
+         (close-port port)
+         (equal? start #u8(127 69 76 70)))))
+(define (load-shared path)
+  (let ((path (path-expand path)))
+    (%load-native (string->utf8 path))
+    path))
 ;; With --no-eval no form of a file can be evaluated, so loading one only raises the error that says that: nothing that reads and sorts forms is needed.
 (cond-expand
-  (no-eval (define (load path . settings) (r7:load path))
-           (define (|##load| path . settings) (r7:load path)))
-  (else (define (load path . settings) (load-with (if (object-file? path) evaluate |##eval|) path))
-        (define (|##load| path . settings) (load-with evaluate path))))
+  (no-eval (define (load path . settings) (if (shared-object? path) (load-shared path) (r7:load path)))
+           (define (|##load| path . settings) (load path)))
+  (else (define (load path . settings) (if (shared-object? path) (load-shared path) (load-with (if (object-file? path) evaluate |##eval|) path)))
+        (define (|##load| path . settings) (if (shared-object? path) (load-shared path) (load-with evaluate path)))))
 
 ;; ---- Files. A path may be a list of settings, as (path: "x" permissions: 420).
 (define path: (string->keyword "path"))
@@ -213,7 +223,9 @@
 (define (|##least-fixnum|) |##min-fixnum|)
 (define (|##cpxnum?| x) (and (number? x) (not (real? x))))
 (define (|##ratnum?| x) (and (rational? x) (exact? x) (not (integer? x))))
-(define (|##mutable?| x) (not (or (symbol? x) (keyword? x) (number? x) (|##special?| x))))
+;; Gerbil asks before every store: what it stores into is told apart where it asks, the rest by a call
+(define (immutable? x) (or (symbol? x) (keyword? x) (number? x) (|##special?| x)))
+(define (|##mutable?| x) (if (vector? x) #t (if (f64vector? x) #t (if (bytevector? x) #t (not (immutable? x))))))
 (define (inexact->exact x) (exact x))
 (define (bitwise-and . l) (apply integer:and l))
 (define (bitwise-ior . l) (apply integer:ior l))

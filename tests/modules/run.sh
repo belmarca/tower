@@ -501,6 +501,9 @@ printf '(1 1)\n(1 1)\n(2 2)\n(1 1)\n(2 2)\n' | cmp - "$tmp/out" && echo "modules
 #@ ahead
 "$here/ahead.sh" || fail "modules side by side"
 
+#@ native long
+"$here/native.sh" || fail "modules loaded into a running program"
+
 #@ kept long
 "$here/kept.sh" || fail "programs that are kept"
 

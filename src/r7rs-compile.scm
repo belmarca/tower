@@ -237,7 +237,8 @@
   (if (and wasm? wasm-with-modules?)
       (begin (set! static-literals? #f)
              (write-string "note: literals are made at the start, because the program loads modules\n" stderr)))
-  (cond (wasm-side-module (compile-r7rs-module path))
+  (cond (native-module? (compile-r7rs-native-module path))
+        (wasm-side-module (compile-r7rs-module path))
         (wasm-with-modules? (compile-r7rs-base path))
         (else
          (expand-r7rs-file path #t
@@ -310,13 +311,153 @@
       (set! assigned-elsewhere (cadr wasm-module-interface))
       (set! library-procedures '())     ; we do not link to them: they are variables of another module
       (compile-module (append library (without-definitions (defined-again module-theirs) module-theirs)) (append literals module-items)))))
+;; A module for a C program built --with-modules. It is compiled against Tower's library alone, so that it fits every such program: the names of the
+;; program are plain variables, found when it is loaded. What it imports, the program must have; only the module's own definitions are compiled.
+(define (compile-r7rs-native-module path)
+  (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
+  (set! module-mark (case object-part ((gambit) "g.") ((eval) "e.") (else (string-append (number->string (content-hash (read-file path))) "."))))
+  (set! object-name (string->symbol (string-append "object." module-mark)))
+  (set! literal-prefix (string-append "literal:" module-mark))
+  (set! one-namespace? #t)
+  (expand-r7rs-file path #f
+    (lambda (library literals program exported)
+      (set! optional-names '()) (set! keep-all? #t) (set! shared-globals? #t)
+      ;; (gambit)'s calls of its own are its own, as in Gambit's library, which is compiled with (declare (block))
+      (if (eq? object-part 'gambit) (set! block-declared? #t))
+      (if (not object-part) (set! assigned-elsewhere (redefinable module-theirs)))
+      (let* ((theirs (if object-part '() module-theirs))         ; described here; in the object of a part, ours
+             (items (case object-part
+                      ((gambit) (append (list '(set-global! %uncaught (global r7:uncaught))) module-theirs (if no-eval? '() (list module-note))))
+                      ((eval) (r7rs-library-file (if no-eval? "no-eval.scm" "eval.scm") 'in-program))
+                      (else module-items)))
+             (literals (if (eq? object-part 'eval) (reverse literal-items) literals)))
+        (set! kept-names (defined-names items))
+        ;; As written, before anything is inlined
+        (note-facts (library-mentions (append library theirs) items #f) (defined-names items))
+        (compile-module (append library (without-definitions (defined-again theirs) theirs)) (append literals items))))))
+;; What the loader compares (runtime/c/module.c), one fact to a line. v name: a variable of the library; the program says which it assigns, the module
+;; which it uses, so maybe directly or inlined: the two must not meet. l name hash: a library; the module's must be the program's. d name: what the
+;; program or module defines, but names with a #; they must not meet.
+(define (note-facts variables defines)
+  (define (lines kind names) (map (lambda (n) (string-append kind " " (symbol->string n) "\n")) names))
+  (set! native-note
+        (string-append* (cons (string-append (if native-object? (string-append "tower-object\nm " (symbol->string object-name) "\n") "")
+                                             "tower-abi:" (or native-abi "") "\n")
+                              (append (lines "v" variables)
+                                      ;; all it defines: the program that it is linked with must mean the same by these names
+                                      (if (eq? object-part 'gambit) (lines "a" defines) '())
+                                      (map (lambda (name) (string-append "l " (with-output-to-string (lambda () (write name))) " " (number->string (library-hash name)) "\n"))
+                                           (table-keys library-forms))
+                                      (lines "d" (filter global-name? defines)))))))
+;; What `tower -s' checks of the objects that it links: as module.c does for a module that is loaded, and as early.
+(define (check-objects notes library program)
+  (define names (make-table))              ; defined by an object or the program -> which
+  (define elsewhere (make-table))
+  (define assigned (map symbol->string (library-mentions (append library module-theirs) program #t)))
+  (define (define! name where)
+    (let ((other (table-ref names name #f)))
+      (if (and other (not (equal? other where))) (error (string-append other " and " where " both define:") name))
+      (table-set! names name where)))
+  (for-each (lambda (note path)
+              (let ((abi (map (lambda (l) (car l)) (filter (lambda (l) (string-prefix? "tower-abi:" (car l))) note))))
+                (if (not (equal? abi (list (string-append "tower-abi:" (or native-abi "")))))
+                    (error "compiled by another Tower, C compiler or collector than this program:" path)))
+              ;; not so the (gambit) object: what it defines is its own, as said above
+              (if (not (member "object.g." (of-kind "m" note)))
+                  (for-each (lambda (name)
+                              (if (member name assigned) (error (string-append path " may have in its code the value of a variable that the program assigns:") name)))
+                            (of-kind "v" note)))
+              (for-each (lambda (l)
+                          (if (not (member (cadr l) external-libraries))
+                              (error (string-append path " imports a library that the (gambit) object does not have:") (cadr l))))
+                        (filter (lambda (l) (string=? (car l) "l")) note))
+              (for-each (lambda (name) (define! name path)) (of-kind "d" note))
+              (for-each (lambda (name) (table-set! elsewhere name #t)) (of-kind "a" note)))
+            notes module-objects)
+  (for-each (lambda (name) (define! (symbol->string name) "the program"))
+            (filter global-name? (defined-names (remove (lambda (i) (memq i theirs-elsewhere)) program))))
+  (for-each (lambda (name)
+              (if (not (table-ref elsewhere (symbol->string name) #f))
+                  (error "the (gambit) object does not have what this program means by:" name)))
+            (defined-names theirs-elsewhere)))
+
+;; Of (gambit), what another file may define again: no value of it is in the code of a module, and calls look at the variable. Not so what
+;; Gambit's compiler knows as primitives, in a file that declares that it may: (standard-bindings) for the names without ##, (extended-bindings)
+;; for those with. That stays inline, as there. In a file without them another file's definition is the one that is called.
+(define (redefinable items)
+  (define (under declaration prefixes)
+    (if (memq declaration declared-bindings) prefixes '()))
+  (define inline
+    (append (under 'standard-bindings '("(gambit)fx" "(gambit)fl" "(gambit)n:fx"))      ; n: gambit.sld renames those of any number of arguments
+            (under 'extended-bindings '("(gambit)##fx" "(gambit)##fl" "(gambit)n:##fx" "(gambit)n:##fl"
+                                        "(gambit)##car" "(gambit)##cdr" "(gambit)##cadr" "(gambit)##cddr" "(gambit)##cons" "(gambit)##char"
+                                        "(gambit)##set-c" "(gambit)##vector" "(gambit)##u8vector" "(gambit)##f64vector" "(gambit)##structure"
+                                        "(gambit)##unchecked" "(gambit)##direct" "(gambit)##mutable?"))))
+  (define (primitive? name) (any (lambda (p) (string-prefix? p name)) inline))
+  (filter (lambda (n) (let ((s (symbol->string n))) (and (string-prefix? "(gambit)" s) (not (primitive? s))))) (delete-duplicates (defined-names items))))
+
+;; What an object says, a line each, as lists (kind word ...); see note-facts.
+(define (object-note path)
+  (let* ((bytes (read-file path)) (start (string-search bytes "tower-object\n")))
+    (if (not start) (error "this is not an object of tower --loadable-module:" path))
+    (let loop ((i start) (lines '()))
+      (let line ((j i))
+        (cond ((= (char->integer (string-ref bytes j)) 0) (reverse lines))
+              ((char=? (string-ref bytes j) #\newline)
+               (loop (+ j 1) (cons (note-words (substring bytes i j)) lines)))
+              (else (line (+ j 1))))))))
+(define (note-words line)                 ; "l (srfi 1) 123": ("l" "(srfi 1)" "123"); else kind and the rest
+  (let ((space (string-index line #\space)))
+    (cond ((not space) (list line))
+          ((string-prefix? "l " line)
+           (let back ((k (- (string-length line) 1)))
+             (if (char=? (string-ref line k) #\space) (list "l" (substring line 2 k) (substring line (+ k 1) (string-length line)))
+                 (back (- k 1)))))
+          (else (list (substring line 0 space) (substring line (+ space 1) (string-length line)))))))
+(define (of-kind kind note) (map cadr (filter (lambda (l) (string=? (car l) kind)) note)))
+
+;; The variables of the library that the program assigns (assigned-only?); or those of which a module may have the value in its code: what it
+;; mentions, and what the definitions of those mention, which may have been inlined; but not what its own compiler saw assigned, here or in
+;; `optimize-module'.
+(define (library-mentions library items assigned-only?)
+  (define definitions (make-table))       ; of the library, by name
+  (define assigned (make-table))
+  (define seen (make-table))
+  (define (assignments! x)
+    (when (and (pair? x) (not (eq? (car x) 'quote)))
+      (if (eq? (car x) 'set-global!) (table-set! assigned (cadr x) #t))
+      (assignments! (car x))
+      (assignments! (cdr x))))
+  (define (note! name)
+    (if (and (table-has? definitions name) (not (table-has? seen name)))
+        (begin (table-set! seen name #t) (visit (table-ref definitions name #f)))))
+  (define (visit x)
+    (cond ((symbol? x) (note! x))
+          ((and (pair? x) (not (eq? (car x) 'quote))) (visit (car x)) (visit (cdr x)))))
+  (define (value item) (if (eq? (car item) 'define) (caddr item) item))
+  (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! definitions (cadr i) (caddr i)))) library)
+  (cond (assigned-only?
+         (for-each (lambda (i) (assignments! (value i))) items)
+         (filter (lambda (name) (table-has? definitions name)) (table-keys assigned)))
+        (else
+         (for-each (lambda (i) (assignments! (value i))) library)
+         (table-set! assigned '%uncaught #t)
+         (for-each (lambda (i) (visit (value i))) items)
+         ;; nor what is of (gambit): as in Gambit, code that is compiled keeps what it has of a primitive, and calls the others by their variables
+         (filter (lambda (name) (not (or (table-has? assigned name) (string-prefix? "(gambit)" (symbol->string name))))) (table-keys seen)))))
 ;; A record type and its constructor may have one name, and what is defined twice is nothing to inline: it is left to the variable.
 (define (defined-again items)
   (let ((once (make-table)))
     (filter (lambda (name) (or (table-ref once name #f) (begin (table-set! once name #t) #f))) (defined-names items))))
 (define (global-name? name)             ; of the program or a module, and not one that is namespaced
   (let ((s (symbol-name name))) (not (or (string-index s #\#) (string-prefix? "literal:" s)))))
+(define module-note #f)
 (define module-theirs '())               ; of the last expansion: what its libraries define, and its own items
+(define external-libraries '())           ; names, written, of the libraries that an object of the program has
+(define external-eval? #f)                ; and `eval' is in an object too: the program still tells it what it consists of
+(define theirs-elsewhere '())             ; what those libraries define: known here, compiled there
+(define (items-of names)                  ; the code of these libraries, as far as this program links it
+  (append-map (lambda (name) (let ((l (table-ref libraries name #f))) (if l (library-code l) '()))) names))
 (define module-items '())
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
@@ -345,10 +486,27 @@
 
 ;; The same for `tower -s', where the library does not contain our front end.
 (define (compile-r7rs-separate path)
+  (define notes (map object-note module-objects))
+  (if (pair? module-objects)
+      (begin
+        (set! external-libraries (append-map (lambda (note) (of-kind "l" note)) (filter (lambda (note) (member "object.g." (of-kind "m" note))) notes)))
+        (set! external-eval? (not no-eval?))
+        (set! shared-globals? #t)
+        (set! object-names (map (lambda (note) (string->symbol (car (of-kind "m" note)))) notes))))
+  (set! one-namespace? (or (pair? module-objects) (and wasm-with-modules? (not wasm?))))
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       (note-library-symbols! library)
-      (stage 'core (append literals program) (lambda (program) (compile-module library (then-exit (set-uncaught program))))))))
+      (if (pair? module-objects) (check-objects notes library program))
+      (if one-namespace? (set! assigned-elsewhere (redefinable module-theirs)))
+      ;; A program that modules are loaded into has all of its libraries, and every variable can be found by name.
+      (if wasm-with-modules?
+          (begin (set! keep-all? #t) (set! shared-globals? (not wasm?)) (set! optional-names '()) (set! kept-names (delete-duplicates (defined-names (append module-theirs program))))))
+      (stage 'core (append literals program)
+        (lambda (program)
+          (if wasm-with-modules?
+              (note-facts (library-mentions (append library module-theirs) (append library program) #t) (defined-names (append module-theirs program))))
+          (compile-module (append library (without-definitions (defined-again theirs-elsewhere) theirs-elsewhere)) (then-exit (if (pair? module-objects) program (set-uncaught program)))))))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
   (compile-library-items (r7rs-library (expand-library #t))))
@@ -411,6 +569,16 @@
             forms)
       forms))
 
+;; Is there a (declare (name)) at the top level?
+(define (declares? name forms)
+  (any (lambda (x) (and (pair? x) (list? x)
+                        (case (car x)
+                          ((declare) (member (list name) (cdr x)))
+                          ((begin) (declares? name (cdr x)))
+                          (else #f))))
+       forms))
+(define declared-bindings '())            ; which of standard-bindings and extended-bindings the file declares
+
 ;; Give the parts of the program to f, as core language: the library, definitions of
 ;; literals, the program with its own libraries; and names needed at run time.
 ;; What nobody uses of those libraries is not compiled: see `optional-names' in src/compile.scm.
@@ -430,26 +598,34 @@
     (set! gambit-program? (eq? compiler-language 'r7rs-gambit))
     (set! static-cells? gambit-program?)
     (let ((forms (if (list? source) source (gambit-imports (read-source-file path #f gambit-program?)))))
+      (set! block-declared? (and gambit-program? (declares? 'block forms)))
+      (set! declared-bindings (filter (lambda (name) (declares? name forms)) '(standard-bindings extended-bindings)))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (usual-libraries) main))
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main)) (evaluates? (and (not wasm-side-module) (uses-eval? items)))
+      (let* ((items (expand-program forms main)) (evaluates? (and (not (loadable-module?)) (or external-eval? (uses-eval? items))))
              (stubs? (and with-eval? no-eval? evaluates?))
-             (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
+             (eval-items (cond (external-eval? '())
+                               (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
                                ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
                                (else '()))))
-        (define theirs (split-clauses (at-run-time (reverse library-items))))
+        (define there (items-of external-libraries))
+        (define theirs
+          (begin (set! theirs-elsewhere (split-clauses (at-run-time (filter (lambda (i) (memq i there)) (reverse library-items)))))
+                 (split-clauses (at-run-time (remove (lambda (i) (memq i there)) (reverse library-items))))))
         (when (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'used) (set! makes-complex? #t))
         (note-program! main (append library-items items))
         ;; From here on, "evaluates" means that code made at run time may ask for anything.
         (if (and with-eval? no-eval?) (set! evaluates? #f))
         (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
-        (set! module-theirs theirs)
-        (when wasm-side-module
+        (set! module-theirs (append theirs-elsewhere theirs))
+        ;; The (gambit) object tells `eval' of its libraries itself: modules run before the program, which tells the rest.
+        (if (and (eq? object-part 'gambit) (not no-eval?)) (set! module-note (what-we-contain forms items theirs main)))
+        (when (loadable-module?)
           (set! module-items (split-clauses (at-run-time items))))
         (f (%with-static-types library)
            (reverse literal-items)

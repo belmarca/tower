@@ -1,10 +1,10 @@
-# The checks of a branch, on runners instead of one's own machine: git push fork HEAD:gambit-try-NAME. Each job builds Tower and does its part, all
+# The checks of a branch, on runners instead of one's own machine: git push fork HEAD:gambit-try-NAME, or gerbil-try-NAME. Each job builds Tower and does its part, all
 # at the same time. The whole library of Gerbil with its tests is gerbil.yml.
 name: try
 
 on:
   push:
-    branches: ["gambit-try-*"]
+    branches: ["gambit-try-*", "gerbil-try-*"]
 
 permissions:
   contents: read

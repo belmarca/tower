@@ -215,7 +215,9 @@
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
                           (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
-                          (if (and wasm? (or wasm-with-modules? wasm-side-module)) (expand-part "modules.scm") '())
+                          (if wasm?
+                              (if (or wasm-with-modules? wasm-side-module) (append (expand-part "modules.scm") (expand-part "modules-wasm.scm")) (expand-part "modules-none.scm"))
+                              (append (expand-part "modules.scm") (expand-part "modules-native.scm")))
                           (if (and wasm? wasm-cold-names) (expand-part "cold.scm") '())
                           (if (wasm-debug-file?) (expand-part "debugfile.scm") '())
                           (expand-part "wrappers.scm")
@@ -421,9 +423,12 @@
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) assigned-elsewhere)
-  (if wasm-side-module                       ; what the program has set up, it has: and of the literals only those that are still mentioned
+  (if shared-globals? (set-global-sets! (global-info '%uncaught) 1))   ; the program that is made of this, or loads it, does
+  (if (loadable-module?)                     ; what the program has set up, it has: and of the literals only those that are still mentioned
       (without-unused-literals (cdr (optimize-parts (linkable library) program kept-names optional)))
-      (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional))))
+      (if (pair? module-objects)
+          (without-unused-literals (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional)))
+          (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional)))))
 
 ;; What a module needs of the library, after all passes: they add calls of their own. Any mention of a name counts, which may be a few
 ;; more than are used.

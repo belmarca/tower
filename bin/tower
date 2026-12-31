@@ -89,8 +89,15 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage= gambit= wasm=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage= gambit= wasm= host= loadable=
 
+# What a module and the program that it is loaded into must agree on: Tower (compiler, library, runtime), the C compiler's kind, major version and
+# machine (they differ in how arguments are passed), the collector and the sanitizers.
+native_abi() {                 # ... and (gambit), whose definitions may be in a module's code
+    { cat "$root/build/version" "$root"/lib/gambit/*.s*; ${CC:-gcc} -dumpversion | cut -d. -f1; ${CC:-gcc} -dumpmachine; ${CC:-gcc} --version | grep -o clang | head -n 1
+      echo "$TOWER_GC"; case "$optimize $CFLAGS" in *-fsanitize*) echo sanitize ;; esac; } | sha256sum | cut -c 1-16
+}
+[ "$1" != --native-abi ] || { native_abi; exit; }
 [ "$1" != --link-options ] || { echo "$relocations $collect $LDFLAGS"; exit; }       # for src/run.scm
 
 fail() { echo "tower: $*" >&2; exit 64; }
@@ -125,6 +132,27 @@ choose_running_compiler() {
 }
 # What is made when it is first needed. An installed Tower (make install) has no Makefile: it has only what was installed.
 remake() { [ -f "$root/Makefile" ] || fail "this is an installed Tower, which does not have $1: use one in its source tree"; make -s -C "$root" "$1" >&2; }
+# For --gambit programs linked with modules, or that load them: (gambit) and what it uses, and `eval', each an object made once. $1: gambit or
+# eval; $2: --no-eval or nothing. The file is $made. As the library archive (--archive): written aside, renamed, and one at a time.
+gambit_object() {
+    place=$root/build
+    [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || { mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); }
+    key=$({ native_abi; echo "$optimize $CFLAGS"; cat "$root/build/version"; } | cksum | cut -d' ' -f1)
+    made=$place/tower-r7rs-$1${2#-}-$key.o
+    stale() { [ ! -f "$made" ] || { [ -f "$root/Makefile" ] && { [ "$compiler" -nt "$made" ] || [ -n "$(find "$root/lib" -name '*.s*' -newer "$made" | head -n 1)" ]; }; }; }
+    stale || return 0
+    [ -w "$place" ] || fail "cannot write $made; TOWER_CACHE=directory chooses another place"
+    if command -v flock >/dev/null; then exec 8>"$made.lock"; flock 8; fi
+    if stale; then
+        echo "tower: compiling ($1) for programs with modules, once" >&2
+        aside=$(mktemp -d "$made.XXXXXX") || fail "cannot write in $place"
+        : >"$aside/empty.scm"
+        OPT=$optimize "$compiler" "$aside/empty.scm" --gambit $2 "--$1-object" --native-abi "$(native_abi)" --library "$root/lib/" -o "$aside/o.o" &&
+            mv "$aside/o.o" "$made"
+        status=$?; rm -rf "$aside"; [ $status = 0 ] || exit $status
+    fi
+    if command -v flock >/dev/null; then exec 8>&-; fi
+}
 check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
 
 # Programs that are recorded run in a compiler of their own, made the first time; for R7RS it is another one.
@@ -443,6 +471,7 @@ case $1 in
         exec "$compiler" --library "$root/lib/" $strictly $safely "$command" "$@" ;;
 esac
 steps=                                  # is this for the exploration of schedules?
+objects=                                # of tower --loadable-module, a line each
 while [ $# -gt 0 ]; do
     case $1 in
         -o) [ $# -gt 1 ] || fail "-o needs the name of a file"
@@ -456,15 +485,23 @@ while [ $# -gt 0 ]; do
             options="$options $1 $2"; shift ;;
         --whole) whole=1 ;;
         --wasm) wasm=1 ;;
+        --with-modules) host=1; options="$options $1" ;;     # docs/MODULES.md
+        --loadable-module) loadable=1; options="$options $1" ;;
+        --cc-option) [ $# -gt 1 ] || fail "--cc-option needs an option of the C compiler"; define="$define $2"; shift ;;
+        --ld-option) [ $# -gt 1 ] || fail "--ld-option needs an option of the linker"; link="$link $2"; shift ;;
+        --base) [ -n "$loadable" ] && [ $# -gt 1 ] || fail "--base goes with --wasm, or after --loadable-module"; shift ;;   # a module fits any program
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
-        -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
+        *.o) if grep -aq "tower-object" "$1" 2>/dev/null; then objects="$objects$1
+"; else link="$link $1"; fi ;;
+        -[lL]*|*.a|*.so) link="$link $1" ;;
         --core|--r7rs|--tower) language=${1#--} ;;
         --gambit) gambit=1 ;;
         --gc=*) set_collector "${1#--gc=}" ;;
         --keep) [ $# -gt 1 ] || fail "--keep needs the name of a file"; options="$options --keep $2"; shift ;;
         --steps) steps=--steps; only_copying "tower explore" ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
+        *.c) if [ -n "$input" ]; then link="$link $1"; else input=$1; fi ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
             input=$1 ;;
     esac
@@ -495,6 +532,14 @@ if [ -n "$wasm" ]; then                 # the compiler writes the module itself;
     [ -w "$(dirname "$output")" ] || fail "cannot write in $(dirname "$output")"
     exec "$compiler" "$input" $options --library "$root/lib/" --wasm -o "$output"
 fi
+if [ -n "$loadable" ]; then             # a shared object for programs built --with-modules; LDFLAGS and -l, object files go into it
+    case $input in *.c) fail "--loadable-module compiles Scheme, not C" ;; esac
+    [ -z "$only_c$debug$steps$whole$host" ] && [ -n "$output" ] || fail "usage: tower --loadable-module module.scm -o file"
+    check_built
+    # -O3 as for a program's own code in one file: with -O2 its direct recursions are not unrolled (ack took 1.7 times as long)
+    export OPT="${OPT:--O3}" CFLAGS="$CFLAGS$define" LDFLAGS="$LDFLAGS$link"
+    exec "$compiler" "$input" $options --native-abi "$(native_abi)" --library "$root/lib/" -o "$output"
+fi
 if [ -n "$only_c" ]; then
     check_built
     exec "$compiler" "$input" $steps $options --library "$root/lib/" ${output:+-o "$output"}
@@ -505,8 +550,24 @@ output=${output:-a.out}
 case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; esac
 
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
+    # A program that modules are loaded into keeps all of the runtime and the library, and they can find it.
+    [ -z "$host" ] || { collect=-Wl,--export-dynamic; options="$options --native-abi $(native_abi)"; }
     export LIBRARY_OPT="$optimize" OPT="${OPT:--O3}" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
-    exec "$compiler" --library "$root/lib/" $options --separate "$input" "$output"
+    set --
+    if [ -n "$gambit" ] && [ -n "$objects$host" ]; then     # (gambit) is linked, not compiled: the same for all such programs
+        case " $options " in *" --no-eval "*) without=--no-eval ;; *) without= ;; esac
+        OPT=$LIBRARY_OPT; export CFLAGS="$LIBRARY_CFLAGS"
+        gambit_object eval "$without"; set -- --module-object "$made"
+        gambit_object gambit "$without"; set -- "$@" --module-object "$made"
+        export OPT="-O3" CFLAGS="$LIBRARY_CFLAGS$define"
+        [ -n "$host" ] || options="$options --native-abi $(native_abi)"
+    fi
+    old=$IFS; IFS='
+'
+    for o in $objects; do set -- "$@" --module-object "$o"; done
+    IFS=$old
+    [ -z "$objects" ] || [ -n "$gambit" ] || fail "objects of --loadable-module are linked with --gambit programs"
+    exec "$compiler" --library "$root/lib/" $options "$@" --separate "$input" "$output"
 fi
 
 temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
