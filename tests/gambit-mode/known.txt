@@ -10,4 +10,3 @@ read 211 a ; as 174: the car of [a b] is the name [...] in Gambit's default read
 read 212 (b) ; as 174: the cdr of [a b] is (b) for us, and (a b) for Gambit's default readtable
 read 267 (invalid-token 1 1) ; "#u8" and nothing after it is open-paren-expected in Gambit; the place is the same
 read 269 (datum-expected 1 7) ; a dot in a vector that the text ends in is improperly-placed-dot at the dot in Gambit
-read 272 (datum-expected 1 5) ; a dot with nothing before it: Gambit says incomplete-form-eof-reached at the list
