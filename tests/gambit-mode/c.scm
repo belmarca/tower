@@ -45,3 +45,10 @@
 ;; A program may include Gambit's own macros, which are procedures here.
 (include "~~lib/_gambit#.scm")
 (show 10 (fx+ 1 2))
+
+;; As std/ffi/pointer writes them: a pointer type where the type goes, with the C type as text.
+(c-declare "static ___SCMOBJ release_block(void *p) { free(p); return ___FIX(___NO_ERR); }")
+(define allocate (c-lambda (size_t) (pointer "void" (void*) "release_block") "___return(calloc(1, ___arg1));"))
+(define at-address (c-lambda (unsigned-int64) (pointer "void" (void*)) "___return((void *)(unsigned long)___arg1);"))
+(define address-of (c-lambda ((pointer "void" (void*))) unsigned-int64 "___return((unsigned long)___arg1);"))
+(show 11 (list (foreign? (allocate 8)) (foreign-tags (allocate 8)) (address-of (at-address 4096))))

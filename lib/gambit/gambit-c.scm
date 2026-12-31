@@ -138,7 +138,7 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
     (int16 . int16) (unsigned-int16 . uint16) (int32 . int32) (unsigned-int32 . uint32) (double . double) (float . float) (bool . bool) (void . void)))
 (define-for-syntax ffi-wide '((int64 . "int64_t") (unsigned-int64 . "uint64_t") (unsigned-long . "unsigned long")))      ; may need more than the 61 bits of a fixnum: two halves
 (define-for-syntax ffi-c
-  '((scheme-object . "word") (unsigned-int . "unsigned") (unsigned-long . "unsigned long") (int8 . "int8_t") (unsigned-int8 . "uint8_t") (int16 . "int16_t")
+  '((pointer . "void *") (scheme-object . "word") (unsigned-int . "unsigned") (unsigned-long . "unsigned long") (int8 . "int8_t") (unsigned-int8 . "uint8_t") (int16 . "int16_t")
     (unsigned-int16 . "uint16_t") (int32 . "int32_t") (unsigned-int32 . "uint32_t") (int64 . "int64_t") (unsigned-int64 . "uint64_t")))
 (define-for-syntax string-type? (r7:lambda (t) (memq t '(char-string UTF-8-string nonnull-char-string nonnull-UTF-8-string))))
 (define-for-syntax list-type? (r7:lambda (t) (memq t '(nonnull-UTF-8-string-list nonnull-char-string-list))))
@@ -187,6 +187,13 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
       (define given '())
       (define before "")
       (define plain #t)
+      ;; A pointer type written where the type goes: a result has a type of its own, a parameter takes any pointer.
+      (define written
+        (and (pair? result) (eq? (car result) 'pointer)
+             (let ((own (datum->syntax x (string->symbol (numbered "pointer " (ffi-next))))) (type (datum->syntax x result)))
+               (set! result (syntax->datum own))
+               (with-syntax ((own own) (type type)) #'(c-define-type own type)))))
+      (set! parameters (map (r7:lambda (t) (if (and (pair? t) (eq? (car t) 'pointer)) 'pointer t)) parameters))
       (define (add! . l) (set! formals (append formals l)))
       (let loop ((l parameters) (i 1))
         (when (pair? l)
@@ -233,6 +240,7 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
         (define host
           (with-syntax ((own own) (formals (datum->syntax x formals)) (type (datum->syntax x type)) (code code))
             #'(define-host (own . formals) type (c code))))
+        (if written (set! declarations (cons written declarations)))
         (if (and plain (not process))
             (append declarations (list host))
             (let ((call (with-syntax ((own own) ((part ...) given)) #'(own part ...))))
@@ -264,7 +272,7 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
          (cond ((assq n ffi-types) #'(begin))
                ((string? t) (set! ffi-types (cons (cons n (renamed t)) ffi-types)) #'(begin))
                (else
-                (let* ((base (cadr t)) (c (string-append (cond ((assq base ffi-types) => cdr) (else (symbol->string base))) "*"))
+                (let* ((base (cadr t)) (c (string-append (cond ((string? base) (renamed base)) ((assq base ffi-types) => cdr) (else (symbol->string base))) "*"))
                        (release (if (> (length t) 3) (renamed (cadddr t)) "___no_release")))
                   (set! ffi-types (cons (cons n c) ffi-types))
                   (with-syntax (((header ...) (ffi-header)) (ctext c) (free release) (tags (datum->syntax #'name (caddr t))) (register (datum->syntax #'name 'register-host-type!))
