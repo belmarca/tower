@@ -20,7 +20,6 @@
 (define allocating (make-table))         ; label -> does it, or what it calls, allocate? Then the end of the heap is one more parameter, and result
 (define (allocating? label) (table-ref allocating label #f))
 (define direct-size 30)                  ; operations at most. Larger ones gain nothing: GCC does not inline them, and they save more variables at each call
-(define direct-size-in-library 40)
 
 ;; Can x = s stop the function? can-fail?: because one of its tests fails, or a flonum needs a box; may-stop?: for want of space, too. This must say yes
 ;; for all operations for which the back end writes a way out: `emit-that' looks at that.
@@ -288,10 +287,6 @@
   (define (choose! l)
     (if (and (able? l) (not (direct-version l)))
         (begin (table-set! direct-table l 'inner) (for-each choose! (calls-of l)))))
-  (define (for-others? p)                ; programs get what is small of the library, which does not know what they call often
-    (define count 0)
-    (some-part? (lambda (t) (if (memq (car t) '(let do if)) (set! count (+ count 1))) #f) (able? (cadr p)))
-    (<= count direct-size-in-library))
   (define (arguments p extra) (+ (length (caddr p)) (min 1 (list-ref p 4)) extra))
   (set! direct-table (make-table)) (set! args-of-direct (make-table)) (set! allocating (make-table)) (set! calling-low (make-table)) (set! known-calls (make-table))
   (for-each (lambda (e) (apply note-library-direct! e)) (if for-module? (functions-of-library 'direct) '()))
@@ -313,7 +308,7 @@
   (for-each (lambda (p)
               (if (branches? (able? (cadr p)) (lambda (label) (reaches? label (cadr p) direct-calls)))
                   (begin (choose! (cadr p)) (table-set! direct-table (cadr p) 'entry)))
-              (if (and (divided?) (table-has? linked-names (cadr p)) (for-others? p)) (choose! (cadr p))))      ; for programs
+              (if (and (divided?) (table-has? linked-names (cadr p))) (choose! (cadr p))))      ; for programs
             procs)
   (set! able? direct-version))
 

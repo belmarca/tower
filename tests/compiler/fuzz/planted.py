@@ -129,17 +129,17 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '            p += OBJECT_WORDS(v);\n            continue;', '            p += HEADER_KIND(v) == KIND_FLONUM ? 1 : OBJECT_WORDS(v);\n            continue;', 'records'),
     # Of direct functions, and so found with --direct:
     ('late-frame', 'a direct function that stops does not leave its frame if there is nothing to save in it', 'src/direct.scm',
-     '{ LATE_FRAME(" n ", " back ");")', '{ if (" n ") LATE_FRAME(" n ", " back ");")', 'direct'),
+     '{ LATE_FRAME(" n ", " back ");")', '{ ") (if (> n 0) (emit "LATE_FRAME(" n ", " back ");"))', 'direct'),
     ('late-variable', 'a direct function that stops saves only the first variable in its frame', 'src/direct.scm',
-     '    (emit-saved "SAVED" saved)\n', '    (emit-saved "SAVED" (if (pair? saved) (list (car saved)) saved))\n', 'direct'),
+     '(emit-saved "SAVED" (map frame-word-c frame))', '(emit-saved "SAVED" (if (pair? frame) (list (frame-word-c (car frame))) (quote ())))', 'direct'),
     ('effects-twice', 'a direct function may stop after an effect, which then happens twice', 'src/direct.scm',
-     '(and dirty (may-stop? s))', '(and #f (may-stop? s))', 'direct'),
+     '(if (and dirty (first-may-stop?))', '(if (and #f (first-may-stop?))', 'direct'),
     ('calls-twice', 'a direct function that stops after a join repeats the calls before it', 'src/direct.scm',
-     '(if called? (in-segment (stop-at-label j params) after #f)', '(if #f #f', 'direct'),
+     "(if called? (list 'stopping (stop-at-label j params) next) next)", 'next', 'direct'),
     ('direct-space', 'a direct function asks for the space of one word, whatever it allocates', 'src/direct.scm',
-     '"    if (!HEAP_LEFT(" words "))', '"    if (!HEAP_LEFT(" 1 "))', 'direct'),
+     '"    if (!HEAP_LEFT(" (cadr s) "))', '"    if (!HEAP_LEFT(" 1 "))', 'direct'),
     ('returned-value', 'the value of the last call is lost when a direct function stops', 'runtime/c/control.c',
-     'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = value;', 'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = NIL;', 'direct'),
+     'sp[0] = CODE(rt_return_again);\n    SAVED(1) = value;', 'sp[0] = CODE(rt_return_again);\n    SAVED(1) = NIL;', 'direct'),
     # Leaves: hunted with tests/compiler/leaves.scm. Random programs rarely show these: 2 of 480 the first, none of 480 the second.
     ('leaf-effects-twice', 'a leaf may stop after an effect, which then happens twice', 'src/leaves.scm',
      '(and (not dirty) (or rare?', '(and #t (or rare?', 'leaves'),
@@ -348,7 +348,7 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'records':
         os.environ['TOWER_CHECK_TYPES'] = '1'       # programs check what places.scm says
     more = {'direct': ['--direct'], 'records': ['--records'], 'arithmetic': ['--arithmetic']}.get(mode, [])
-    mode = {'direct': 'gc', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
+    mode = {'direct': 'gc,stops-3', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',

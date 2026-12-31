@@ -124,7 +124,7 @@ first segment does not try it: a loop called by segments gains nothing.
 **Modules, the REPL, debuggers.** Direct functions call only what segments would jump to without looking
 at a variable: procedures of the same program or module that nobody assigns.
 
-- The library, compiled separately, says which of its procedures have a direct version (in the same list as its leaves; at most 40 operations), and
+- The library, compiled separately, says which of its procedures have a direct version (in the same list as its leaves), and
   those of programs call them.
 - A procedure of another module is called through its global variable, as before: its first segment tries its own direct version. A procedure that
   calls such a one has no direct version, unless the whole program is compiled at once (`tower --whole`).
@@ -320,8 +320,8 @@ use lists or parameters most: 0.930 +- 3.6%; primes 0.57, earley 0.85, mazefun 0
 
 With `TOWER_STOPS=1` in the environment of the compiler, and `-DSTOP_EVERY=n` in `CFLAGS`, each nth test that could stop a direct function does. With n = 1, 2, 3... every place where a function may
 stop is used, in any depth of the recursion, and the results must be those of the segments. The fuzzer does this for programs made at random (modes `stops-1` to `stops-31`, and
-`r7rs-stops`), with the heap checked and blocks of 32 KB. It has found, in code that was a day or months old: control that fell from a join's body into the code for stopping, so that effects were
-made twice; and a name that was used in a direct function after `cut` had dropped the segment.
+`r7rs-stops`), with the heap checked and blocks of 32 KB. It has found control that fell from a join's body into the code for stopping, so that effects were
+made twice, and a name that was used in a direct function after `cut` had dropped the segment.
 
 `TOWER_CALLS=1` writes into the C what keeps each procedure from being direct, and which call each frame is for.
 
@@ -384,7 +384,7 @@ Instructions of the program itself (tools/count-blocks), 66 programs (bench/real
 
 | | tak | fibfp | nqueens | fib | mperm | query | mazefun | takl | equal | ack | nboyer | sboyer | the 53 others |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| instructions | 0.41 | 0.76 | 0.77 | 0.77 | 0.81 | 0.96 | 0.97 | 0.97 | 0.97 | 1.01 | 1.01 | 1.01 | within 1% |
+| instructions | 0.41 | 0.76 | 0.77 | 0.77 | 0.81 | 0.96 | 0.97 | 0.97 | 0.97 | 1.012 | 1.015 | 1.015 | within 1% |
 | time | 0.41 | 0.78 | 0.76 | 0.71 | 0.86 | | | 1.01 | 0.89 | 1.11 | 1.06 | 0.98 | |
 
 (ntakl is as takl. Time: user time, the least of 7 interleaved runs, load 1 to 5; with a limit of 200 operations, which gives the same instructions for these.)
