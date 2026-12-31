@@ -274,6 +274,7 @@ In the order in which they happen. "Limit" is what keeps them from making the pr
 
 | What | Effect | Limit | Where |
 |:----|:---------|:-----|:----|
+| Jump threading | a jump with a constant to code that first tests it goes where the test leads | 30 operations copied | thread.scm |
 | Clean | a join used once goes to its use; a loop that never repeats is no loop | | improve.scm |
 | Peeling | the first turn of a loop over a fixed vector is separate, so its tests need not be repeated | 150 operations, innermost, no calls | improve.scm |
 | Types along paths | after `(pair? l)`, `car` tests nothing; a decided test drops an arm, whose facts then do not count (conditional constant propagation) | | improve.scm, facts.scm |

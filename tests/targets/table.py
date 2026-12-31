@@ -129,6 +129,7 @@ each("%flsqrt", "double", root, ones(FLONUMS + [4., 2., -4.]))
 each("%flfloor", "double", floor, ones(FLONUMS + [2.9, -2.9, -.1, two_to(52) - .5, -two_to(52) + .5]))
 each("%flonum", "double", lambda a: a, ones(FLONUMS), use="raw-%flonum")
 each("%promised-flonum", "double", lambda a: a, ones(FLONUMS))
+each("%any-order", "double", lambda a: a, ones(FLONUMS), use="raw-%any-order")
 each("%root?", "test", lambda r, a: r == r, [(root(a), a) for a in FLONUMS])        # r is the root of a: is it a number?
 def needed(a, name):
     if flonum(a): return a
@@ -270,7 +271,7 @@ also = {"spot-at", "spot-size", "cell", "cell-ref", "cell-set!"}
 definitions.append("(define sample (make-point 1 2))\n(define (%record?-point r) (%record? r (%record-word sample 0)))")
 macros += ["(define-macro (changed-%s v . l) `(begin (%s ,v ,@l) ,v))" % (op, op) for op in EFFECTS if EFFECTS[op] != "double"]
 macros += ["(define-macro (changed-%s v i x) `(begin (%s ,v ,i (%%promised-flonum ,x)) ,v))" % (op, op) for op in EFFECTS if EFFECTS[op] == "double"]
-macros += ["(define-macro (raw-%s . l) `(%s ,@(map (lambda (x) `(%%promised-flonum ,x)) l)))" % (op, op) for op in ("%flonum", "%flcomplex", "%flquotient-real", "%flquotient-imag", "%flmagnitude")]
+macros += ["(define-macro (raw-%s . l) `(%s ,@(map (lambda (x) `(%%promised-flonum ,x)) l)))" % (op, op) for op in ("%flonum", "%any-order", "%flcomplex", "%flquotient-real", "%flquotient-imag", "%flmagnitude")]
 macros += ["(define-macro (fixnums-%s a b) `(if (and (fixnum? ,a) (fixnum? ,b)) (%s ,a ,b) 'no-fixnums))" % (op, op) for op in ("%fx-sum-fits?", "%fx-difference-fits?", "%fx-product-fits?")]     # or they become others
 macros += ["(define-macro (changed-digit b i n) `(begin (%digit-set! ,b ,i ,n) (%digit-ref ,b ,i)))",
                 "(define-macro (changed-symbol s v) `(begin (set-symbol-value! ,s ,v) (symbol-value ,s)))", "(define-macro (changed-variable s v) `(begin (%set-variable! ,s ,v) (symbol-value ,s)))",
