@@ -70,8 +70,9 @@ Everything else marks: pairs, vectors, records, `RECORD_CAS`, also in loops that
 functions, which are made of the same operations. `(declare (not safe))` leaves out tests, never marks. In low-level code, `store-value!` marks and `store!` does not:
 `define-layout` takes the first for fields of type `value` ([LOWLEVEL.md](LOWLEVEL.md)). In C, change objects with `STORE`.
 
-**Constants need marks**, too. Hardly any program changes one. So the collector looks if there is a mark among the constants of a module, and if so,
-scans all of them, then and from now on, as there are strings among them.
+**Constants need marks**, too. A collection looks at each page of 4 KB of them that has one, takes the mark away, and notes if something there refers to the heap: if so, a collection of
+everything looks at the page again, else none does. (A constant may share its mark with a card of an old block. Then the mark stays until that card is scanned, a little later.) See "Constants" in
+[RUNTIME.md](RUNTIME.md#collection).
 
 ## When everything is collected
 
@@ -98,8 +99,8 @@ Recording and replaying have only the copying collector: `tower record --gc=gene
 ## How it is tested
 
 `tests/generational/run.sh` runs the suites of the other collector, as they are, in a copy of our tree where everything is for this one; `make check` those with threads, `make check-long` all. With `-DCHECK_HEAP`
-each collection first verifies for every word of every old object, and of every constant, that its card is marked if it points to something new. A store that the compiler gives no mark is verified at once.
-`tests/threads/old.scm` changes old objects of all kinds, in every way there is, in several threads, and knows what each must hold.
+each collection first verifies for every word of every old object that its card is marked if it points to something new, and for every constant that refers to the heap that the collection will look at it. A store that the compiler gives no mark is verified at once.
+`tests/threads/old.scm` changes old objects of all kinds, in every way there is, in several threads, and knows what each must hold; `tests/threads/constants.scm` does it with constants, for both collectors.
 
 ## Measurements
 

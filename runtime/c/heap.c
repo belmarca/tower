@@ -21,7 +21,10 @@
 ** in `if (GENERATIONS ...)`, or in a section of its own, and gcc leaves it out of the usual collector.
 */
 #define _GNU_SOURCE
+#include <errno.h>
+#include <signal.h>
 #include <sys/mman.h>
+#include <ucontext.h>
 #include <unistd.h>
 #include "runtime.h"
 
@@ -41,6 +44,8 @@ enum { GENERATIONS = 0 };
 #endif
 
 enum { FREE, SMALL, LARGE, MORE, STILL };                   /* STILL: see `copy_still` */
+
+#define ALWAYS_INLINE  inline __attribute__((always_inline))        /* gcc finds some of the procedures below too large for that */
 
 static struct {
     unsigned char use;                                      /* FREE... */
@@ -64,6 +69,7 @@ static unsigned char *fate;                                 /* for block 0 on */
 #define FATE_OF(w)    (fates[(word)(w) >> BLOCK_SHIFT])     /* w: a pointer, with its tag or without */
 
 static word  *heap;                                         /* address of block 0 */
+static size_t page_words;                                   /* of the system: see `struct constants` */
 static size_t blocks_used, blocks_limit;                    /* collect when used reaches limit */
 #ifdef GENERATIONAL
 static size_t all_limit;                                    /* collect everything, not only new objects, when used reaches this */
@@ -143,6 +149,8 @@ void heap_init(void)
     size_t least = ((size_t)4 << 20) / BLOCK_BYTES;         /* the report of an error takes that much */
     spare = most_blocks / 32 > least ? most_blocks / 32 : least;
     enough = may_survive();
+    page_words = sysconf(_SC_PAGESIZE) / sizeof(word);
+    add_constants(__start_tower_data, __stop_tower_data);
 }
 
 /* ---- Cards, with GENERATIONS ---------------------------------------------------- */
@@ -193,14 +201,6 @@ static size_t marked_card(const unsigned char *c, size_t i, size_t n)
         if (i < n && c[i]) break;
     }
     return i;
-}
-
-/* Any marked one between these places, wherever they are? */
-static int written_between(word *start, word *end)
-{
-    if (start >= end) return 0;
-    for (word *p = start; p < end; p += CARD_WORDS) if (card[CARD_NUMBER(p)]) return 1;
-    return card[CARD_NUMBER(end - 1)];
 }
 #endif
 
@@ -263,6 +263,165 @@ void add_root(word *place)
     if (!roots) fatal("out of memory");
     roots[root_count++] = place;
 }
+
+
+/* ---- Constants ------------------------------------------------------------------- */
+
+/*
+** The pairs and vectors that are written in a program can be changed, and then they may refer to the heap. But hardly any program does that, and
+** a large one has megabytes of them. So a collection looks only at the pages that somebody has written.
+**
+** The copying collector has no marks. So the system tells it: after a collection that has found nothing in a page, nobody may write there. The first who does
+** gets a SIGSEGV, whose handler notes the page and allows it, and goes on: that takes some 3 microseconds, once. To look at a page takes a
+** tenth of one. So if nobody writes there for WRITTEN_FOR collections, it is protected again: never more than twice the work of who knew
+** in advance what will be written. Nothing happens before the first collection, and most programs end before that. (Appel and Li, "Virtual
+** Memory Primitives for User Programs", 1991; Boehm, Demers and Shenker, "Mostly Parallel Garbage Collection", 1991, find so
+** what has changed in the heap.) The system itself does not interrupt anybody, but refuses to write there. It never has to: strings and other raw data
+** are not among these constants. Nor are the global variables, which every collection looks at.
+**
+** What shares a page with other data of the program cannot be protected, and is looked at each time.
+**
+** With GENERATIONS there are the marks of STORE. A page without one is left out, unless everything moves, and it refers to something.
+*/
+struct constants {
+    struct constants *next;
+    word *start, *end;
+    word *first;                                            /* where the page begins that `start` is in */
+    size_t pages;
+    unsigned char state[];                                  /* for each page. Copying: 0 if it is protected, else for how many more collections it is not.
+                                                            ** With GENERATIONS: does it refer to the heap? */
+};
+static struct constants *all_constants;
+static size_t pages_read;                                   /* by all collections: for the statistics */
+#define PAGE_BYTES   (page_words * sizeof(word))
+#define WRITTEN_FOR  32
+
+static word *page_start(struct constants *c, size_t i) { word *p = c->first + i * page_words; return p < c->start ? c->start : p; }
+static word *page_end(struct constants *c, size_t i) { word *p = c->first + (i + 1) * page_words; return p > c->end ? c->end : p; }
+
+/* The program's own, and those of each module when it is loaded. They refer to nothing in the heap yet. */
+void add_constants(word *start, word *end)
+{
+    if (start >= end) return;
+    word *first = (word *)((uintptr_t)start & ~(uintptr_t)(PAGE_BYTES - 1));
+    size_t pages = ((end - first) + page_words - 1) / page_words;
+    struct constants *c = malloc(sizeof *c + pages);
+    if (!c) fatal("out of memory");
+    *c = (struct constants){ .start = start, .end = end, .first = first, .pages = pages };
+    memset(c->state, !GENERATIONS, pages);
+    pthread_mutex_lock(&heap_lock);
+    c->next = all_constants;
+    __atomic_store_n(&all_constants, c, __ATOMIC_RELEASE);  /* `written_to` may be looking */
+    pthread_mutex_unlock(&heap_lock);
+}
+
+/*
+** Is there a pointer into the heap, or something that looks like one? Then we look again, word by word. An address less the start of the heap has
+** nothing from bit HEAP_BITS on: so that less 1 is negative, only then. Two words at a time, 0.1 microseconds for a page; a loop
+** that compares each word, as gcc compiles it, takes three times as long.
+*/
+#define HEAP_BITS  __builtin_ctzl(HEAP_BLOCKS * BLOCK_BYTES)
+static ALWAYS_INLINE int refers_to_heap(const word *p, const word *end)
+{
+    typedef word two __attribute__((vector_size(16), aligned(8), may_alias));
+    two found = { 0, 0 };
+    word first = (word)heap, one = 0;
+    for (; end - p >= 4; p += 4)
+        found |= (((*(const two *)p - first) >> HEAP_BITS) - 1) | (((*(const two *)(p + 2) - first) >> HEAP_BITS) - 1);
+    for (; p < end; p++) one |= ((*p - first) >> HEAP_BITS) - 1;
+    return (found[0] | found[1] | one) >> 63;
+}
+
+#ifdef GENERATIONAL
+/* Is there a mark? Take it away, unless it may be meant for an old object, whose card has the same number: `scan_cards` comes later. */
+static int is_marked(struct constants *c, size_t i, int take)
+{
+    int marked = 0;
+    for (word *p = page_start(c, i), *end = page_end(c, i); p < end; p = (word *)(((uintptr_t)p | (CARD_WORDS * sizeof(word) - 1)) + 1)) {
+        size_t n = CARD_NUMBER(p), b = (n - CARD_NUMBER(heap)) % CARDS / BLOCK_CARDS;
+        if (!card[n]) continue;
+        marked = 1;
+        if (take && (b >= HEAP_BLOCKS || block[b].use == FREE || !block[b].old)) card[n] = 0;
+    }
+    return marked;
+}
+#ifdef CHECK_HEAP
+static int is_written(struct constants *c, size_t i) { return c->state[i] || is_marked(c, i, 0); }
+#endif
+static int must_scan(struct constants *c, size_t i) { return is_marked(c, i, 1) || (everything && c->state[i]); }
+static int scanned(struct constants *c, size_t i, int refers) { c->state[i] = refers; return 0; }
+static void protect_constants(struct constants *c, word *start, word *end) { (void)c, (void)start, (void)end; }
+static void keep_handler(void) {}
+#else
+#ifdef CHECK_HEAP
+static int is_written(struct constants *c, size_t i) { return c->state[i]; }
+#endif
+static int must_scan(struct constants *c, size_t i) { return c->state[i]; }
+
+/* Shall it be protected now? */
+static int scanned(struct constants *c, size_t i, int refers)
+{
+    int whole = page_end(c, i) - page_start(c, i) == (ptrdiff_t)page_words;
+    if (refers || !whole) { c->state[i] = WRITTEN_FOR; return 0; }
+    return --c->state[i] == 0;
+}
+
+struct sigaction segv_action;                               /* for a SIGSEGV that has nothing to do with this */
+
+/* Somebody writes to a protected page. (Two at the same time: that does no harm.) */
+void written_to(int signal, siginfo_t *info, void *context)
+{
+    int before = errno, ours = info->si_code == SEGV_ACCERR;
+#if defined __x86_64__ && defined REG_ERR
+    if (!(((ucontext_t *)context)->uc_mcontext.gregs[REG_ERR] & 2)) ours = 0;      /* not a write: that would happen again for ever */
+#endif
+    (void)context;
+    word *p = info->si_addr;
+    for (struct constants *c = ours ? __atomic_load_n(&all_constants, __ATOMIC_ACQUIRE) : NULL; c; c = c->next) {
+        if (p < c->start || p >= c->end) continue;
+        size_t i = (p - c->first) / page_words;
+        __atomic_store_n(&c->state[i], WRITTEN_FOR, __ATOMIC_RELAXED);
+        if (mprotect(c->first + i * page_words, PAGE_BYTES, PROT_READ | PROT_WRITE)) {
+            /* The system has no room for one more range of addresses: then all of it, which needs fewer. */
+            for (i = 0; i < c->pages; i++) __atomic_store_n(&c->state[i], WRITTEN_FOR, __ATOMIC_RELAXED);
+            if (mprotect(c->first, c->pages * PAGE_BYTES, PROT_READ | PROT_WRITE)) break;
+        }
+        errno = before;
+        return;
+    }
+    sigaction(signal, &segv_action, NULL);                  /* as without us: when we return, it happens again */
+    if (info->si_code <= 0) raise(signal);                  /* unless somebody has sent it */
+    errno = before;
+}
+
+#ifdef __SANITIZE_THREAD__
+static int may_protect;                                     /* no: it stores what is atomic itself, holds locks then, and the handler would wait for them */
+#else
+static int may_protect = 1;                                 /* 2: and our handler is there */
+#endif
+
+static void protect_constants(struct constants *c, word *start, word *end)
+{
+    if (may_protect == 1) {
+        struct sigaction action = { .sa_sigaction = written_to, .sa_flags = SA_SIGINFO | SA_ONSTACK };
+        may_protect = sigaction(SIGSEGV, NULL, &segv_action) || sigaction(SIGSEGV, &action, NULL) ? 0 : 2;
+    }
+    if (!may_protect || mprotect(start, (end - start) * sizeof(word), PROT_READ))
+        memset(&c->state[(start - c->first) / page_words], WRITTEN_FOR, (end - start) / page_words);
+}
+
+/* At each collection: if somebody else, as a library in C, handles SIGSEGV now, we do without. */
+static void keep_handler(void)
+{
+    struct sigaction now;
+    if (may_protect < 2 || (!sigaction(SIGSEGV, NULL, &now) && now.sa_sigaction == written_to)) return;
+    may_protect = 0;
+    for (struct constants *c = all_constants; c; c = c->next) {
+        mprotect(c->first, c->pages * PAGE_BYTES, PROT_READ | PROT_WRITE);
+        memset(c->state, WRITTEN_FOR, c->pages);
+    }
+}
+#endif
 
 
 /* ---- The collector ------------------------------------------------------------------ */
@@ -377,8 +536,6 @@ static void change_block(struct worker *w, size_t n)
 #endif
 }
 
-/* gcc finds the following too large to put into `scan`. */
-#define ALWAYS_INLINE  inline __attribute__((always_inline))
 
 /*
 ** Where we copy to: the fields of the worker, in registers while we scan. Whoever may change block writes them
@@ -853,18 +1010,6 @@ void check_unmarked(word *place, word v, const char *segment)
     fprintf(stderr, "%s: a store of %lx into an old object, or a constant, without a mark\n", segment, (long)v);
     abort();
 }
-
-/* Constants need marks, as objects do. The values of symbols, global variables, need none. */
-static void check_static(word *p, word *end)
-{
-    while (p < end) {
-        size_t n = IS_HEADER(*p) ? OBJECT_WORDS(*p) : PAIR_WORDS;
-        if (!HEADER_IS_RAW(*p) && !(IS_HEADER(*p) && HEADER_KIND(*p) == KIND_SYMBOL))
-            for (size_t j = 0; j < n && p + j < end; j++)
-                if (is_missed(p + j, p[j])) fprintf(stderr, "heap check: a constant points to something new, without a mark, in word %p\n", (void *)(p + j)), abort();
-        p += n;
-    }
-}
 #endif
 
 static void check_word(const char *when, word *at, word w)
@@ -899,6 +1044,19 @@ static void check_objects(const char *when, int pass, word *p, word *end)
     }
 }
 
+/* No page that a collection leaves out may refer to the heap. */
+static void check_constants(const char *when, struct constants *c)
+{
+    for (size_t i = 0; i < c->pages; i++) {
+        int seen = is_written(c, i);
+        for (word *p = page_start(c, i); p < page_end(c, i); p++) {
+            if (HEADER_IS_RAW(*p)) fprintf(stderr, "heap check: raw data among the pairs and vectors of the program, in word %p\n", (void *)p), abort();
+            if (!seen && IN_HEAP(*p)) fprintf(stderr, "heap check: a constant refers to the heap, and nobody has seen that, in word %p\n", (void *)p), abort();
+            check_word(when, p, *p);
+        }
+    }
+}
+
 static void check_heap(const char *when)
 {
     size_t bytes = HEAP_BLOCKS * BLOCK_WORDS / 8;
@@ -916,10 +1074,7 @@ static void check_heap(const char *when)
     for (int i = 0; i < processor_count; i++)
         for (word *p = processors[i]->sp; p < processors[i]->high; p++) check_word(when, p, *p);
     for (size_t i = 0; i < root_count; i++) check_word(when, roots[i], *roots[i]);
-#ifdef GENERATIONAL
-    check_static(__start_tower_data, __stop_tower_data);
-    visit_modules(check_static);
-#endif
+    for (struct constants *c = all_constants; c; c = c->next) check_constants(when, c);
 }
 #else
 #define check_heap(when)  ((void)0)
@@ -935,19 +1090,30 @@ static void forward_place(word *place)
     word v = forward(&worker, *place);
     if (v != *place) *place = v;
 }
-static void scan_static(word *start, word *end)
-{
-    if (alone) scan_alone(&worker, start, end); else scan_with_others(&worker, start, end);
-}
 
-#ifdef GENERATIONAL
-/*
-** Constants can point to new objects only if somebody has stored something in them, and that is rare. Then there is a
-** mark, which stays: it says to look at all of them, as strings may be among them. (It disappears
-** only with the mark of a card of the heap that has the same number, in a collection: so we come before that.)
-*/
-static void scan_written(word *start, word *end) { if (written_between(start, end)) scan_static(start, end); }
-#endif
+/* Constants that refer to the heap: only what has been written, see above. */
+static void scan_constants(struct constants *c)
+{
+    word *quiet = NULL;                                     /* the first of the pages just before this one that shall be protected */
+    for (size_t i = 0; i < c->pages; i++) {
+        word *start = page_start(c, i), *end = page_end(c, i);
+        int protect = 0;
+        if (must_scan(c, i)) {
+            int refers = 0;
+            pages_read++;
+            for (word *p = start, *next; p < end; p = next) {
+                next = end - p < 64 ? end : p + 64;
+                if (!refers_to_heap(p, next)) continue;
+                refers = 1;
+                scan_with_others(&worker, p, next);         /* also if we are alone: it leaves the last objects in the queue */
+            }
+            protect = scanned(c, i, refers);
+        }
+        if (protect && !quiet) quiet = start;
+        if (!protect && quiet) protect_constants(c, quiet, start), quiet = NULL;
+    }
+    if (quiet) protect_constants(c, quiet, page_end(c, c->pages - 1));
+}
 
 /* When everything reachable has been copied: the new value of object v, or 0 if it was not reached. */
 static word survivor(word v)
@@ -1027,16 +1193,10 @@ static void collect(struct processor *P, int nobody_helps)
     for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     host_visit_roots(forward_place);
-#ifdef GENERATIONAL
-    if (!everything) {
-        visit_module_values(forward_place);                 /* first: some are among the data, and then nothing may wait for them in `scan_words` */
-        scan_written(__start_tower_data, __stop_tower_data);
-        visit_modules(scan_written);
-    } else
-#endif
-    scan_static(__start_tower_data, __stop_tower_data);
     for (word *s = __start_tower_symbols; s < __stop_tower_symbols; s += 1 + SYMBOL_FIELDS) forward_place(s + 1);     /* the value */
-    if (everything) visit_modules(scan_static);
+    visit_module_values(forward_place);
+    keep_handler();
+    for (struct constants *c = all_constants; c; c = c->next) scan_constants(c);
 
     /* Let the others help. */
     working = 1;
@@ -1241,9 +1401,9 @@ static word pause_clock(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CP
 void print_statistics(void)
 {
     fprintf(stderr, "collections: %zu, %.1f ms (longest %.2f ms, waiting for others to stop %.1f ms); "
-            "copied %zu MB; at most %zu MB in use; %d processors\n",
+            "copied %zu MB; at most %zu MB in use; %d processors; %zu pages of constants read\n",
             statistics.collections, statistics.collecting / 1e6, statistics.longest / 1e6, statistics.stopping / 1e6,
-            MEGABYTES_COPIED, statistics.most_blocks * BLOCK_BYTES >> 20, processor_count);
+            MEGABYTES_COPIED, statistics.most_blocks * BLOCK_BYTES >> 20, processor_count, pages_read);
 #ifdef GENERATIONAL
     fprintf(stderr, "generations: %zu of the collections were of everything\n", all_collections);
 #endif

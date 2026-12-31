@@ -129,6 +129,34 @@ frames that have been returned to, nor what only they refer to: it puts what is 
 loop over a lazy structure could keep all of it alive, if the first collection had come in the middle of making a part of it. A stack of more than half a block,
 and those of threads that wait, are left as they are.
 
+**Constants** cost nothing unless they are changed. A program can change the pairs and vectors that are quoted in it, and then they may refer to the heap; but hardly any does it, and
+a large one has megabytes of them. (Strings and numbers are elsewhere, as they refer to nothing.) So a collection looks only at the pages of them that have been written (heap.c, `struct constants`).
+The generational collector has marks for that. For the copying one, a store does not say anything, and shall not: so after a collection that has found nothing in a page, the page is protected (`mprotect`). The first store there
+is a SIGSEGV, whose handler notes the page, makes it writable and goes on. That takes some 3 microseconds; to look at a page takes 0.1. Therefore a page that has been written is protected again
+only after 32 collections in which nothing in it referred to the heap: with that, no program does more than about twice the work of one that knows in advance what will be written. Nothing at all happens
+before the first collection. (After Appel and Li, 1991, and Boehm, Demers and Shenker, 1991.)
+
+Before → now, one processor, 60 million pairs made and some 180 collections, in ms: processor time of the whole program, and of the collector, the least of 9 runs by turns (load 10 to 17 of 16). The constant is a
+vector of 1200 pages.
+
+| | copying, all | its collector | generational, all | its collector |
+|---|--:|--:|--:|--:|
+| never written | 143 → 70 | 78 → 3 | 72 → 72 | 5 → 3 |
+| a number stored in each page, once | 149 → 89 | 79 → 10 | 78 → 76 | 6 → 3 |
+| a new pair stored in each page, once | 182 → 160 | 98 → 65 | 177 → 88 | 86 → 6 |
+| a number stored in each page, in every third round | 160 → 167 | 85 → 49 | 81 → 81 | 5 → 4 |
+| the same in every 33rd round | 147 → 113 | 78 → 25 | 75 → 75 | 5 → 3 |
+
+100,000 quoted lists in a program that makes 40 million pairs: 77 → 2.7 ms in the collector; none: 1.3 → 1.4.
+
+What to know about it: up to two pages for each module, at the ends of its constants, share a page with something else and are looked at each time. gdb stops at such a SIGSEGV: `handle SIGSEGV nostop noprint`.
+If a library in C sets its own handler for SIGSEGV, the next collection sees that, makes everything writable, and from then on all constants are scanned as before; a constant changed between the two is an error of that
+library's handler. A mistake in C is reported as always. The system itself would refuse to write into a protected page, but it is never asked to: it writes only into strings. The thread sanitizer cannot work with it, and then nothing
+is protected.
+
+Rejected: *to wait longer* for the next collection if there are many constants (Drew Crampsie found the problem so, and this made it four times smaller): each collection still reads all of them. *A test in each store*, whether the place is in
+the heap: four instructions in every store of every program, more than a mark. *To ask the compiler which constants can change*: any `set-car!` may get any pair.
+
 These things make copying fast (`scan_words` and `copy_list` in heap.c):
 
 - *Lists stay in order.* After a pair comes the pair in its cdr. Programs find the next pair next to the last one, and so does
@@ -216,10 +244,10 @@ those already there; one that is new is used as it is. So compiled and evaluated
 pairs and vectors, and the values of its symbols, become part of what the collector scans.
 
 The static data of a program or a module is in several arrays, so that a collection looks only at what can have changed: `data` has
-pairs and vectors, all of which it scans, `symbols` the symbols, of which it scans the values, `names` strings and numbers, and
+pairs and vectors, of which it scans the pages that have been changed, `symbols` the symbols, of which it scans the values, `names` strings and numbers, and
 `info`, a constant, the descriptions of procedures, which it never looks at. For that reason `procedure-source` returns a copy.
 (Modules had all of it in one array until 30 December, and each collection read all of it: 4 MB in a small program with a large library, 12 MB in Gerbil's HTTP server, while a few hundred KB were
-alive. Of six benchmarks of Gerbil, the three that allocate much take 12, 19 and 23% less time without that, the others the same. In such a small program 1 MB is left to be read.)
+alive. Of six benchmarks of Gerbil, the three that allocate much take 12, 19 and 23% less time without that, the others the same. Of the 1 MB of pairs and vectors that was left to be read in such a program, only what has been changed is read now: see *Constants* above.)
 
 Modules ([MODULES.md](MODULES.md)) are the same thing. A shared object can contain several, and an executable, too:
 the program made from the library then ends by linking the modules it finds in its table `linked_modules`, and running
