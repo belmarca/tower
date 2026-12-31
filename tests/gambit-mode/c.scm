@@ -38,3 +38,7 @@
 ;; As std/ffi asks for constants: without arguments, while the module is loaded.
 (define size (##c-code "___RESULT = ___FIX(sizeof(int));"))
 (show 8 (list size ((lambda () (##c-code "___RESULT = ___FIX(3);")))))
+;; std/ffi takes a foreign object or the bytes of a bytevector for a pointer, and asks which it has.
+(c-declare "static int is_foreign(___SCMOBJ o) { return ___HD_SUBTYPE(___SUBTYPED_HEADER(o)) == ___sFOREIGN; }")
+(define foreign-argument (c-lambda (scheme-object) int "___return(is_foreign(___arg1));"))
+(show 9 (list (foreign-argument (new-cell)) (foreign-argument (make-u8vector 2 0)) (foreign-argument (make-string 1))))

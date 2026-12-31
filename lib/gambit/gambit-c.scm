@@ -25,6 +25,10 @@ typedef double ___F64;
 #define ___F64BOX(x) (x)          /* the procedure has a result of type double then */
 #define ___FOREIGN_PTR_FIELD(w) ((void *)UNFIX(IS_FIXNUM(w) ? (w) : RECORD_REF(w, 1)))      /* a number is the address itself */
 #define ___FAL FALSE
+/* A foreign object is a record whose type descriptor is of type #t, see lib/host.scm. Of the subtypes of Gambit's objects only that one is told apart. */
+#define ___sFOREIGN 18
+#define ___SUBTYPED_HEADER(w) (w)
+#define ___HD_SUBTYPE(w) (IS_RECORD(w) && IS_RECORD(RECORD_TYPE(w)) && RECORD_TYPE(RECORD_TYPE(w)) == TRUE ? ___sFOREIGN : 0)
 #define ___TRU TRUE
 #define ___VOID VOID
 #define ___CHR(c) ((word)(c) << 8 | CHAR_BYTE)
