@@ -695,7 +695,8 @@
                 (let ((path (source-path (text->utf8 name) (place-of (list x)))))
                   (if (not (there? path)) (r7rs-error (string-append "there is no file " path ":") x))
                   (read-source-file path fold? (member (let ((place (place-of (list x)))) (if place (car place) source-file)) gambit-paths))))
-              names))
+              ;; Gambit's own macros, which some programs include, are procedures here.
+              (if gambit-program? (filter (lambda (name) (not (string=? (text->utf8 name) "~~lib/_gambit#.scm"))) names) names)))
 (define (include-forms fold?)            ; they stand where the word `include' does
   (lambda (x)
     (check-form (list? x) x)

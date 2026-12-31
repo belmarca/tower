@@ -42,3 +42,6 @@
 (c-declare "static int is_foreign(___SCMOBJ o) { return ___HD_SUBTYPE(___SUBTYPED_HEADER(o)) == ___sFOREIGN; }")
 (define foreign-argument (c-lambda (scheme-object) int "___return(is_foreign(___arg1));"))
 (show 9 (list (foreign-argument (new-cell)) (foreign-argument (make-u8vector 2 0)) (foreign-argument (make-string 1))))
+;; A program may include Gambit's own macros, which are procedures here.
+(include "~~lib/_gambit#.scm")
+(show 10 (fx+ 1 2))
