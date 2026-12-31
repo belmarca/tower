@@ -334,5 +334,5 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
     (set! ffi-module (+ ffi-module 1))
     (set! ffi-renamed '())
     (syntax-case x ()
-      ((_ number) (set! ffi-count (* 100000 (syntax->datum #'number)))))
+      ((_ number) (if (< ffi-count 100000) (set! ffi-count (* 100000 (syntax->datum #'number))))))
     #'(begin)))

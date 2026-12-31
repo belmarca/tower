@@ -717,7 +717,7 @@
 (define gambit-paths '())                ; the files that were read as Gambit reads: the program, and what it includes
 ;; What a file written for Gambit says as a whole. Where it has (declare (not safe)), its for-each is Gambit's that checks nothing: it ends at
 ;; whatever is not a pair. Renamed in place, which keeps the positions.
-(define (gambit-file path forms)
+(define (gambit-file forms)
   (define (walk x f) (if (pair? x) (begin (f x) (walk (car x) f) (walk (cdr x) f))))
   (define unsafe? #f)
   (define c? #f)
@@ -727,12 +727,11 @@
   (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each"))))))
   ;; A file with C: what its static functions and macros are called holds only in it, see lib/gambit/gambit-c.scm.
   ;; The names that c-lambda gives are numbered from a place of the file's own: modules that are compiled each by itself must not meet.
-  (if c? (cons (list (string->symbol "##c-module") (file-number path)) forms) forms))
-(define (file-number path)               ; of the name of the file, without directories
-  (let loop ((i (- (string-length path) 1)) (number 0) (weight 1))
-    (if (or (< i 0) (char=? (string-ref path i) #\/))
-        number
-        (loop (- i 1) (remainder (+ number (* weight (char->integer (string-ref path i)))) 1000000007) (remainder (* weight 131) 1000000007)))))
+  (if c? (cons (list (string->symbol "##c-module") (file-number forms)) forms) forms))
+(define (file-number forms)              ; of what the file says: files of the same name in two directories differ
+  (let* ((text (with-output-to-string (lambda () (write forms)))) (n (string-length text)))
+    (let loop ((i 0) (number 1))
+      (if (= i n) number (loop (+ i 1) (remainder (+ (* number 131) (char->integer (string-ref text i))) 1000000007))))))
 (define (read-source-file path fold? . gambit)
   (let* ((gambit? (and (pair? gambit) (car gambit) #t))
          (port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
@@ -744,7 +743,7 @@
     (let loop ((forms '()))
       (if (%r7-more? reader)
           (loop (cons (%read-next reader) forms))
-          (begin (close-input-port port) (let ((forms (reverse forms))) (if gambit? (gambit-file path forms) forms)))))))
+          (begin (close-input-port port) (let ((forms (reverse forms))) (if gambit? (gambit-file forms) forms)))))))
 
 ;; 4.3.3: like `error', so these are the message and the irritants. The message starts with the place of the macro use.
 (define-r7rs-macro 'syntax-error

@@ -5,7 +5,7 @@ cd "$(dirname "$0")" || exit 1
 here=$(pwd); tower=$(cd ../.. && pwd)/bin/tower
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp native/* "$tmp"; cd "$tmp" || exit 1
+cp -r native/* "$tmp"; cd "$tmp" || exit 1
 fail() { echo "native modules: FAILED: $*"; exit 1; }
 quiet() { "$@" >log 2>&1 || { cat log; fail "$*"; }; }
 module() { out=$1; shift; quiet "$tower" --loadable-module "$out.scm" -o "$out.so" "$@"; rm "$out.scm"; }
@@ -20,6 +20,7 @@ cp fits.so fits.good; LC_ALL=C sed 's/tower-abi:./tower-abi:!/' fits.good >other
 cmp -s fits.good other.so && fail "the note of a module has no tower-abi"
 quiet "$tower" --gambit --loadable-module loaded.scm -o loaded.so --cc-option -DUNUSED=1; rm loaded.scm
 quiet "$tower" --gambit --loadable-module assigned.scm -o assigned.so; rm assigned.scm
+for m in a/z b/z; do module $m --gambit; done
 OPT=-O1 quiet "$tower" --gambit --with-modules gambit.scm -o gambit     # all of (gambit): -O1, or gcc takes over 3 GB
 # Linked into an executable, with the (gambit) object; block.scm declares (block): as Gambit, what it defines is its own
 for m in block order; do quiet "$tower" --gambit --loadable-module $m.scm -o $m.o; rm $m.scm; done

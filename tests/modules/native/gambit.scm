@@ -6,3 +6,10 @@
 (set! reverse! (lambda (l) l))
 (load "assigned.so")
 (display (backwards)) (newline)
+;; Files of the same name in two directories, included and loaded: each c-lambda is its own
+(include "a/y.scm")
+(include "b/y.scm")
+(write (list (foreign-tags (make-a)) (foreign-tags (make-b)))) (newline)
+(load "a/z.so")
+(load "b/z.so")
+(write (list (from-a 1) (from-b 1))) (newline)
