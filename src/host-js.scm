@@ -445,7 +445,11 @@
 ;; frame of $back-end on its way to the mark, and answers 1 if it comes to it first.
 (define (js-staying) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i64.eq (i64.load 0 p) (code $back-end))) ((return (i 1))))))
 (define (js-left to) `((if (i32.eq ,to (i 1)) (,(js-error-operation "a callback cannot be left by a continuation")))))
-(define (js-no-continuing) `((if (global.get depth) (,(js-error-operation "a continuation cannot be called inside a callback")))))
+;; A continuation keeps the number of the callback that it was made in, 0 outside of all of them; the frame of $back-end has that of the one around.
+(define (js-this-callback) (wasm-fix '(i64.extend_i32_u (global.get wasm-callback))))
+(define (js-no-continuing k)
+  `((if (i32.and (i32.ne (global.get depth) (i 0)) (i64.ne ,(wasm-field-of k 3) ,(js-this-callback)))
+        (,(js-error-operation "a continuation cannot be called inside a callback")))))
 ;; The export _back: JavaScript calls the procedure of this number, during a call. $back-end returns to it.
 ;; The export _sync: it calls a sync function while the program has returned from _start or _resume. All threads are saved then, and the stack is
 ;; empty. We run on it, in a thread of our own (see %js-back), and no other runs. What the procedure allocates is above `kept', which moves up.
@@ -457,11 +461,14 @@
     (_back ((id i)) "" ((sp i) (hp i))
       (set sp (global.get back-sp)) (set hp (global.get back-hp))
       (global.set depth (i32.add (global.get depth) (i 1)))
-      ,(wasm-push-frame '$back-end)
+      ,(wasm-push-frame '$back-end (js-this-callback))
+      (global.set wasm-callbacks (i32.add (global.get wasm-callbacks) (i 1)))
+      (global.set wasm-callback (global.get wasm-callbacks))
       (return_call $call-1 sp hp (call $js-entry (i 0) (i 0)) ,(wasm-fix '(i64.extend_i32_u id))))
     (segment $back-end ()
       (if (i32.eqz (global.get depth)) (,(wasm-trap 'callback-over '(l 5) '(l 5))))
-      ,(wasm-pop-frame 0)
+      (global.set wasm-callback (i32.wrap_i64 (i64.shr_u ,(wasm-saved 1) (l 3))))
+      ,(wasm-pop-frame 1)
       (global.set depth (i32.sub (global.get depth) (i 1)))
       (global.set back-sp sp) (global.set back-hp hp)
       (if (i32.and (global.get idle) (i32.eqz (global.get depth)))       ; back to what $schedule has left

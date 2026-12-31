@@ -119,7 +119,7 @@ function returns is waited for. The limits:
 
 - A `(js-sync p)` procedure cannot wait (sleep, join, a lock, input, a promise): that raises "would block in a synchronous call". It can be called at any
   time, also from an event while the program waits.
-- Nor during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
+- It cannot be called during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
   `calls-back`. Pass a copy made in JavaScript, or call the procedure afterwards.
 - A program that JavaScript holds a procedure of does not end by itself.
 - Under `eval`, and for functions with `await` or `...`, each call is some microseconds.

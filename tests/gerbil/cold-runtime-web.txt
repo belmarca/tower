@@ -659,6 +659,7 @@
 -(gambit)wrong-number-of-arguments-exception-procedure
 -(gambit)wrong-one
 -(gambit)wrong-one/lambda
+-(gambit)__raise-contract-violation
 -%generate-digits
 -%go-to
 -%go-to/lambda

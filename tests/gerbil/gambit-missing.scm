@@ -199,3 +199,7 @@
   (missing:delete! delete!) (missing:list->bits list->bits) (missing:syntax->datum syntax->datum) (missing:syntax->list syntax->list) (missing:thread-base-priority-set! thread-base-priority-set!)
   (missing:thread-priority-boost thread-priority-boost) (missing:thread-priority-boost-set! thread-priority-boost-set!) (missing:thread-quantum thread-quantum)
   (missing:thread-quantum-set! thread-quantum-set!) (missing:vector->bits vector->bits) (missing:write-simple write-simple))
+
+;; What std of a newer Gerbil than its bootstrap's runtime calls, as when a contract of std/js is broken. A runtime that has it is the one that counts.
+(define (__raise-contract-violation ctx contract-expr value)
+  (error "contract violation" 'context: ctx 'contract: contract-expr 'value: value))

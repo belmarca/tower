@@ -37,7 +37,7 @@
     readtable-sharing-allowed?-set |##make-standard-readtable| |##main-readtable-set!| |##readtable-char-sharp-handler-set!| |##script-marker|
     macro-readtable-write-extended-read-macros?-set! macro-readtable-bracket-handler-set! macro-readtable-brace-handler-set! macro-character-port?
     macro-character-port-output-width macro-character-port-output-width-set! |##wr-set!| random-source-randomize! default-random-source actor-thread-locals
-    actor-thread-locals-set! actor-thread? append-reverse binary-port? condition-variable-broadcast! construct-actor-thread current-user-interrupt-handler drop
+    __raise-contract-violation actor-thread-locals-set! actor-thread? append-reverse binary-port? condition-variable-broadcast! construct-actor-thread current-user-interrupt-handler drop
     eqv?-hash filter flonum? fxarithmetic-shift-left fxmax fxmin fxnot (rename n:fxxor fxxor) identity integer-length macro-absent-obj macro-cpxnum-imag macro-cpxnum-real
     macro-current-thread macro-deleted-obj macro-gc-hash-table-count macro-gc-hash-table-flag-mem-alloc-keys macro-gc-hash-table-flag-need-rehash
     macro-gc-hash-table-flag-weak-keys macro-gc-hash-table-flag-weak-vals macro-gc-hash-table-flags macro-ratnum-denominator macro-ratnum-numerator
