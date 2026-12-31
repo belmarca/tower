@@ -209,6 +209,22 @@
     (list 0 -5 0.5 1/3 (- (expt 2 60) 1) (- (expt 2 60) 200) (- (expt 2 60) 100000) (- (expt 2 60)) (- 100000 (expt 2 60)) (expt 2 80))))
  '(0 1 15 16 17 1000 1024 1025 5000))
 
+;; Divisions that are shifts: of what is not negative, or after a test that nothing is left.
+(define divisions (list quotient remainder)) (set! divisions divisions)
+(define (halve n) (if (even? n) (quotient n 2) n))
+(define (quarter n) (if (= (remainder n 8) 0) (quotient n 4) (quotient n 8)))
+(define (third n) (if (= 0 (remainder n 12)) (list (quotient n 4) (quotient n 3) (quotient n 16)) n))
+(define (parts n) (if (>= n 0) (list (quotient n 8) (remainder n 8) (quotient n 1) (remainder n 1) (quotient n 7) (remainder n 7)) (list (quotient n 8) (remainder n 8))))
+(for-each
+ (lambda (n)
+   (let ((q (car divisions)) (r (cadr divisions)))
+     (check-same (list 'halve n) (halve n) (if (same (r n 2) 0) (q n 2) n))
+     (check-same (list 'quarter n) (quarter n) (if (same (r n 8) 0) (q n 4) (q n 8)))
+     (check-same (list 'third n) (third n) (if (same (r n 12) 0) (list (q n 4) (q n 3) (q n 16)) n))
+     (check-same (list 'parts n) (parts n) (if (less n 0) (list (q n 8) (r n 8)) (list (q n 8) (r n 8) (q n 1) (r n 1) (q n 7) (r n 7))))))
+ (append (let loop ((n -50) (l '())) (if (= n 50) l (loop (+ n 1) (cons n l))))
+         (list (expt 2 59) (- (expt 2 60) 1) (- (expt 2 60)) (- 8 (expt 2 60)) (expt 2 60) (* 24 (expt 2 70)) (- (expt 2 90)) 16.0 -24.0 7.0)))
+
 ;; Jumps with constants: at the end of the text, a blank is no digit.
 (define (words text)
   (define end (bytevector-length text))

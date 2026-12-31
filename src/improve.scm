@@ -228,11 +228,22 @@
               ((table-ref trusting-operations op #f) => (lambda (types) (learn-from-trust! s types) (specialize-trusting s)))
               (else (result! (result-fact s) (easy-division s)))))))
 
-;; A number that is not negative, divided by a power of 2.
+;; That x has just been found to be divisible by d, as after (even? x): #(x d), like `fitting'.
+(define dividing (new-var 'dividing))
+(define (learn-divisible! rest zero)     ; rest = zero is true
+  (let ((s (and (record? rest) (equal? zero ''0) (var-value rest))))
+    (if (and (pair? s) (memq (car s) '(%fxand %fxremainder)) (record? (cadr s)) (constant? (caddr s)) (fixnum? (cadr (caddr s))) (> (cadr (caddr s)) 0))
+        (let ((n (cadr (caddr s))))
+          (cond ((eq? (car s) '%fxremainder) (set-fact! dividing (vector (cadr s) n)))
+                ((= (bitwise-and n (+ n 1)) 0) (set-fact! dividing (vector (cadr s) (+ n 1)))))))))
+(define (known-divisible? x n) (let ((f (var-type dividing))) (and (vector? f) (fixnum? n) (> n 0) (eq? (vector-ref f 0) x) (= (remainder (vector-ref f 1) n) 0))))
+
+;; A number that is not negative, divided by a power of 2; or any, if nothing is left.
 (define (easy-division s)
   (define (power-of-2 a)                 ; its logarithm, or #f
     (and (constant? a) (fixnum? (cadr a)) (> (cadr a) 0) (let loop ((n (cadr a)) (k 0)) (cond ((= n 1) k) ((odd? n) #f) (else (loop (quotient n 2) (+ k 1)))))))
-  (let ((k (and (memq (car s) '(%fxquotient %fxremainder)) (at-least? (cadr s) 0) (power-of-2 (caddr s)))))
+  (let ((k (and (memq (car s) '(%fxquotient %fxremainder)) (or (at-least? (cadr s) 0) (and (eq? (car s) '%fxquotient) (constant? (caddr s)) (known-divisible? (cadr s) (cadr (caddr s)))))
+                (power-of-2 (caddr s)))))
     (cond ((not k) s)
           ((eq? (car s) '%fxremainder) (list '%fxand (cadr s) (list 'quote (- (cadr (caddr s)) 1))))
           (else (list '%shift-right (cadr s) (list 'quote k))))))
@@ -374,7 +385,9 @@
       (after-claim (car params) (car types) (claims-at-start (cdr params) (cdr types) body))))
 
 (define (learn-from-test! s true?)
-  (cond ((memq (car s) '(%fx= %fx< %fx> %fx<= %fx>=)) (learn-compared! (car s) (cadr s) (caddr s) true?))
+  (cond ((memq (car s) '(%fx= %fx< %fx> %fx<= %fx>=))
+         (learn-compared! (car s) (cadr s) (caddr s) true?)
+         (if (and true? (eq? (car s) '%fx=)) (begin (learn-divisible! (cadr s) (caddr s)) (learn-divisible! (caddr s) (cadr s)))))
         ((not true?) #f)
         ((assq (car s) type-tests) => (lambda (test) (learn! (cadr s) (cdr test))))
         ((fixnum-test (car s)) =>
