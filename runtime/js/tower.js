@@ -58,6 +58,7 @@ const $sub = (a, b) => { if (typeof a === "number" && typeof b === "number") { c
 const $mul = (a, b) => { if (typeof a === "number" && typeof b === "number") { const r = a * b; if (r <= $MAX && r >= -$MAX) return r + 0; } return $arith("*", a, b); };
 const $neg = (m, b) => $isfix(b) ? $check(-$big(b), b, false) : b instanceof $F ? new $F(-b.v) : $trap("-", b, false);
 const $arith = (op, a, b) => {
+  if (a instanceof $F && b instanceof $F) return new $F(op === "+" ? a.v + b.v : op === "-" ? a.v - b.v : op === "*" ? a.v * b.v : a.v / b.v);
   if (!$isnum(a) || !$isnum(b)) $trap(op, a, b);
   if (a instanceof $F || b instanceof $F) { const x = $num(a), y = $num(b); return new $F(op === "+" ? x + y : op === "-" ? x - y : op === "*" ? x * y : x / y); }
   const x = $big(a), y = $big(b);

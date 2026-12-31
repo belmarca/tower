@@ -15,7 +15,10 @@ of its own, and the goto pushes what it needs.
 **Errors.** An operation that fails throws; `$run` calls `%trap` on top of the stack as it is.
 
 **Values.** A fixnum has 61 bits: a number up to 2^53 - 1 in size, a BigInt beyond, always the number if it can be.
-A flonum is a box; `flo-vars` is ignored. A string of the core language is a `Uint8Array`; a character an object, one
+A flonum is a box, `$F`. A variable that `src/improve.scm` holds as a double always has a raw number: in locals, parameters,
+registers and frames; it gets a box where it is used as a word. So the back end reads such variables through `js-atom`
+(a word) or `js-raw` (a double), never by their names alone: a raw number that got out as a word would be a fixnum. The
+flonum fields of a record are raw too, in an array of their own, `e`. A string of the core language is a `Uint8Array`; a character an object, one
 for each code point.
 
 **Low-level procedures** that use only numbers (`lib/elementary.scm`) become plain functions; a word of a fixnum is 8 times
