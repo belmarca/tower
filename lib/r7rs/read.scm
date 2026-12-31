@@ -152,6 +152,12 @@
   (let loop ((last head))
     (let ((b (next)))
       (cond ((eq? b close))
+            ;; Gambit reads (. x) as a list of the symbol named "." and x.
+            ((and (eq? b 46) (eq? last head) (eq? (reader-gambit? r) #t) (%at-delimiter? port 1))
+             (%skip! port)
+             (let ((pair (cons (string->symbol ".") '())))
+               (set-cdr! last pair)
+               (loop pair)))
             ((and (eq? b 46) (%at-delimiter? port 1) (not (eq? last head)))
              (%skip! port)
              (set-cdr! last (%r7-read-datum r (next)))
