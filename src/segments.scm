@@ -270,12 +270,14 @@
                    ((closure) (closure-size s))
                    ((vector %record %record-with-flonums %ratio) (length s))
                    ((%note-caller!) 2)
+                   ((%leaf!) (if (and x (not (flonum-var? x)) (returns-double? leaf-signatures (list 'known (cadr s)))) 2 0))
                    (else (if (op-flag? (car s) 'alloc) (result) 0)))))))
 
 ;; The operands of s that it needs as words, not as doubles.
 (define (stored-as-words s)
   (case (car s)
     ((%record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!) (list-head (cdr s) 2))
+    ((%leaf %leaf!) (leaf-words s))
     ((%record-with-flonums) (list-head (cddr s) (- (length (cddr s)) (cadr (cadr s)))))
     (else (cdr s))))
 

@@ -132,6 +132,11 @@
 
 ;; The leaf of a procedure, or #f.
 (define (as-leaf proc)
+  (let ((s (table-ref leaf-signatures (cadr proc) #f)))
+    (if s (holding-doubles s (lambda () (leaf-with proc s (without-dead-ways (list-ref proc 5))))) (leaf-with proc #f (list-ref proc 5)))))
+(define boxes-at-returns? #t)            ; or #f, while src/doubles.scm looks for functions that return doubles
+(define (leaf-with proc signature body)  ; signature: which parameters are doubles, and is the result one? Or #f
+  (define double-result? (or (not boxes-at-returns?) (and signature (signature-result? signature))))
   (define returns? #f)                   ; is there a way that ends?
   (define effects? #f)
   (define loops? #f)
@@ -150,11 +155,13 @@
     (define (fine? x s) (and (no-boxes? (operands-as-words s)) (or (not (impure? s)) (stays-double? x s) (stop #t))))
     (define (after x s) (if (effect? s) (set! effects? #t)) (dirty-after dirty x s))
     (define (end more) (set! returns? #t) (let ((n (plus n more))) (set! cost (and cost n (if (< cost n) n cost)))) #t)
-    (define (fine-call? l args)
+    (define (fine-call? l f args)
       (if (>= (leaf-facts-height l) height) (set! height (+ 1 (leaf-facts-height l))))
       (if (leaf-facts-effect? l) (set! effects? #t))
       (if (leaf-facts-loops? l) (set! loops? #t))
-      (and (no-boxes? args) (stop (not (leaf-facts-stops? l)))))
+      (and (no-boxes? (arguments-passed leaf-signatures f args #f)) (stop (not (leaf-facts-stops? l)))))
+    (define (no-box-after? l f x)        ; must its result become a word here? Then it may take a box
+      (or (not x) (not (or dirty (leaf-facts-effect? l))) (not (returns-double? leaf-signatures f))))
     (set! size (+ size 1))
     (case (if (<= size leaf-size) (car t) 'too-large)
       ((let) (if (ends-leaf? (caddr t)) (stop (fails? t))
@@ -162,15 +169,15 @@
       ((do) (cond ((for-segments? (cadr t)) (walk (caddr t) dirty n))
                   ((ends-leaf? (cadr t)) (stop (fails? t)))
                   (else (and (fine? #f (cadr t)) (walk (caddr t) (after #f (cadr t)) (plus n 1))))))
-      ((return) (end 0) (no-boxes? (cdr t)))
+      ((return) (end 0) (or double-result? (no-boxes? (cdr t))))
       ((if) (if (ends-leaf-if? (cadr t)) (stop #f)
                 (and (fine? #f (cadr t)) (arm (caddr t) (dirty-if-true dirty) (plus n 1)) (arm (cadddr t) (dirty-if-false (cadr t) dirty) (plus n 1)))))
       ((tail) (cond ((or (exact-procedure? (cadr t)) (fails? t)) (stop #t))
-                    ((leaf-callee (cadr t)) => (lambda (l) (end (leaf-facts-cost l)) (fine-call? l (caddr t))))
+                    ((leaf-callee (cadr t)) => (lambda (l) (end (leaf-facts-cost l)) (and (no-box-after? l (cadr t) (not double-result?)) (fine-call? l (cadr t) (caddr t)))))
                     (else (stop #f))))
       ((call) (cond ((exact-procedure? (caddr t)) (stop #t))
                     ((leaf-callee (caddr t)) =>
-                     (lambda (l) (and (fine-call? l (cadddr t)) (walk (list-ref t 4) (or dirty (leaf-facts-effect? l)) (plus n (leaf-facts-cost l))))))
+                     (lambda (l) (and (no-box-after? l (caddr t) (and (cadr t) (not (flonum-var? (cadr t))))) (fine-call? l (caddr t) (cadddr t)) (walk (list-ref t 4) (or dirty (leaf-facts-effect? l)) (plus n (leaf-facts-cost l))))))
                     (else (stop #f))))
       ((join) (let ((body (list-ref t 4)))
                 (label! t)
@@ -184,10 +191,10 @@
       ((goto) (not (and dirty (box-for? (cdr (assq (cadr t) labels)) (cddr t)))))
       (else #f)))
   (match proc
-    ((_ label params rest? nfree body info)
+    ((_ label params rest? nfree _ info)
      (and (not rest?)
           (<= (+ (length params) (min nfree 1)) leaf-args)
-          (not (any as-double? params))
+          (or signature (not (any as-double? params)))
           (not (exact-procedure? (list 'known label)))
           (walk body #f 0)
           returns?
@@ -272,7 +279,8 @@
      (let* ((x (cadr t)) (f (caddr t)) (args (cadddr t)) (rest (in (list-ref t 4))) (origin (cdr (cddddr t))) (leaf (if (and leaf-refused (eq? (callee t) leaf-refused)) #f (leaf-callee f)))
             (left (if leaf (left-of (if loop? left-in-loops left-to-repeat) (list-ref t 4) 1) -1)))
        (if (< left 0) (node5 'call x f args rest origin)
-           (let ((j (new-label 'after #f)) (r (new-var 'r)) (y (and x (new-var (var-name x)))) (f (cons 'known (cdr f))))
+           (let* ((j (new-label 'after #f)) (r (new-var 'r)) (y (and x (new-var (var-name x)))) (f (cons 'known (cdr f))))
+             (if (and (or (not x) (flonum-var? x)) (returns-double? leaf-signatures f)) (set-var-info! r #t))
              (if loop? (set! left-in-loops left) (set! left-to-repeat left))
              (set! leaf-fallbacks (cons f leaf-fallbacks))
              (set! leaf-joins (cons j leaf-joins))
@@ -297,17 +305,31 @@
 (define (named-leaf label)
   (named-in leaf-names label (lambda (label) (new-named (unique-name (string-append "l_" (procedure-c-name label))) #f))))
 (define (leaf-name label) (need! (named-leaf label)))
-(define (leaf-call-c label args) (string-append (leaf-name label) "(" (commas (map atom-c args)) ")"))
+;; The parameters of a leaf, its closure first if it has one: is each a double?
+(define (leaf-flags label args)
+  (let* ((s (table-ref leaf-signatures label #f)) (flags (if s (signature-params s) '())))
+    (append (map (lambda (i) #f) (iota (- (length args) (length flags)))) flags)))
+(define (leaf-words s) (map cdr (remove car (map cons (leaf-flags (cadr s) (cddr s)) (cddr s)))))       ; what (%leaf label a ...) passes as words
+;; As a word, or as a double. If a flonum that has a tag is wanted from a leaf that returns doubles, how: LEAF_WORD, which stops for a box, or LEAF_FLONUM, which makes one
+(define (leaf-call-c label args double? how)
+  (let* ((returns-double? (returns-double? leaf-signatures (list 'known label))) (flags (leaf-flags label args))
+         (to-test (filter var? (map cdr (filter (lambda (e) (and (car e) (not (double-atom? (cdr e))))) (map cons flags args)))))
+         (call (string-append (leaf-name label) "(" (commas (map (lambda (d a) (if d (atom-double-c a) (atom-c a))) flags args)) ")"))
+         (call (if (and returns-double? (not double?)) (string-append how "(" call ")") call)))
+    (if (null? to-test) call
+        (string-append "(" (string-join (map (lambda (a) (string-append "IS_FLONUM(" (var-c a) ")")) to-test) " && ") " ? " call " : " (if double? "STOPPED_DOUBLE" "STOPPED") ")"))))
+(define leaf-returns-double? #f)         ; the one that we write
+(define (leaf-stop-c) (if leaf-returns-double? "return STOPPED_DOUBLE" "return STOPPED"))
 
 (define (emit-leaf t dirty n)            ; dirty, n: as in `walk' above
-  (define (stop) (emit "    return STOPPED;\n"))
+  (define (stop) (emit "    " (leaf-stop-c) ";\n"))
   (case (car t)
     ((let) (if (ends-leaf? (caddr t)) (stop)
                (begin (emit-that (cadr t) (caddr t) (lambda () (emit-op (cadr t) (caddr t)))) (emit-leaf (cadddr t) (dirty-after dirty (cadr t) (caddr t)) (plus n 1)))))
     ((do) (cond ((for-segments? (cadr t)) (emit-leaf (caddr t) dirty n))
                 ((ends-leaf? (cadr t)) (stop))
                 (else (emit-that #f (cadr t) (lambda () (emit-op #f (cadr t)))) (emit-leaf (caddr t) (dirty-after dirty #f (cadr t)) (plus n 1)))))
-    ((return) (emit "    return " (atom-c (cadr t)) ";\n"))
+    ((return) (emit "    return " (without-parentheses (if leaf-returns-double? (atom-double-c (cadr t)) (atom-c (cadr t)))) ";\n"))
     ((if)
      (let ((arm (lambda (t dirty) (let ((n (plus n 1))) (if (hopeless-arm? t dirty n) (stop) (emit-leaf t dirty n))))))
        (if (ends-leaf-if? (cadr t)) (stop)
@@ -316,12 +338,16 @@
     ((tail call)
      (let* ((tail? (eq? (car t) 'tail)) (f (if tail? (cadr t) (caddr t))) (args (if tail? (caddr t) (cadddr t))) (l (leaf-callee f)))
        (if (or (exact-procedure? f) (fails? t) (not l)) (stop)
-           (let ((call (leaf-call-c (cadr f) (append (cddr f) args))) (x (and (not tail?) (cadr t))))
+           (let* ((x (and (not tail?) (cadr t))) (double? (if tail? leaf-returns-double? (returns-double? leaf-signatures f))) (call (leaf-call-c (cadr f) (append (cddr f) args) double? "LEAF_WORD")))
              (if tail? (emit "    return " call ";\n")
                  (let ((r (string-append "r" (number->string (next-temporary)))))
-                   (emit "    word " r " = " call ";\n"
-                         "    if (UNLIKELY(" r " == STOPPED)) return STOPPED;\n")
-                   (if x (emit "    " (declare-c x) " = " (if (flonum-var? x) (string-append "flonum_value(" r ")") r) ";\n"))
+                   (if double?
+                       (emit "    double " r " = " call ";\n"
+                             "    if (DOUBLE_STOPPED(" r ")) " (leaf-stop-c) ";\n")
+                       (emit "    word " r " = " call ";\n"
+                             "    if (UNLIKELY(" r " == STOPPED)) " (leaf-stop-c) ";\n"))
+                   (if x (emit "    " (declare-c x) " = "
+                               (cond ((and double? (not (flonum-var? x))) (string-append "UNBOXED(" r ", " (stop-c) ")")) ((and (flonum-var? x) (not double?)) (string-append "flonum_value(" r ")")) (else r)) ";\n"))
                    (emit-leaf (list-ref t 4) (or dirty (leaf-facts-effect? l)) (plus n (leaf-facts-cost l)))))))))
     ((join)
      (let* ((j (cadr t)) (body (list-ref t 4)))
@@ -333,7 +359,7 @@
        (know-label! l #t (caddr t) (list-ref t 4))
        (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) (caddr t) (cadddr t))
        (set! inline-labels (cons entry inline-labels))
-       (let ((plan (counted-loop l (caddr t) (list-ref t 4)))) (if plan (emit-fast-rounds l (caddr t) plan (label-c l) "return STOPPED;")))
+       (let ((plan (counted-loop l (caddr t) (list-ref t 4)))) (if plan (emit-fast-rounds l (caddr t) plan (label-c l) (string-append (leaf-stop-c) ";"))))
        (emit "  " (label-c l) ":;\n")
        (emit-rounds l (rounds-for-test l (caddr t) (list-ref t 4) rare?) (lambda () (emit-leaf (list-ref t 4) dirty #f)))
        (set! inline-labels (delete-entry entry inline-labels))))
@@ -342,20 +368,24 @@
        (when (not (comes-next? l (cddr t)))
          (set-cdr! (assq l inline-labels) #t)
          (assign-parallel (cadr code) (cddr t))
-         (if (and (car code) (not (next-round? l))) (emit "    if (!NO_INTERRUPT) return STOPPED;\n"))
+         (if (and (car code) (not (next-round? l))) (emit "    if (!NO_INTERRUPT) " (leaf-stop-c) ";\n"))
          (emit "    goto " (round-label l) ";\n"))))))
 
 (define (emit-leaf-procedure label params closure? body)
+  (let ((s (table-ref leaf-signatures label #f)))
+    (set! leaf-returns-double? (and s (signature-result? s)))
+    (if s (holding-doubles s (lambda () (emit-leaf-with label params closure? (without-dead-ways body)))) (emit-leaf-with label params closure? body))))
+(define (emit-leaf-with label params closure? body)
   (define declaration
-    (string-append "word " (named-c (named-leaf label)) "("
+    (string-append (if leaf-returns-double? "double " "word ") (named-c (named-leaf label)) "("
                    (if (and (null? params) (not closure?)) "void"
-                       (commas (map (lambda (a) (string-append "word " a)) (append (if closure? '("self") '()) (map var-c params)))))
+                       (commas (append (if closure? '("word self") '()) (map declare-c params))))
                    ")"))
   (define for-programs? (and (divided?) (table-has? linked-names label)))
   (define-inline! (named-leaf label) (string-append (if for-programs? "inline " "static inline ") declaration) (comment-text label (map var-name params))
     (lambda ()
       (set! leaf-order (leaf-facts-order (table-ref leaf-table label #f)))
-      (set! current-stop "return STOPPED")
+      (set! current-stop (leaf-stop-c))
       (emit-leaf body #f 0)
       (set! leaf-order #f)
       (set! current-stop #f)))

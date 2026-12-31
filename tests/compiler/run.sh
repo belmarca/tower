@@ -68,6 +68,15 @@ stopped 1
 #@ direct-stopped-often long
 stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
 for n in 2 3 7 101; do stopped $n; done
+#@ doubles
+$limited "$root/tools/compile-and-run" "$here/doubles.scm"
+#@ doubles-checked long
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 20000
+#@ doubles-stopped
+OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=3" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 2000
+#@ doubles-stopped-often long
+stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 2000; }
+for n in 1 2 7 101; do stopped $n; done
 #@ leaves
 $limited "$root/tools/compile-and-run" "$here/leaves.scm"
 #@ leaves-checked long

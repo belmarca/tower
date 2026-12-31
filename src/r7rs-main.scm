@@ -51,6 +51,7 @@
 (include "direct.scm")
 (include "counted.scm")
 (include "leaves.scm")
+(include "doubles.scm")
 (include "host-c.scm")
 (include "wasm.scm")
 (include "wasm-runtime.scm")
