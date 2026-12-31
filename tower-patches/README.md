@@ -4,9 +4,8 @@
 [our fork of Gambit](https://git.cons.io/mighty-gerbils/gambit) is: it carries what Gerbil needs before upstream has it, and Gerbil
 pins a commit of it. The table tracks what is submitted to Tower and what we maintain here.
 
-For Gerbil v0.19.1, Gambit stays primary: Gerbil bootstraps from it, and Tower is a back end that one can choose beside it, for
-WebAssembly first. The hope for v0.19.2, not a plan yet, is to drop Gambit: Tower alone would bootstrap Gerbil, and other
-compilers would be back ends of a shared Gerbil kernel.
+For Gerbil v0.19.1, Tower is the default bootstrap. Gernel, the shared Gerbil kernel, is the primary back end for the platforms
+it supports, and Tower is the back end for what Tower supports and Gernel does not. Gambit stays a choice beside them.
 
 | Branch | What it is |
 |---|---|

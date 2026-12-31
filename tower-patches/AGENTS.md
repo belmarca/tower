@@ -7,12 +7,11 @@ the repository, and correct this file.
 
 ## Direction
 
-- **Gerbil v0.19.1**: Gambit stays primary. Tower is a choice beside it.
+- **Gerbil v0.19.1**: Tower is the default bootstrap. Gernel, the shared Gerbil kernel, is the primary back end for the platforms it supports, and Tower is
+  the back end for what Tower supports and Gernel does not. Gambit stays a choice beside them.
 - **The gate for v0.19.1**: Gerbil's unit tests pass through Tower for WebAssembly and for JavaScript. The JavaScript is that of Tower's own back end (`--js`), never
   that of Gambit's. No release before that.
-- **Gerbil v0.19.2**: the hope, not a plan yet, is to drop Gambit. Tower alone would bootstrap Gerbil, and other compilers would be back ends of a shared
-  Gerbil kernel, Gernel, which is still in progress.
-- **Tower is the minimal one**: the primary bootstrap and the C back end, small. Gerbil is the maximal one. What only Gerbil needs belongs in Gerbil, or in
+- **Tower is the minimal one**: the default bootstrap and the C back end, small. Gerbil is the maximal one. What only Gerbil needs belongs in Gerbil, or in
   `lib/gambit/`, not in Tower's core.
 
 ## Branches
