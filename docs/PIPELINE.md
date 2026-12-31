@@ -27,7 +27,9 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
       v
       | leaves, direct: C functions            src/leaves.scm, src/direct.scm   only for C
       | live, frames: what calls save          src/live.scm, src/blocks.scm
-      | cut, share, check                      src/cut.scm, src/segments.scm, src/segment-data.scm
+      | cut, share                             src/cut.scm, src/segments.scm
+      | settle: tests, stores, who is to blame src/settle.scm, src/checks.scm
+      | check                                  src/segment-data.scm    always, too
       v
     SEGMENTS, trees that refer to each other   docs/LOWER-IR.md
       | write                                  src/backend-c.scm, src/counted.scm
