@@ -4,7 +4,15 @@
     node prog.js argument ...
 
 `src/backend-js.scm` writes a script; `tower.js`, without its comment lines, stands at the start of it. The compiler
-reads that file from beside its library.
+reads that file from beside its library. Only `build/tower-compiler`, for the core language, can do this: `bin/tower` has no `--js` yet, and
+`build/tower-r7rs --js` stops at `lib/r7rs/utf-8.scm`. General rules for this fork: [tower-patches/AGENTS.md](../../tower-patches/AGENTS.md).
+
+**Where this goes.** Gerbil's unit tests must pass through this back end, too, before Gerbil v0.19.1. The JavaScript is to be Tower's own output, never
+that of Gambit's JavaScript back end. That needs `--gambit --js`, and so R7RS and threads first.
+
+**Names and licenses.** Global names in `src/backend-js.scm` begin with `js-`; names in the script with `$`, or `R_` for
+procedures of the runtime, but for the registers `a0`..`a7` and `X`. Parts of Gambit's JavaScript
+runtime may be ported: keep their notices and mark them `Apache-2.0 OR LGPL-2.1-only`. There are none so far.
 
 **Hosts.** The same script runs in node, in Deno (`deno run -A prog.js`), and in pages and workers, where it only defines
 `tower(options)`, with the interface of `runtime/wasm/tower.js` (see the top of `tower.js`; files are in memory; no
@@ -53,9 +61,11 @@ and 61 bits stay: most of what sha256 loses is in how the runtime does `bitwise-
 its value, as in C. The descriptions that `procedure-name` and `procedure-parameters` read are on the functions; frames
 are not described, so a backtrace shows none.
 
-**Tests.** `tests/lib/run.sh tools/compile-and-run-js`: all pass but `test-files`, which starts other programs.
+**Tests.** `tests/lib/run.sh tools/compile-and-run-js`: all pass but `test-files`, which starts other programs
+(`%start-program`). The job `js` of `.github/workflows/try.yml` accepts this one failure, for this reason only: when it is mended, change the job.
 
-**Missing** (the program says so when it needs one): starting other programs, directories, signals, threads, complex numbers, R7RS (its libraries have 65 low-level procedures, in
+**Missing**. A program says so when it needs one ("not in the runtime for JavaScript yet", status 70), but for R7RS and `--gambit`, which do not compile:
+starting other programs, directories, signals, threads, complex numbers, R7RS (its libraries have 65 low-level procedures, in
 `lib/r7rs/utf-8.scm`, `strings.scm`, `buffers.scm`, `data.scm` and `decimals.scm`, and it needs threads), modules, host code, the REPL and
 `eval` of modules, the debugger's view of frames and names, `lib/low.scm` for anything but `string=?`, `string-hash`,
 `string-copy!` and `%find-byte`.
