@@ -1142,9 +1142,10 @@ static word new_value(word v)
 ** After a collection. The next one looks at new objects only, if `space` blocks can still be allocated before everything must be collected.
 **
 ** That is not always worth it. To collect everything costs `live_then` for each `distance` that is allocated; to collect what is new costs what survives, and half as
-** much later, when everything is collected, as that comes earlier. If this is more, the new objects are not the ones that die, as when a program
-** builds something large. Then the next collection is of everything, and only after the one after it we try again: so no program copies much more than
-** with the other collector.
+** much later, when everything is collected, as that comes earlier. If this is more, new objects do not die at once. But do they die soon, or stay? The
+** last collection of everything knows, if something had got old since the one before: is more than half of that dead? If so, the next collection is of everything, and only
+** after the one after it we try again. If not, the program is building something that stays: to look at all of it again would find nothing, and take
+** the memory of the other collector, and its pauses.
 **
 ** Values of C that nobody refers to any more are found by collections of everything only, if they are old. They may hold much more
 ** than our memory; so if there are any, such a collection comes some day, however little gets old.
@@ -1154,11 +1155,14 @@ static size_t round_allocated, words_before;                /* blocks, since the
 static size_t live_then, distance;                          /* used after the last collection of everything, and what could be allocated until the next one */
 static void plan_generations(size_t space)
 {
-    static int in_vain;
+    static int in_vain, die_later;
     size_t survived = (words_copied - words_before) / BLOCK_WORDS;
-    if (everything) live_then = blocks_used, distance = all_limit > blocks_used ? all_limit - blocks_used : 0;
+    if (everything) {
+        if (used_before > live_then + live_then / 8 + 1) die_later = blocks_used < live_then + (used_before - live_then) / 2;    /* else too little got old to tell */
+        live_then = blocks_used, distance = all_limit > blocks_used ? all_limit - blocks_used : 0;
+    }
     int skip = everything && in_vain;
-    in_vain = !everything && 3 * survived * distance > 2 * live_then * round_allocated;
+    in_vain = !everything && die_later && 3 * survived * distance > 2 * live_then * round_allocated;
     all_next = in_vain || skip || blocks_used + space >= all_limit || (allocated > 4 * all_limit && host_values_managed());
     blocks_limit = all_next ? all_limit : blocks_used + space;
     used_before = blocks_used;
