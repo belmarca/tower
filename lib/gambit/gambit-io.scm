@@ -57,16 +57,18 @@
 (define (|##number->string| x . radix) (apply number->string x radix))
 
 ;; ---- The writer. `write' of R7RS for what is the same, ours for the rest.
-(define serial-numbers (make-hash-table eq?))
+(define serial-numbers #f)                 ; the tables are made at their first use: a program that writes no procedure or port has none
+(define numbered-objects #f)
 (define next-serial-number 2)             ; 1 is the first thread
+(define (serial-tables!) (if (not serial-numbers) (begin (set! serial-numbers (make-hash-table eq?)) (set! numbered-objects (make-hash-table eqv?)))))
 (define (object->serial-number x)
+  (serial-tables!)
   (atomically
     (or (hash-table-ref/default serial-numbers x #f)
         (let ((n next-serial-number)) (set! next-serial-number (+ n 1)) (hash-table-set! serial-numbers x n) (hash-table-set! numbered-objects n x) n))))
-(define numbered-objects (make-hash-table eqv?))
 (define (serial-number->object n . default)
-  (let ((x (atomically (hash-table-ref/default numbered-objects n numbered-objects))))        ; which is no object of the program
-    (cond ((not (eq? x numbered-objects)) x) ((pair? default) (car default))
+  (let ((x (and numbered-objects (atomically (hash-table-ref/default numbered-objects n numbered-objects)))))        ; which is no object of the program
+    (cond ((and x (not (eq? x numbered-objects))) x) ((pair? default) (car default))
           (else (raise (make-gambit-exception 'unbound-serial-number-exception 'procedure 'serial-number->object 'arguments (list n)))))))
 (define wr-hook #f)
 (define (|##wr-set!| f) (set! wr-hook f))
@@ -316,6 +318,7 @@
 ;; ---- Files, time, the machine
 (define (|##file-exists?| path . chase?) (file-exists? path))
 (define (system-type) '(x86_64 pc linux-gnu))
+(define (system-version) 409008)
 (define (system-version-string) "on Tower")
 ;; Gerbil asks it whether threads run at once (runtime/system.ss): then it takes its locks, and what it compiles has the feature gerbil-smp.
 (define (configure-command-string) (if (> processors 1) "./configure '--enable-smp'" ""))
@@ -329,6 +332,14 @@
 (define (|##default-user-interrupt-handler|) (exit 1))
 
 (define (file-last-modification-time path) (check-system (file-stat path 1 0) 'file-last-modification-time path) (file-info-last-modification-time (file-info path)))
+;; The modification and access times, in seconds as Gambit's time objects have them.
+(define (file-last-access-and-modification-times-set! path atime mtime)
+  (define (parts t)
+    (let* ((us (inexact->exact (round (* (time->seconds t) 1000000))))
+           (sec (quotient us 1000000)) (nsec (* 1000 (remainder us 1000000))))
+      (if (< nsec 0) (values (- sec 1) (+ nsec 1000000000)) (values sec nsec))))
+  (let-values (((asec ansec) (parts atime)) ((msec mnsec) (parts mtime)))
+    (check-system (os:set-file-times (at path) asec ansec msec mnsec) 'file-last-access-and-modification-times-set! path)))
 (define (create-temporary-directory . l)  ; a new directory: the path given or one in TMPDIR, with -1, -2 and so on after it if that is taken
   (let* ((x (if (pair? l) (car l) '())) (given (if (string? x) x (option path: x #f))) (mode (if (pair? x) (option (string->keyword "permissions") x #o777) #o777))
          (prefix (path-expand (or given (path-append (getenv "TMPDIR" "/tmp") "gambit-temp")))))

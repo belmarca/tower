@@ -184,6 +184,11 @@
 ;; made: so these two call themselves, which is never done, and the optimizer does not copy them there.
 (define (%literal-text bytes) (if bytes (utf8->text bytes) (%literal-text bytes)))
 (define (%literal-keyword bytes) (if bytes (%string->keyword (utf8->text bytes)) (%literal-keyword bytes)))
+;; For WebAssembly all of a kind at once: v has the bytes of each, and then what they are the bytes of.
+(define (%literal-texts! v)
+  (do ((i 0 (+ i 1))) ((= i (vector-length v)) v) (vector-set! v i (utf8->text (vector-ref v i)))))
+(define (%literal-keywords! v)
+  (do ((i 0 (+ i 1))) ((= i (vector-length v)) v) (vector-set! v i (%string->keyword (utf8->text (vector-ref v i))))))
 (define (%keyword->string k)
   (if (%keyword? k) (%keyword-text k) (%wrong 'keyword->string "not a keyword" k)))
 

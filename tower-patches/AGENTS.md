@@ -2,17 +2,16 @@
 
 This is Gerbil's fork of [Tower](https://github.com/belmarca/tower). Read this first, then [README.md](README.md): the table of our changes and where each stands
 upstream. For a back end read [runtime/wasm/AGENTS.md](../runtime/wasm/AGENTS.md) or [runtime/js/AGENTS.md](../runtime/js/AGENTS.md); for the compiler
-`docs/OVERVIEW.md` and `docs/PIPELINE.md`; for Gerbil on Tower `docs/GERBIL.md`. What is said here is of 30 December 2026. If it and the repository disagree, believe
+`docs/OVERVIEW.md` and `docs/PIPELINE.md`; for Gerbil on Tower `docs/GERBIL.md`. What is said here is of 31 December 2026. If it and the repository disagree, believe
 the repository, and correct this file.
 
 ## Direction
 
-- **Gerbil v0.19.1**: Gambit stays primary. Tower is a choice beside it.
+- **Gerbil v0.19.1**: Tower is the default bootstrap. Gernel, the shared Gerbil kernel, is the primary back end for the platforms it supports, and Tower is
+  the back end for what Tower supports and Gernel does not. Gambit stays a choice beside them.
 - **The gate for v0.19.1**: Gerbil's unit tests pass through Tower for WebAssembly and for JavaScript. The JavaScript is that of Tower's own back end (`--js`), never
   that of Gambit's. No release before that.
-- **Gerbil v0.19.2**: the hope, not a plan yet, is to drop Gambit. Tower alone would bootstrap Gerbil, and other compilers would be back ends of a shared
-  Gerbil kernel, Gernel, which is still in progress.
-- **Tower is the minimal one**: the primary bootstrap and the C back end, small. Gerbil is the maximal one. What only Gerbil needs belongs in Gerbil, or in
+- **Tower is the minimal one**: the default bootstrap and the C back end, small. Gerbil is the maximal one. What only Gerbil needs belongs in Gerbil, or in
   `lib/gambit/`, not in Tower's core.
 
 ## Branches
@@ -29,7 +28,7 @@ the repository, and correct this file.
 - The repository of record is [mighty-gerbils/tower on cons.io](https://git.cons.io/mighty-gerbils/tower). GitHub, drewc/tower, mirrors it, mainly for builds and runners.
 - **Merge. Never rebase, never force a push**: Gerbil's history pins commits of these branches.
 - Begin a change on a new `gerbil-try-` branch from `gerbil-patches`, in a git worktree of its own. Other agents work in other worktrees: leave theirs alone.
-- Our pull requests upstream are #1 and #4 to #11, all open (#1, #7 and #11 as drafts); #2 and #3 are merged. See how they are now: `gh pr list -R belmarca/tower --state all`.
+- Our pull requests upstream are #1, #5, #7 and #10 to #13 and #15, all open (#1, #7, #11, #12, #13 and #15 as drafts); #2, #3, #4, #6, #8 and #9 are merged. See how they are now: `gh pr list -R belmarca/tower --state all`.
 - A pull request for upstream stands alone, with its tests, and has nothing that only Gerbil needs.
 
 ## Rules
@@ -58,7 +57,7 @@ Local work shares one machine with 31 GB of memory with other agents.
 
 ## Checks
 
-From the root of a checkout, with GCC 15 or clang 18 or later; python3, and node for WebAssembly and JavaScript. Without `-j`, make uses all processors.
+From the root of a checkout, with GCC 11 or clang 13 or later (GCC 15 or clang 18 recommended: where the compiler has no `musttail`, programs that call often run slower); python3, and node for WebAssembly and JavaScript. Without `-j`, make uses all processors.
 
     make -j2                      # build, and prove that the compiler comes from nothing but a C compiler
     make quick                    # the same after an edit, in seconds; proves nothing

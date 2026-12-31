@@ -10,6 +10,7 @@
 ;;     (l (fix n))             the word of the fixnum n;  (l (raw high low)): two halves of 32 bits
 ;;     (d x)                   f64.const, x is a flonum
 ;;     (set x e)               local.set
+;;     (set-both x y e)        the two results of e: the first becomes x
 ;;     (if c (s ...) (s ...))  statements;  (choose type c a b): the same with a value
 ;;     (block l s ...) (loop l s ...) (br l) (br_table (l ...) l e)     l: any object, compared with eq?
 ;;     (call f e ...) (return_call f e ...)      f: a function, or the name of one
@@ -117,7 +118,7 @@
         (i32.eqz 69) (i32.eq 70) (i32.ne 71) (i32.lt_s 72) (i32.lt_u 73) (i32.gt_s 74) (i32.gt_u 75) (i32.le_s 76) (i32.le_u 77) (i32.ge_s 78) (i32.ge_u 79)
         (i64.eqz 80) (i64.eq 81) (i64.ne 82) (i64.lt_s 83) (i64.lt_u 84) (i64.gt_s 85) (i64.gt_u 86) (i64.le_s 87) (i64.le_u 88) (i64.ge_s 89) (i64.ge_u 90)
         (f64.eq 97) (f64.ne 98) (f64.lt 99) (f64.gt 100) (f64.le 101) (f64.ge 102)
-        (i32.add 106) (i32.sub 107) (i32.mul 108) (i32.div_u 110) (i32.and 113) (i32.or 114) (i32.xor 115) (i32.shl 116) (i32.shr_s 117) (i32.shr_u 118)
+        (i32.add 106) (i32.sub 107) (i32.mul 108) (i32.div_u 110) (i32.rem_u 112) (i32.and 113) (i32.or 114) (i32.xor 115) (i32.shl 116) (i32.shr_s 117) (i32.shr_u 118)
         (i64.clz 121) (i64.ctz 122) (i64.add 124) (i64.sub 125) (i64.mul 126) (i64.div_s 127) (i64.div_u 128) (i64.rem_s 129) (i64.rem_u 130)
         (i64.and 131) (i64.or 132) (i64.xor 133) (i64.shl 134) (i64.shr_s 135) (i64.shr_u 136) (i64.rotl 137) (i64.rotr 138)
         (f64.abs 153) (f64.neg 154) (f64.floor 156) (f64.sqrt 159) (f64.add 160) (f64.sub 161) (f64.mul 162) (f64.div 163)
@@ -191,10 +192,13 @@
     (case (car x)
       ((local.get) (wasm-byte! 32) (wasm-unsigned! (cadr x)))
       ((set) (wasm-asm (caddr x)) (wasm-byte! 33) (wasm-unsigned! (wasm-local-index (cadr x))))
+      ((set-both) (wasm-asm (cadddr x)) (for-each (lambda (y) (wasm-byte! 33) (wasm-unsigned! (wasm-local-index y))) (list (caddr x) (cadr x))))
       ((global.get) (wasm-byte! 35) (wasm-unsigned! (wasm-global-index (cadr x))))
       ((global.set) (wasm-asm (caddr x)) (wasm-byte! 36) (wasm-unsigned! (wasm-global-index (cadr x))))
-      ((i) (wasm-byte! 65) (wasm-put-signed! wasm-asm-code (cadr x)))
-      ((l) (wasm-byte! 66) (wasm-put-literal! wasm-asm-code (cadr x)))
+      ((i) (wasm-byte! 65) (wasm-put-signed! wasm-asm-code (cadr x))
+       (if (and wasm-note-calls (> (cadr x) 0)) (set! wasm-asm-refs (cons (cadr x) wasm-asm-refs))))
+      ((l) (wasm-byte! 66) (wasm-put-literal! wasm-asm-code (cadr x))
+       (if wasm-note-calls (wasm-note-literal! (cadr x))))
       ((d) (wasm-byte! 68) (wasm-put-word! wasm-asm-code (flonum-high (cadr x)) (flonum-low (cadr x))))
       ((block) (wasm-byte! 2) (wasm-byte! 64) (wasm-asm-inside (cadr x) (cddr x)) (wasm-byte! 11))
       ((loop) (wasm-byte! 3) (wasm-byte! 64) (wasm-asm-inside (cadr x) (cddr x)) (wasm-byte! 11))
@@ -232,6 +236,14 @@
       (else (let ((f (table-ref wasm-asm-special (car x) #f)))
               (if f (wasm-asm (f x)) (error "no such operation in WebAssembly:" x))))))))
 
+;; --cold: what a function's code may refer to: an address of static data, as a number, or a slot of the table, as -1 - its number. A word
+;; that has a slot in it then says so: (fix n slot), (raw high low slot). Of other numbers we take those that could be a pointer.
+(define wasm-asm-refs '())
+(define (wasm-note-literal! n)
+  (cond ((fixnum? n) (if (and (> n 0) (not (= (remainder n 8) 0))) (set! wasm-asm-refs (cons n wasm-asm-refs))))
+        ((eq? (car n) 'fix) (if (pair? (cddr n)) (set! wasm-asm-refs (cons (- -1 (caddr n)) wasm-asm-refs))))
+        ((pair? (cdddr n)) (set! wasm-asm-refs (cons (- -1 (cadddr n)) wasm-asm-refs)))))
+
 (define (wasm-put-literal! b n)
   (cond ((fixnum? n) (wasm-put-signed! b n))
         ((eq? (car n) 'fix) (wasm-put-signed-fix! b (cadr n)))
@@ -251,6 +263,13 @@
                     (loop (+ i 1))))))
             wasm-late-calls))
 
+(define (wasm-type-runs types)               ; ((n . type) ...)
+  (if (null? types) '()
+      (let ((rest (wasm-type-runs (cdr types))))
+        (if (and (pair? rest) (= (cdr (car rest)) (car types)))
+            (cons (cons (+ (car (car rest)) 1) (car types)) (cdr rest))
+            (cons (cons 1 (car types)) rest)))))
+
 ;; locals: their types, after the parameters. names: of all, or '().
 (define wasm-prologue #f)                 ; --cold-record: f -> statements that come first in it
 (define wasm-note-calls #f)               ; with --cold: f and the late calls before it was assembled
@@ -262,9 +281,11 @@
   (define spilled (if (> (wasm-parameters signature) wasm-max-parameters)
                       (list-tail (string->list (substring signature 0 (wasm-parameters signature))) wasm-max-parameters)
                       '()))
-  (wasm-put-unsigned! code (+ (length spilled) (length locals)))
-  (for-each (lambda (t) (wasm-put-byte! code 1) (wasm-put-byte! code (wasm-value-type t))) (append spilled locals))
-  (set! wasm-asm-code code) (set! wasm-asm-labels '())
+  ;; Locals are declared as runs, (how many, of what type): equal neighbours are one.
+  (let ((runs (wasm-type-runs (map wasm-value-type (append spilled locals)))))
+    (wasm-put-unsigned! code (length runs))
+    (for-each (lambda (run) (wasm-put-unsigned! code (car run)) (wasm-put-byte! code (cdr run))) runs))
+  (set! wasm-asm-code code) (set! wasm-asm-labels '()) (set! wasm-asm-refs '())
   (set! wasm-asm-locals (map cons names (iota (length names))))
   (for-each (lambda (t i)
               (wasm-byte! 65) (wasm-byte! 0) (wasm-spill-access! t #f i) (wasm-byte! 33) (wasm-unsigned! i))
@@ -281,6 +302,9 @@
 (define wasm-function-names? #t)         ; --no-function-names: without the section "name"
 ;; data: bytes for the memory, from address `base'. exports: ((name kind index) ...), kind 0: function, 1: table, 2: memory, 3: global.
 ;; custom: ((name . string) ...), sections for the loader and the compiler.
+;; The data has long runs of zeros, where something has been taken out of it: it is written around them.
+(define wasm-sparse-data #f)
+(define wasm-start-function #f)          ; the index of the function that runs when the module is instantiated, or #f
 (define (wasm-write port base data pages exports custom)
   (wasm-write-sections port
     (map (lambda (e) (let ((place (or (wasm-import-place (car e)) (cons "wasi_snapshot_preview1" (symbol->string (car e))))))
@@ -288,7 +312,8 @@
          wasm-imports)
     (reverse wasm-functions) wasm-slot-count pages
     (map (lambda (g) (list (car g) (cadr g) (caddr g) #t)) wasm-globals)
-    exports '(i 1) (reverse wasm-slots) (list 'i base) data custom))
+    exports '(i 1) (reverse wasm-slots) (if wasm-sparse-data 'segments (list 'i base))
+    (if wasm-sparse-data (wasm-data-segments (wasm-bytes-string data) 0 (wasm-bytes-fill data)) data) custom))
 
 ;; imports: ((module name kind what) ...); what: a signature for a function (0), (type mutable?) for a global (3), #f for the table (1)
 ;; and the memory (2). slots, pages: of a table and a memory of our own, or #f if they are imported.
@@ -339,6 +364,7 @@
                          (wasm-put-byte! b (wasm-value-type type)) (wasm-put-byte! b (if (cadddr g) 1 0))
                          (wasm-put-byte! b (if (eq? type 'i) 65 66)) (wasm-put-literal! b value) (wasm-put-byte! b 11))))))
   (section 7 (lambda (b) (many b exports (lambda (e) (wasm-put-name! b (car e)) (wasm-put-byte! b (cadr e)) (wasm-put-unsigned! b (caddr e))))))
+  (if wasm-start-function (section 8 (lambda (b) (wasm-put-unsigned! b wasm-start-function))))
   (section 9 (lambda (b)                          ; element-at #f: elements is a list of segments (slot . functions)
                (define (segment at functions)
                  (wasm-put-byte! b 0) (put-at! b at)
@@ -349,9 +375,13 @@
   (section 10 (lambda (b)
                 (many b functions
                       (lambda (f) (wasm-put-unsigned! b (wasm-bytes-fill (wasm-function-code f))) (wasm-put-bytes! b (wasm-function-code f))))))
-  (if data (section 11 (lambda (b)
-                         (wasm-put-byte! b 1) (wasm-put-byte! b 0) (put-at! b data-at)
-                         (wasm-put-unsigned! b (wasm-bytes-fill data)) (wasm-put-bytes! b data))))
+  (cond ((eq? data-at 'segments)          ; data: ((address . string of bytes) ...)
+         (if (pair? data)
+             (section 11 (lambda (b)
+                           (many b data (lambda (s) (wasm-put-byte! b 0) (put-at! b (list 'i (car s))) (wasm-put-name! b (cdr s))))))))
+        (data (section 11 (lambda (b)
+                            (wasm-put-byte! b 1) (wasm-put-byte! b 0) (put-at! b data-at)
+                            (wasm-put-unsigned! b (wasm-bytes-fill data)) (wasm-put-bytes! b data)))))
   (for-each (lambda (c) (section 0 (lambda (b) (wasm-put-name! b (car c)) (wasm-put-string! b (cdr c))))) custom)
   (if wasm-function-names?
       (section 0 (lambda (b)

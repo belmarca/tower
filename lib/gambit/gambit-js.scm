@@ -7,18 +7,23 @@
 ;; A procedure that calls a function of JavaScript has it in a record that it captures: no table, so both go when the procedure does.
 (define-record-type js-called (make-js-called function) js-called? (function js-called-function))
 ;; What JavaScript holds of ours, by a number: values that it only passes on, and procedures, which it has as functions. It says when it has dropped one.
-(define held-numbers (make-hash-table eq?))
-(define held-values (make-hash-table eqv?))
-(define held-adapters (make-hash-table eqv?))
+(define held-numbers #f)                              ; made at the first use: a program that never gives anything to JavaScript has no tables
+(define held-adapters #f)
+(define held-values #f)
+(define (held-tables!)
+  (if (not held-numbers)
+      (begin (set! held-numbers (make-hash-table eq?)) (set! held-values (make-hash-table eqv?))
+             (set! held-adapters (make-hash-table eqv?)) (set! held-pinned (make-hash-table eqv?)))))
 (define held-last 0)
 ;; A number is pinned while it is on its way to JavaScript: a report that JavaScript has dropped it may be from before. No other thread runs while
 ;; hold and unpin look and change (%hold!): not a mutex, as a call from JavaScript may want them, and then no thread can switch.
-(define held-pinned (make-hash-table eqv?))         ; number -> how many times
+(define held-pinned #f)                            ; number -> how many times; made by held-tables!
 (define js-sync-used #f)                             ; is there a function that may call us during a call?
 (define-record-type scheme-box (scheme value) scheme-box? (value scheme-value))     ; (scheme x): x as it is, not converted
 
 (define (hold x)                                     ; the number of x, pinned: (unpin n) when JavaScript has it
   (%hold!)
+  (held-tables!)
   (let drop () (let ((n (js-dropped)))
                  (if (> n 0)
                      (begin (if (not (hash-table-ref/default held-pinned n #f))
@@ -32,6 +37,7 @@
     n))
 (define (unpin n)
   (%hold!)
+  (held-tables!)
   (let ((count (- (hash-table-ref/default held-pinned n 1) 1)))
     (if (= count 0) (hash-table-delete! held-pinned n) (hash-table-set! held-pinned n count)))
   (%let-go!))
@@ -56,23 +62,39 @@
    (define-host (js-box-error (box js) (message string) (n int)) void
      (js "const t = globalThis.tower$text; box.failed = true; box.error = Object.defineProperty(new Error(message.trim()), 'scheme', { value: t.ref(n), writable: true, configurable: true });"))
    (define-host (js-apply-now (h int)) int calls-back (js "return globalThis.tower$text.apply(h);"))
+   ;; An exception of the procedure goes to JavaScript. guard, not with-exception-catcher: what leaves a dynamic-wind through that is a continuation,
+   ;; which a call from JavaScript cannot call; a guard only exits.
    (define (js-adapter procedure)
      (lambda (box)
-       (with-exception-catcher
-        (lambda (e)
-          (if (js-foreign? e)
-              (js-box-failed box (js-send (vector #t 0 e)))
-              (let ((n (hold e))) (js-box-error box (js-message e) n) (unpin n)))
-          #t)
-        (lambda ()
-          (let ((arguments (vector->list (js-send (vector #t 1 (js-box-arguments box))))))
-            (js-box-result box (js-send (vector #t 0 (apply procedure arguments))))
-            #t)))))
+       (guard (e (#t (if (js-foreign? e)
+                         (js-box-failed box (js-send (vector #t 0 e)))
+                         (let ((n (hold e))) (js-box-error box (js-message e) n) (unpin n)))
+                     #t))
+         (let ((arguments (vector->list (js-send (vector #t 1 (js-box-arguments box))))))
+           (js-box-result box (js-send (vector #t 0 (apply procedure arguments))))
+           #t))))
+   ;; A field of a structure by its name, or #f: so are message and irritants found in an error of Gerbil, which is an object of its class Error
+   (define (js-field x name)
+     (and (|##structure?| x)
+          (let up ((type (|##structure-type| x)) (all '()))       ; all: the fields of each type, the super type's first
+            (if type
+                (up (|##type-super| type) (cons (|##type-fields| type) all))
+                (let find ((all all) (before 1))
+                  (and (pair? all)
+                       (let ((fields (car all)))
+                         (let loop ((i 0))
+                           (cond ((= (* 3 i) (vector-length fields)) (find (cdr all) (+ before i)))
+                                 ((eq? (vector-ref fields (* 3 i)) name) (list (|##vector-ref| x (+ before i))))
+                                 (else (loop (+ i 1))))))))))))
+   ;; As Gerbil's std/js says it on Gambit's JavaScript: the message and the irritants of an error
    (define (js-message e)
      (let ((port (open-output-string)))
-       (if (error-object? e)
-           (begin (display (error-object-message e) port) (for-each (lambda (x) (write-char #\space port) (write x port)) (error-object-irritants e)))
-           (begin (display "raised: " port) (write e port)))
+       (define (error-text message irritants)
+         (display message port) (for-each (lambda (x) (write-char #\space port) (write x port)) irritants))
+       (let ((message (js-field e 'message)) (irritants (js-field e 'irritants)))
+         (cond ((error-object? e) (error-text (error-object-message e) (error-object-irritants e)))
+               ((and message irritants) (error-text (car message) (if (list? (car irritants)) (car irritants) '())))
+               (else (display "raised: " port) (write e port))))
        (get-output-string port)))
    ;; The same procedure gives the same function, as long as JavaScript holds it
    (define (js-function-of procedure)
@@ -176,7 +198,7 @@
         ((#\T) (let ((kind (number))) (bytes->number-vector kind (part))))
         ((#\o) (js-take (number)))
         ((#\p) (js-procedure (js-take (number))))
-        ((#\q) (hash-table-ref/default held-values (number) #f))
+        ((#\q) (held-tables!) (hash-table-ref/default held-values (number) #f))
         ((#\w) (js-wait (number) vectors))
         (else (error (text)))))      ; an error of JavaScript: its name and message, as in Gambit
     (value)))

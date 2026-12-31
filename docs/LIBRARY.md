@@ -198,7 +198,8 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     (call-with-output-file path f)        the value of (f port); then closes the port
     (exit [status])                       flush all ports, then exit
 
-Files and `stdout` are buffered. `stdout` is flushed by each operation if it is a terminal, `stderr` always. All ports
+Files and `stdout` are buffered: 4 KB for an input file at first, up to 64 when it turns out to be large; and `read-bytevector` puts large pieces directly where they
+shall be. `stdout` is flushed by each operation if it is a terminal, `stderr` always. All ports
 that are still open are flushed when the program ends: by itself, with `exit`, or because of an error that nobody handles.
 Not if a signal ends it, or `%exit`. If an error leaves the procedure given to `call-with-output-file`, the file stays open
 until then. What one call writes stays together, also if
@@ -314,7 +315,8 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (named-threads)  (thread-frames t)
 
 `wait-for-input` returns `#f` if so many seconds have passed, else `#t`: then try to read. Rarely, there is nothing
-after all, so wait again if the system says so (`EAGAIN`), as `retry` in `examples/http.scm` does.
+after all, so wait again if the system says so (`EAGAIN`), as `retry` in `examples/http.scm` does. Try first, and wait only if that fails: nothing
+asks the system again whether there is something, and if there is, the thread still lets others have a turn.
 
 An error that ends a thread is reported at once, with a backtrace, and `thread-join` raises it again. In threads made by
 `parallel` and `parallel-map` it is not reported, but only raised again: it can be handled there, and if it is not, the

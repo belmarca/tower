@@ -17,12 +17,10 @@
 ;;                     call_f doing the conversions, the call, and what it takes
 ;;                     to block or be called back
 
-(define host-target 'c)
-
 (for-each (lambda (e) (table-set! op-templates (car e) (cdr e)))
-  '((%host-set-type n #f "host_set_type(UNFIX($1), $2)")
-    (%host-set-export n #f "host_set_export(UNFIX($1), $2)")
-    (%host-watch n #f "host_watch($1)")))
+  '((%host-set-type n "host_set_type(UNFIX($1), $2)")
+    (%host-set-export n "host_set_export(UNFIX($1), $2)")
+    (%host-watch n "host_watch($1)")))
 
 ;; What generate-c needs to know about a function: its C names.
 (define-record c-function
@@ -509,7 +507,7 @@
     (set! place-count 0)
     (set! temporary-counter 0)
     (set! this-info (info-constant! (vector (host-function-name f) (map car params) '() #f)))
-    (set! blamed (place-c this-info))
+    (set! blamed '())
 
     ;; The call. While it blocks we may not look at our values, so all conversions come first.
     (emit "\n\n/* " (comment-text (host-function-name f) (map car params)) " */\n"

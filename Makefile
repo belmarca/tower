@@ -24,6 +24,7 @@ ifneq ($(TOWER_QUIET),1)
 $(warning $(CC) has no musttail, which GCC 15 or later and clang 18 or later have: Tower builds with a trampoline, which is slower. Upgrading the compiler makes Tower faster.)
 endif
 endif
+MODE    = $(if $(filter yes,$(MUSTTAIL)),musttail,trampoline)
 # before clang 20, without these, executables are three times as large and calls slower
 ifneq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
 ifeq ($(call known,-fseparate-named-sections),)
@@ -161,9 +162,12 @@ build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADER
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
 
+# Several bin/tower at once may each make these, while others link with them. So an archive or object file has its name only when it is complete.
+define make-archive
+	new=$@.$$$$ && trap "rm -f $$new" EXIT && ar rcs $$new $^ && mv $$new $@
+endef
 build/runtime.a: $(RUNTIME:%=build/%.o)
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 	@# Packed relative relocations where the linker makes them and the C library's loader can run them: the GNU ld of some systems, as
 	@# binutils 2.42 on ARM64, only warns that it ignores the option, and a C library before 2.36 (Ubuntu 22.04) cannot load a program that has them.
 	@if printf 'int main(void){return 0;}' | LC_ALL=C $(CC) -Wl,-z,pack-relative-relocs -x c - -o build/relr >build/relr.log 2>&1 \
@@ -172,17 +176,15 @@ build/runtime.a: $(RUNTIME:%=build/%.o)
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 
 # The runtime with the generational collector, and compilers that run with it, for the programs that they load: docs/GENERATIONS.md.
 # bin/tower makes them when they are needed.
 build/runtime-generational.a: $(RUNTIME:%=build/%.generational.o)
-	rm -f $@
-	ar rcs $@ $^
+	$(make-archive)
 
-build/%.generational.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@
+build/%.generational.o: runtime/c/%.c $(HEADERS) | build mode-check
+	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 generational: build/tower-compiler-generational build/tower-r7rs-generational
 build/tower-compiler-generational: build/tower-compiler build/runtime-generational.a
@@ -195,11 +197,17 @@ define make-generational
 	TOWER_PARTS=$@-parts LDFLAGS=-rdynamic bin/tower $$new/compiler.c -o $$new/compiler && mv $$new/compiler $@
 endef
 
-build/%.explore.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@
+build/%.explore.o: runtime/c/%.c $(HEADERS) | build mode-check
+	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
-build/%.o: runtime/c/%.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -c $< -o $@
+# Objects made for musttail and for the trampoline cannot be linked together: changing TOWER_NO_MUSTTAIL or the compiler needs a clean.
+mode-check:
+	@want="$(MODE)"; got=$$(cat build/mode 2>/dev/null) || got=; \
+	if [ -n "$$got" ] && [ "$$got" != "$$want" ]; then echo "build/ was made for $$got, not $$want: run make clean first" >&2; exit 1; fi; \
+	if [ "$$got" != "$$want" ]; then mkdir -p build; printf '%s\n' "$$want" > build/mode; fi
+
+build/%.o: runtime/c/%.c $(HEADERS) | build mode-check
+	$(CC) $(CFLAGS) -c $< -o $@.$$$$ && mv $@.$$$$ $@
 
 build:
 	mkdir -p build
@@ -207,11 +215,11 @@ build:
 # ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm
-MORE = check-install check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
+CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm check-extensions check-targets
+MORE = check-install check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-stand-in
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler debug modules numbers generational smp
+WITH_PARTS = cli compiler debug modules numbers generational smp targets
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 unexport parts long-parts                # bin/tower has a variable `parts' in its environment when it calls us: make would run these for its value
@@ -270,6 +278,9 @@ check-seed: build/seed
 
 # check-debug: backtraces, descriptions of values, the REPL
 
+check-stand-in: all             # what takes the place of Gambit for Gerbil, by itself: no Gerbil is needed
+	tests/gerbil/same/same.py
+
 check-cfg: all                  # control-flow graphs, as DOT and as a page
 	@tests/part cfg all
 
@@ -294,6 +305,9 @@ check-http: all                # the web server of bench/http, with good and bad
 check-low: all                 # procedures on words and memory
 	@tests/part low all
 
+check-extensions: all          # programs that load others in machine code
+	@tests/part extensions all
+
 check-projects: all            # projects of others: versions, hashes, vendor
 	@tests/part projects all
 # check-cli: bin/tower: mistakes of all kinds must give helpful messages
@@ -309,6 +323,8 @@ check-threads: all
 
 # check-generational: the other garbage collector: the other suites once more, most of them in `make check-long'
 $(call parts,generational) $(call long-parts,generational): generational
+# All its parts are long ones, and they are what this name means: without this line it did nothing, and said that this was right.
+check-generational: $(call long-parts,generational)
 
 check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
 	@tests/part schedules all
@@ -319,6 +335,8 @@ explore: all build/explore.a           # the same with many more schedules; take
 # check-modules: programs in several files, compiled at once and separately
 
 # check-numbers: exact numbers of any size, compared with Python's
+
+# check-targets: each primitive on each target, compared with a table: tests/targets/README.md
 
 check-r7rs-whole: all         # each program compiled with its library
 	@tests/r7rs/run.sh --whole
@@ -353,6 +371,11 @@ check-gambit-mode: all
 	tests/gambit-mode/run.py
 	@if command -v node >/dev/null; then tests/gambit-mode/run.py --wasm; else echo "Gambit mode in WebAssembly: not tested, there is no node"; fi
 
+# The compiler as WebAssembly, many programs in one process (runtime/wasm/compiler.mjs): the same files as from the native one. Minutes, 3 GB.
+check-compiler-wasm: all
+	@if command -v node >/dev/null; then bin/tower --wasm --core --strict src/r7rs-main.scm -o build/compiler.wasm && node tests/wasm/compiler.mjs build/compiler.wasm; \
+	else echo "The compiler in WebAssembly: not tested, there is no node"; fi
+
 # No procedure of our stand-in for Gambit crashes or hangs with wrong arguments: a million calls, but for what tests/gerbil/wrong/wrong.py names. Some minutes.
 check-gambit-wrong: all
 	tests/gerbil/wrong/wrong.py
@@ -360,6 +383,10 @@ check-gambit-wrong: all
 # What Gerbil counts on when TOWER_CORES lets its threads run on several processors: tests/gerbil/smp/smp.py. Under a minute.
 check-gambit-smp: all
 	tests/gerbil/smp/smp.py
+
+# The list of what is cold in a Gerbil program for WebAssembly (tests/gerbil/cold-runtime.txt), anew. GERBIL=directory of its sources.
+gerbil-cold-list: all
+	tests/gerbil/cold-list.sh
 
 # Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
 # STD=1: its library, too; TESTS=1: and the tests of the library; ENGINE=node: all this in WebAssembly as well. An hour then.
@@ -383,4 +410,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all install install generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gambit-mode check-gambit-wrong check-gambit-smp check-gerbil-bootstrap fuzz bench reproduce clean
+.PHONY: all install install generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gambit-mode check-gambit-wrong check-gambit-smp check-gerbil-bootstrap fuzz bench reproduce clean mode-check

@@ -47,7 +47,16 @@
 (define (group-of who arguments i x)      ; checked before the lock of the groups is taken
   (if (not (thread-group? x)) (raise-type-error (macro-type-tgroup) who arguments i))
   x)
-(define primordial-group (new-group 'primordial #f #f '() (new-ring)))
+(define primordial-group #f)              ; made when something first needs a thread; a program without threads has none
+(define |##primordial-thread| #f)
+(define (primordial-pair!)
+  (if (not primordial-group)
+      (let ((g (new-group 'primordial #f #f '() (new-ring))))
+        (set! primordial-group g)
+        (set! |##primordial-thread| (make-thread-of #f 'primordial g #f 'running))
+        (join-group! |##primordial-thread|))))
+(define (the-primordial-group) (primordial-pair!) primordial-group)
+(define (the-primordial-thread) (primordial-pair!) |##primordial-thread|)
 (define (make-thread-group . l)
   (let* ((parent (given (but-first l) (thread-thread-group (current-thread))))
          (parent (and parent (group-of make-thread-group l 2 parent))) (g (new-group (given l #f) parent #f '() (new-ring))))
@@ -73,13 +82,13 @@
 (define-syntax running-of (syntax-rules () ((_ t) (field t 4))))
 (define-syntax end-of (syntax-rules () ((_ t) (field t 8))))
 (define (make-thread-of thunk name group actor end) (new-thread thunk name group #f actor #f (|##void|) end #f #f #f #f #f #f #f))
-(define |##primordial-thread| (make-thread-of #f 'primordial primordial-group #f 'running))
-(define (current-thread) (let ((s (%thread))) (or (and s (|##vector-ref| s 5)) |##primordial-thread|)))       ; 5: the result of a thread of the core
+(define (current-thread) (let ((s (%thread))) (or (and s (|##vector-ref| s 5)) (the-primordial-thread))))       ; 5: the result of a thread of the core
 
 ;; Tower makes threads when somebody first asks for the current one, and from then on locks its ports: so we ask only when a second one is wanted
 (define (primordial!)
-  (if (not (running-of |##primordial-thread|))
-      (let ((s (s:current-thread))) (t:set-thread-result! s |##primordial-thread|) (field! |##primordial-thread| 4 s))))
+  (let ((pt (the-primordial-thread)))
+    (if (not (running-of pt))
+        (let ((s (s:current-thread))) (t:set-thread-result! s pt) (field! pt 4 s)))))
 (define (core-thread) (primordial!) (%thread))       ; ours, as the core knows it
 
 (define (make-thread-in thunk name group)
@@ -103,7 +112,7 @@
                (t:set-thread-pending! s 'new) (t:set-thread-result! s t) (field! t 4 s) s))))
 (define (leave-winds) (t:%rewind! (t:%winds) '()))
 (define (make-root-thread thunk . l) (make-thread-for make-root-thread thunk l))
-(define (construct-actor-thread state locals) (make-thread-of #f #f primordial-group (vector state locals) 'new))
+(define (construct-actor-thread state locals) (make-thread-of #f #f (the-primordial-group) (vector state locals) 'new))
 (define (thread-init! t thunk . l)
   (if (not (thread? t)) (raise-type-error 'THREAD thread-init! (cons t (cons thunk l)) 1))
   (let ((group (group-of thread-init! (cons t (cons thunk l)) 4 (given (but-first l) (field (current-thread) 3)))))
@@ -230,11 +239,11 @@
           ((or what limit) (new-state 'waiting (if (thread? what) (macro-thread-end-condvar what) what) limit))
           (else (new-state 'running #f #f)))))
 (define (thread-state-is kind) (lambda (s) (and (thread-state? s) (eq? (state-kind s) kind))))
-(define thread-state-uninitialized? (thread-state-is 'new))
-(define thread-state-initialized? (thread-state-is 'ready))
-(define thread-state-running? (thread-state-is 'running))
-(define thread-state-waiting? (thread-state-is 'waiting))
-(define thread-state-normally-terminated? (thread-state-is 'normal))
+(define (thread-state-uninitialized? s) ((thread-state-is 'new) s))
+(define (thread-state-initialized? s) ((thread-state-is 'ready) s))
+(define (thread-state-running? s) ((thread-state-is 'running) s))
+(define (thread-state-waiting? s) ((thread-state-is 'waiting) s))
+(define (thread-state-normally-terminated? s) ((thread-state-is 'normal) s))
 (define (thread-state-abnormally-terminated? s) (and (thread-state? s) (memq (state-kind s) '(raised terminated)) #t))
 (define (thread-state-name s)
   (cdr (assq (state-kind s) '((new . "thread-state-uninitialized") (ready . "thread-state-initialized") (running . "thread-state-running") (waiting . "thread-state-waiting")
@@ -343,9 +352,9 @@
   (let* ((s (state-word m)) (o (if (pair? s) (car s) s)))
     (cond ((not o) 'not-abandoned)
           ((symbol? o) o)
-          ((eq? o #t) |##primordial-thread|)
+          ((eq? o #t) (the-primordial-thread))
           ((dead? o) 'abandoned)
-          (else (or (t:thread-result o) |##primordial-thread|)))))     ; who has not been told is the first
+          (else (or (t:thread-result o) (the-primordial-thread))))))     ; who has not been told is the first
 ;; Who is woken does not wait any more, also before it runs: `thread-state' tells that. All have the same priority here, so it is the first.
 (define (woken! s)
   (let ((t (|##vector-ref| s 5))) (if t (begin (field! t 11 #f) (field! t 12 #f)))))
@@ -370,14 +379,15 @@
 ;; ---- Mailboxes. The cursor is the pair before the message that thread-mailbox-next has given, or #f.
 (define-record-type mailbox (new-mailbox mutex condvar fifo cursor) macro-mailbox?
   (mutex macro-mailbox-mutex) (condvar macro-mailbox-condvar) (fifo macro-mailbox-fifo) (cursor macro-mailbox-cursor macro-mailbox-cursor-set!))
-(define mailboxes-lock (t:new-mutex))
+(define mailboxes-lock #f)                 ; made at the first use
+(define (mailboxes-lock!) (or mailboxes-lock (begin (set! mailboxes-lock (t:new-mutex)) mailboxes-lock)))
 (define-syntax mailbox-of (syntax-rules () ((_ t) (or (field t 6) (|##thread-mailbox-get!| t)))))     ; t: a thread
 (define (|##thread-mailbox-get!| t)
   (or (macro-thread-mailbox t)
       (begin
-        (t:mutex-lock! mailboxes-lock)
+        (t:mutex-lock! (mailboxes-lock!))
         (if (not (macro-thread-mailbox t)) (set-thread-mailbox! t (new-mailbox (make-mutex) (make-condition-variable) (macro-make-fifo) #f)))
-        (t:mutex-unlock! mailboxes-lock)
+        (t:mutex-unlock! (mailboxes-lock!))
         (macro-thread-mailbox t))))
 (define (thread-send t message)
   (if (not (thread? t)) (raise-type-error 'THREAD thread-send (list t message) 1))

@@ -395,7 +395,6 @@
         (let inner ((i 0)) (if (< i 3) (begin (not-inlined i) (inner (+ i 1))) (outer (+ j 1) b a)))
         (list a b))))
 (check 'parameters-change-places (list (swapped 5) (swapped 10000)) '((2 1) (1 2)))
-
 ;; A flonum so large or small that it needs a box, computed as a C double and returned: the call read the heap pointer before the box
 ;; was made (clang), and the next object took its place.
 (define (read-back s) (let* ((x (string->number s)) (after (list x x x))) (number->string x)))

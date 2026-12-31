@@ -198,7 +198,7 @@ and each other one a `(proc ...)` or `(low ...)`. The differences to what is in 
     (coded d)            a constant that `write` cannot write, or that contains one: in d, #(void), #(eof) and #(complex x y) are these, and a vector is #(vector ...)
     (at (n line) ...)    after a let, do, if, call or tail: its origin. n is the number of a description in the first line, of an inlined procedure
     (loop (l line) ...)  a label that knows its line
-    (proc ... (fix x.12 ...) (bool ...) ...)    only with --gc=generational, and not at the stage `lowered`: variables that hold no pointer, by type, as a store of these needs no mark
+    (proc ... (fix x.12 ...) (bool ...) ...)    only with --gc=generational, and not at the stage `lowered`: variables that hold no pointer, by type, as a store of these needs no mark, and pairs, strings and vectors, as a store of these needs no test
     |(check)passed|      a name with characters that names in core do not have, as those of variables in R7RS libraries
 
 A low-level procedure is written to be looked at; the reader takes the one that the compiler has. The original source of a procedure (`--source`) is not written, only where it is.

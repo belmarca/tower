@@ -285,7 +285,8 @@ static void check_stop(word *sp, word *hp) { CHECK_SPACE(); }           /* with 
 word rt_stop(word *sp, segment s, word self, int n, ...)
 {
     va_list arguments;
-    LATE_FRAME(n + 3, rt_restart);
+    sp -= n + 4;
+    sp[0] = CODE(rt_restart);
     SAVED(1) = (word)(uintptr_t)s;
     SAVED(2) = FIX(n);
     SAVED(3) = self;
@@ -302,11 +303,13 @@ word rt_stop(word *sp, segment s, word self, int n, ...)
 word rt_stop_returning(word *sp, word value, segment back, int n, ...)
 {
     va_list saved;
-    LATE_FRAME(n, back);
+    sp -= n + 1;
+    sp[0] = CODE(back);
     va_start(saved, n);
     for (int i = 1; i <= n; i++) SAVED(i) = va_arg(saved, word);
     va_end(saved);
-    LATE_FRAME(1, rt_return_again);
+    sp -= 2;
+    sp[0] = CODE(rt_return_again);
     SAVED(1) = value;
     check_stop(sp, vm.hp);
     vm.sp = sp;
@@ -319,7 +322,7 @@ void rt_stopped(int *pause)
 {
     int limit = __atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) != RESERVE_BYTES
         || (char *)vm.sp - (char *)vm.floor < (sword)RESERVE_BYTES
-        || (char *)vm.floor - (char *)vm.hp < (sword)(2 * RESERVE_BYTES);
+        || (char *)vm.heap_end - (char *)vm.hp < (sword)RESERVE_BYTES;
     if (!limit) __atomic_store_n(pause, DIRECT_PAUSE, __ATOMIC_RELAXED);
 }
 

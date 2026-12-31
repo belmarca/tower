@@ -2,7 +2,7 @@
 """browser.py [-w] [-f file]... [-o file=ours]... browser loader.js program.wasm argument...
 browser.py -j [-w] [-f file]... [-o file=ours]... browser program.js argument...       a program of the JavaScript back end
 
-Runs a program in a page of Chromium or Firefox without a window, with -w in a worker, and prints and returns what it does: so for run.sh a browser is an engine
+Runs a program in a page of Chromium, Firefox, WebKit or Safari (../gerbil/browser.js) without a window, with -w in a worker, and prints and returns what it does: so for run.sh a browser is an engine
 like the others. -f: the program finds this file, or those of this directory; -o: a file that it writes is copied to one of ours."""
 import http.server
 import json
@@ -110,7 +110,10 @@ server = Server(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 address = "http://127.0.0.1:%d/" % server.server_port
 with tempfile.TemporaryDirectory(prefix="browser.", ignore_cleanup_errors=True) as profile:
-    if "firefox" in browser:
+    if browser in ("webkit", "safari"):         # these need a driver
+        here = os.path.dirname(os.path.abspath(__file__))
+        command = ["node", os.path.join(here, "..", "gerbil", "browser.js"), browser, address]
+    elif "firefox" in browser:
         command = [browser, "--headless", "--no-remote", "--profile", profile, address]
     else:
         command = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking", "--disable-dev-shm-usage", "--user-data-dir=" + profile, address]

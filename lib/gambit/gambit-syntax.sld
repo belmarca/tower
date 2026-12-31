@@ -137,12 +137,29 @@
           ;; as when JavaScript compiles the text, so it asks tower.js.
           (r7:define file? (let ((head "@host2foreign@(\n")) (and (> n (string-length head)) (string=? (substring text 0 (string-length head)) head))))
           (r7:define (name-char? c) (or (char-alphabetic? c) (char-numeric? c) (memv c '(#\_ #\$ #\.))))
-          (r7:define (imports code)             ; code with $import( for each import(, or #f if it has none
+          ;; The end of a literal at i with the name of a module that $import would leave to import(), a bare name or an address, and a `)' after it; else #f
+          (r7:define (bare code i)
+            (let ((end (string-length code)))
+              (define (starts? k word) (and (<= (+ k (string-length word)) end) (string=? (substring code k (+ k (string-length word))) word)))
+              (and (< i end) (memv (string-ref code i) '(#\" #\'))
+                   (not (or (starts? (+ i 1) "gerbil:") (starts? (+ i 1) "./") (starts? (+ i 1) "../")))
+                   (let loop ((j (+ i 1)))
+                     (cond ((or (>= j end) (memv (string-ref code j) '(#\\ #\newline))) #f)
+                           ((char=? (string-ref code j) (string-ref code i)) (and (starts? (+ j 1) ")") (+ j 1)))
+                           (else (loop (+ j 1))))))))
+          ;; Code with $import( for each import(, or #f if it has none. For a bare name the import() stays, as a second argument: a bundler sees it, and it
+          ;; finds the module from prog.js, where packages are
+          (r7:define (imports code)
             (let ((end (string-length code)))
               (let loop ((i 0) (from 0) (parts '()))
                 (cond ((> (+ i 7) end) (and (pair? parts) (apply string-append (reverse (cons (substring code from end) parts)))))
                       ((and (string=? (substring code i (+ i 7)) "import(") (or (= i 0) (not (name-char? (string-ref code (- i 1))))))
-                       (loop (+ i 7) i (cons "$" (cons (substring code from i) parts))))
+                       (let ((after (bare code (+ i 7))))
+                         (if after
+                             (let ((name (substring code (+ i 7) after)))
+                               (loop (+ after 1) (+ after 1)
+                                     (cons (string-append "$import(" name ", () => import(" name "))") (cons (substring code from i) parts))))
+                             (loop (+ i 7) i (cons "$" (cons (substring code from i) parts))))))
                       (else (loop (+ i 1) from parts))))))
           (and (or (not (has? "await")) (and file? (has? "async")))
                (let loop ((i 0) (parts '()) (used '()))
@@ -226,11 +243,16 @@
           (if (eq? (car made) 'call)
               (with-syntax ((runner (datum->syntax k 'js-run-text)) (arguments (datum->syntax k 'arguments)))
                 #'(let ()
-                    (define-host (javascript-text (f int)) void (js body))
-                    (define-host (javascript-text* (f int)) void calls-back (js body))
-                    (lambda arguments (apply runner javascript-text javascript-text* arguments))))
+                    (define-host-constant number (js-function (f)) (js body))
+                    (lambda arguments (apply runner number arguments))))
               (with-syntax ((procedure (datum->syntax k 'js-procedure)))
                 #'(let () (define-host (javascript-function) js (js body)) (procedure (javascript-function))))))))
+    ;; The bridge of js-sync and the call of it: they use Gambit's scheduler
+    (define-for-syntax needs-gambit?
+      (r7:lambda (text)
+        (r7:define (at? i word) (and (<= (+ i (string-length word)) (string-length text)) (string=? (substring text i (+ i (string-length word))) word)))
+        (or (at? 0 "@foreign2host@(@1@)(")
+            (let loop ((i 0)) (and (< i (string-length text)) (or (at? i "_thread_save") (loop (+ i 1))))))))
     (define-for-syntax expand-text
       (r7:lambda (x run statement?)
         (syntax-case x ()
@@ -243,6 +265,11 @@
                   (constant-box (and (= (length arguments) 1) (quoted-box (car arguments))))
                   (function (and (equal? text "/*host-function*/@1@") constant-box (expand-host-function #'k (car arguments) run)))
                   (body (and (not known) (not bridge?) (not function) (string? text) (text-body text statement?))))
+             ;; A text of std/js's js-sync that is not recognised any more would run as JavaScript and fail there, so the build says so
+             (if (and (not known) (not bridge?) (string? text) (needs-gambit? text))
+                 (write-string (string-append "warning: a text of JavaScript that needs Gambit's runtime is not one that we know (see gambit-known.scm): "
+                                              (substring text 0 (min 60 (string-length text))) "\n")
+                               (current-error-port)))
              (cond (function
                     (with-syntax ((function (host-function-procedure #'k function)) (in (datum->syntax #'k constant-box)) (slow (datum->syntax #'k run))
                                   (box (datum->syntax #'k 'box)) (unbox (datum->syntax #'k 'unbox)) (set-box! (datum->syntax #'k 'set-box!)))
@@ -250,8 +277,9 @@
                       #'(cond-expand
                           ((compilation-target (_)) (slow code (box 'in)))
                           (,(compilation-target? js) (let ((cell '#(#f)))
+                                                       ;; The box holds the procedure from the start: its text is in prog.js, and need not be here too
                                                        (or (vector-ref cell 0)
-                                                           (let ((b (box 'in))) (set-box! b function) (vector-set! cell 0 b) b))))
+                                                           (let ((b (box function))) (vector-set! cell 0 b) b))))
                           (else (slow code (box 'in))))))
                    (bridge? (with-syntax ((procedure (datum->syntax #'k '|%js:sync-bridge|))) #'(procedure code argument ...)))
                    (known (with-syntax ((procedure (datum->syntax #'k (cdr known)))) #'(procedure code argument ...)))
@@ -259,9 +287,8 @@
                            ;; (compilation-target (_)) asks whether this is expanded for `eval', where a define-host only fails.
                            #'(cond-expand
                                ((compilation-target (_)) (slow code argument ...))
-                               (,(compilation-target? js) (let () (define-host (javascript-text (f int)) void (js body))
-                                                                   (define-host (javascript-text* (f int)) void calls-back (js body))
-                                                                   (runner javascript-text javascript-text* argument ...)))
+                               (,(compilation-target? js) (let () (define-host-constant number (js-function (f)) (js body))
+                                                                   (runner number argument ...)))
                                (else (slow code argument ...)))))
                    (else (with-syntax ((slow (datum->syntax #'k run))) #'(slow code argument ...))))))
           (k (identifier? #'k) (datum->syntax #'k run)))))

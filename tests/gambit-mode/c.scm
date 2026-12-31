@@ -56,3 +56,12 @@
 (define retag (c-lambda (scheme-object scheme-object) scheme-object "___FOREIGN_TAGS_FIELD(___arg1) = ___arg2; ___return(___arg1);"))
 (define make-tags (c-lambda (scheme-object) scheme-object "___return(___EXT(___make_pair)(0, ___arg1, ___NUL));"))
 (show 12 (let ((p (allocate 8))) (list (foreign-tags (retag p (make-tags 'int*))) (foreign-tags p))))
+;; The macros for f64vectors that std/number/flonum writes: the index is a fixnum object, the value a double.
+(define floats (f64vector 1. 2. 3.))
+(define (float-ref v i) (##c-code "___RESULT = ___F64BOX(___F64VECTORREF(___ARG1, ___ARG2));" v i))
+(define (float-set! v i x) (##c-code "___F64VECTORSET(___ARG1, ___ARG2, ___F64UNBOX(___ARG3));" v i x))
+(define (double-all! v n)
+  (##c-code "___WORD k = 0; while (k < ___INT(___ARG2)) { ___F64VECTORSET(___ARG1, ___FIX(k), ___F64VECTORREF(___ARG1, ___FIX(k)) * 2); ++k; } ___RESULT = ___FIX(k);" v n))
+(show 13 (float-ref floats 2))
+(show 14 (begin (float-set! floats 0 2.5) (f64vector-ref floats 0)))
+(show 15 (list (double-all! floats 3) floats))

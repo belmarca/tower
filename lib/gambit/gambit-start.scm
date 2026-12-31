@@ -1,3 +1,1 @@
-;;; gambit-start.scm -- part of gambit.sld, the last: what runs when the program starts. A call at load makes what it mentions not inlinable
-;;; in all that is defined after it.
-(join-group! |##primordial-thread|)
+;;; gambit-start.scm -- part of gambit.sld, the last. Nothing runs at load: what a program needs of it is made when it is first used.

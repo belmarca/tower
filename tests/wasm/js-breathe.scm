@@ -13,6 +13,7 @@
     (> (- (ticks) before) 5)))
 (watch)
 (current-thread)                        ; a program that has made no thread has none to set aside
+(sleep 0.001)                           ; in a page, the start runs without turns until it waits: js-handler.scm
 (show 'alone (turns thread-yield))
 (define stop #f)
 (define passes 0)

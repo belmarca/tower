@@ -25,6 +25,9 @@ typedef double ___F64;
 #define ___U8VECTORLENGTH(w) FIX(STRING_LENGTH(w))
 #define ___F64UNBOX(w) flonum_value(w)
 #define ___F64BOX(x) (x)          /* the procedure has a result of type double then */
+/* An element of an f64vector, whose doubles are behind its header. The index is a fixnum object, the value a double. */
+#define ___F64VECTORREF(v, i) (((double *)STRING_BYTES(v))[UNFIX(i)])
+#define ___F64VECTORSET(v, i, x) (((double *)STRING_BYTES(v))[UNFIX(i)] = (x))
 #define ___FOREIGN_PTR_FIELD(w) ((void *)UNFIX(IS_FIXNUM(w) ? (w) : RECORD_REF(w, 1)))      /* a number is the address itself */
 #define ___FAL FALSE
 /* A foreign object is a record whose type descriptor is of type #t, see lib/host.scm. Of the subtypes of Gambit's objects only that one is told apart. */

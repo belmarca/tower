@@ -98,14 +98,15 @@
   "                    case 10: return s.st_atim.tv_sec; default: return s.st_ctim.tv_sec; }"
   "}") (wasm ""))
 (define-host (os:file-stat (path string) (follow int) (what int)) long (c "file_stat")
-  (wasm "(let ((n (if (< what 5) (%file-status path (+ (vector-ref '#(0 0 1 2 2) what) (if (= follow 1) 0 8))) (if (= what 7) 1 0))))"      ; WASI does not tell the permissions, and we do not ask for the rest
-        "  (if (< n 0) -1"
-        "      (vector-ref (vector (vector-ref '#(#x8000 #x4000 #x2000 #xa000) (if (= what 0) n 0)) 420 n (quotient n 1000000) (* 1000 (remainder n 1000000)) n n n n n n n) what)))"))
+  (wasm "(%file-status path what follow)"))
 (host-declare (c "#include <fcntl.h>") (wasm ""))
+(define-host (os:set-file-times (path string) (asec long) (ansec int) (msec long) (mnsec int)) int
+  (c "struct timespec t[2] = {{asec, ansec}, {msec, mnsec}}; return utimensat(AT_FDCWD, path, t, 0) < 0 ? -errno : 0;")
+  (wasm "(if (and (fixnum? asec) (fixnum? ansec) (fixnum? msec) (fixnum? mnsec)) (%set-file-times path (+ (* asec 1000000) (quotient ansec 1000)) (+ (* msec 1000000) (quotient mnsec 1000))) -22)"))
 (define-host (os:make-directory (path string) (mode int)) int (c "mkdir(path, mode) ? -errno : 0") (wasm "(%change-files 2 path \"\")"))
 (define-host (os:make-file (path string) (mode int) (new int)) int       ; 0, or a negative number for the error
   (c "int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | (new ? O_EXCL : 0), mode); if (fd < 0) return -errno; close(fd); return 0;")
-  (wasm "(if (and (= new 1) (>= (%file-status path 0) 0)) -17 0)"))
+  (wasm "(if (and (= new 1) (>= (%file-status path 0 1) 0)) -17 0)"))
 (define-host (os:rename-path (from string) (to string)) int (c "rename(from, to)") (wasm "(%change-files 3 from to)"))
 (define-host (os:link-path (from string) (to string)) int (c "symlink(from, to)") (wasm "(%change-files 4 from to)"))
 (define-host (os:remove-path (path string)) int (c "remove(path)") (wasm "(let ((n (%change-files 0 path \"\"))) (if (= n 0) 0 (%change-files 1 path \"\")))"))
@@ -127,7 +128,8 @@
   (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments arguments)))
 ;; One path for each file: links are followed in its directory, which must be there, but not if the file itself is one; a directory has a slash at the end. Gerbil tells modules apart by it.
 (define (path-normalize path . options)
-  (define (real path)                     ; of a directory
+  ;; As Gambit's: a directory is realpath and has a slash at the end; a path that does not exist raises (path-maybe-normalize falls back to path-simplify).
+  (define (real path)
     (let ((r (real-path path))) (and r (= (file-stat r 1 0) #x4000) (path-append r ""))))
   (define (absolute path)
     (or (real path)
@@ -142,6 +144,12 @@
 (define first-directory (directory-now))
 (define (directory-parameter) (make-parameter first-directory (lambda (path) (if (eq? path first-directory) path (path-normalize path)))))
 (define current-directory (directory-parameter))
+;; A program that goes on in another process (%gambit-checkpoint) is not where it was, and has the environment of that process
+(define (%gambit-restored!)
+  (set! first-directory (directory-now))
+  (set! current-directory (directory-parameter))
+  (set! changed-environment '())
+  (set! start-jiffy #f))
 (define (check-file ok? procedure . arguments) (if (not ok?) (apply no-such-file procedure arguments)))
 (define-record-type <file-info> (new-file-info type mode size time more) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time) (more file-info-more))
 (define (file-info path . chase?)

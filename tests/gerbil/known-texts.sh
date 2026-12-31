@@ -2,8 +2,13 @@
 # Are the procedures of gambit-inline.scm, and the texts in prog.js, the same as the JavaScript that they stand for? Needs a build (make) and node.
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
+# The tests of pages run in $BROWSER (browser.js): chromium, unless it says firefox, webkit or safari
+BROWSER=${BROWSER:-chromium}
+pages=false
+if [ "$BROWSER" = webkit ] || [ "$BROWSER" = safari ] || command -v "$BROWSER" > /dev/null; then pages=true; fi
+$pages || echo "skipped: no browser (clicks, and files of an import ahead, in a page)"
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-wish.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-vectors.scm index.scm cycles.scm "$tmp"
+cp known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-wish.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-vectors.scm js-modules.scm js-page-files.scm js-page-files.files js-page-files.cold.out js-page-ahead.scm js-page-ahead.out js-import-names.scm index.scm cycles.scm class-variables.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -55,11 +60,49 @@ done
 turns() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-turns.wasm" 2>&1; }
 if turns | cmp -s - js-turns.out; then echo "callbacks in order, timers between them: ok"
 else echo "callbacks in order, timers between them: FAILED"; turns; exit 1; fi
-if command -v chromium > /dev/null; then
+if "$pages"; then
     (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-input.scm --library "$root/lib/" --wasm -o js-input.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
-    input=$(timeout 90 node "$root/tests/gerbil/js-input.js" "$root/runtime/wasm/tower.js" "$tmp/js-input")
+    input=$(timeout 90 node "$root/tests/gerbil/js-input.js" "$root/runtime/wasm/tower.js" "$tmp/js-input" "$BROWSER")
     case $input in "one click: first second
-input served") echo "clicks in chromium, in order and between callbacks: ok" ;; *) echo "clicks in chromium: FAILED"; echo "$input"; exit 1 ;; esac
+input served") echo "clicks in $BROWSER, in order and between callbacks: ok" ;; *) echo "clicks in $BROWSER: FAILED"; echo "$input"; exit 1 ;; esac
+fi
+# The modules of an app, run when they are imported
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-modules.scm --library "$root/lib/" --wasm -o js-modules.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+modules() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-modules.wasm" 2>&1; }
+if modules | cmp -s - js-modules.out; then echo "modules of an app: ok"
+else echo "modules of an app: FAILED"; modules; exit 1; fi
+# An app in several files (modules.py --files)
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-page-files.scm --library "$root/lib/" --wasm --files js-page-files.files -o js-page-files.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+paged() { (cd "$tmp" && timeout 60 node "$root/runtime/wasm/tower.js" js-page-files.wasm 2>&1); }
+if paged | cmp -s - js-page-files.out; then echo "an app in several files: ok"
+else echo "an app in several files: FAILED"; paged; exit 1; fi
+# Everything cold: the files of which nothing is hot are not written, only their cold ones, and an import finds that
+: >"$tmp/nothing"
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-page-files.scm --library "$root/lib/" --wasm --files js-page-files.files --cold nothing -o js-page-files.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+if paged | cmp -s - js-page-files.cold.out; then echo "an app in several files, all cold: ok"
+else echo "an app in several files, all cold: FAILED"; paged; exit 1; fi
+# import() of a literal name: a bare one is in prog.js as written and finds a package from there, unless the option `imports' gives it
+for p in tower-test-bare:bare @tower-test/scoped:scoped; do
+    mkdir -p "$tmp/node_modules/${p%:*}" && echo '{"type": "module", "main": "index.js"}' >"$tmp/node_modules/${p%:*}/package.json"
+    echo "export const word = \"${p#*:}\";" >"$tmp/node_modules/${p%:*}/index.js"
+done
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-import-names.scm --library "$root/lib/" --wasm -o js-import-names.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+named() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-import-names.wasm" 2>&1; }
+if named | cmp -s - js-import-names.out; then echo "import() of bare and relative names: ok"
+else echo "import() of bare and relative names: FAILED"; named; exit 1; fi
+if grep -qF "() => import('tower-test-bare'))" "$tmp/js-import-names.js" && grep -qF '() => import("@tower-test/scoped"))' "$tmp/js-import-names.js" \
+    && ! grep -qF "() => import('./tower.js')" "$tmp/js-import-names.js"; then echo "a bare name stays an import() in prog.js: ok"
+else echo "a bare name stays an import() in prog.js: FAILED"; grep -F 'import(' "$tmp/js-import-names.js"; exit 1; fi
+given=$(timeout 60 node js-import-names.js "$root/runtime/wasm/tower.js" "$tmp/js-import-names.wasm" 2>&1 | head -n 1)
+if [ "$given" = '"given" "scoped" ' ]; then echo "the option imports wins: ok"; else echo "the option imports wins: FAILED: $given"; exit 1; fi
+# In a page, a file's cold one is asked for with it, and tower.preload asks for the files of an import before it is made
+if "$pages"; then
+    (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-page-ahead.scm --library "$root/lib/" --wasm --files js-page-files.files --cold-record -o p.wasm 2>warnings \
+        && TOWER_PROFILE=p.names timeout 60 node "$root/runtime/wasm/tower.js" p.wasm >/dev/null \
+        && "$root/build/tower-r7rs" --gambit js-page-ahead.scm --library "$root/lib/" --wasm --files js-page-files.files --cold p.names -o p.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+    ahead() { (cd "$tmp" && timeout 90 node "$root/tests/gerbil/js-page-ahead.js" "$root/runtime/wasm/tower.js" "$tmp/p" "$BROWSER" 2>&1); }
+    if ahead | cmp -s - js-page-ahead.out; then echo "files of an import ahead, in $BROWSER: ok"
+    else echo "files of an import ahead, in $BROWSER: FAILED"; ahead; exit 1; fi
 fi
 # What JavaScript and the program hold of each other is released, and only then
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-memory.scm --library "$root/lib/" --wasm -o js-memory.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
@@ -97,3 +140,6 @@ done
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit cycles.scm --library "$root/lib/" --wasm -o cycles.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 cycles() { timeout 20 node "$root/runtime/wasm/tower.js" "$tmp/cycles.wasm" 2>&1 | head -c 2000; }
 if cycles | cmp -s - cycles.out; then echo "writing cycles: ok"; else echo "writing cycles: FAILED"; cycles | diff cycles.out -; exit 1; fi
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit class-variables.scm --library "$root/lib/" --wasm --no-eval -o class-variables.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+classes() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/class-variables.wasm" 2>&1; }
+if classes | cmp -s - class-variables.out; then echo "classes by name without eval: ok"; else echo "classes by name without eval: FAILED"; classes | diff class-variables.out -; exit 1; fi

@@ -14,7 +14,7 @@
     git clone --branch v0.19 https://github.com/mighty-gerbils/gerbil ../gerbil
     make check-gerbil-bootstrap GERBIL=../gerbil
 
-It wants what Tower wants (Linux on x86-64 and gcc 15 or later: *Requirements* in README.md), Python 3.11, 3 GB of memory and some five minutes. Gerbil's directory is only
+It wants what Tower wants (Linux on x86-64 and gcc 11 or later, 15 recommended: *Requirements* in README.md), Python 3.11, 3 GB of memory and some five minutes. Gerbil's directory is only
 read. `tests/gerbil/bootstrap.sh directory` keeps all that it makes in this directory.
 
 A compiler written in its own language needs an earlier version of itself. Gerbil brings one along, as Scheme: `src/bootstrap/`.
@@ -117,8 +117,9 @@ in Gambit, a function from JavaScript is a new procedure each time. Values are c
 a typed array (not those of 64 bits, which pass as they are), and an error of JavaScript is raised with its name and message. A promise that such a
 function returns is waited for. The limits:
 
-- A `(js-sync p)` procedure can only be called during a call that the program makes, not from an event while it waits.
-- Nor during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
+- A `(js-sync p)` procedure cannot wait (sleep, join, a lock, input, a promise): that raises "would block in a synchronous call". It can be called at any
+  time, also from an event while the program waits.
+- It cannot be called during a call that has a bytevector among its arguments, which goes back into the bytevector when the call returns: the error says that a define-host needs the flag
   `calls-back`. Pass a copy made in JavaScript, or call the procedure afterwards.
 - A program that JavaScript holds a procedure of does not end by itself.
 - Under `eval`, and for functions with `await` or `...`, each call is some microseconds.
@@ -192,8 +193,52 @@ Gerbil 0.19 compiles its own core, 65 modules to 500 files; without gcc, one aft
 | ... and clauses for procedures with rest parameters (docs/PERFORMANCE.md) | 20.2 s | 19.8 s |
 
 Gerbil reads its parameters 180 million times there, on average 35 bindings deep, and 93% of the time in the same state as the last time. The typed R7RS benchmarks of Gerbil
-(git.cons.io/mighty-gerbils/gerbil-benchmarks), translated by its compiler: with Tower, 17 of them take 0.81 of the time that they take with Gambit, by the geometric mean
-(from `mbrotZ` 0.18 and `mbrot` 0.60 to `triangl` 1.18 and `ctak` 1.22); of the other two, `ray` takes 1.2 times as long, and `wc` needs a procedure of Gambit that we do not have.
+(git.cons.io/mighty-gerbils/gerbil-benchmarks), translated by its compiler: with Tower, all 19 take 0.76 of the time that they take with Gambit, by the geometric mean (30 December; from
+`mbrotZ` 0.16 and `matrix` 0.59 to `deriv` 0.83 and `ctak` 0.96). Three are slower: `tak` 1.05, `wc` 1.15, which reads character by character, and `ray` 1.19, whose structures have fields
+declared as flonums: the analysis of our compiler does not follow the procedures that make Gerbil's structures, so each number is still tested.
+
+## The library and the tools (29 December)
+
+Not yet a test in this repository; done by hand with the same stand-in:
+
+- The Gerbil that Tower has built compiles Gerbil's whole library (`std/`), its language packages and its tools from their sources to Scheme, one after the other in
+  255 s; the Gerbil that Gambit has built needs 392 s. The contents are the same.
+- Tower makes machine code of 2,591 of the 2,596 files that this gives. One of the five others is still open: `std/parser/ebnf` and its stream want
+  procedures of Gambit's reader (`macro-character-port-...`) that the stand-in does not have.
+- 37 of the 38 modules with C code (`c-lambda`, `c-declare`: sockets, epoll, OpenSSL, zlib ...) compile. `convert.py` turns their C into `define-host` (docs/HOST.md).
+  `std/debug/heap` looks into Gambit's own heap and has no meaning here.
+- A running Gerbil can load such machine code: as an extension of a program, docs/EXTENSIONS.md.
+
+Open: machine code for all modules with today's Gerbil, loaded by `gxi`, and the library's own tests compared with those on Gambit.
+
+## The HTTP server (30 December)
+
+`bench/gerbil-httpd/server.ss` is a small server on Gerbil's own `std/net/httpd`, unchanged: with its actors, its sockets, its JSON. The same source is built by Gambit (one program from all
+modules, the faster of its two ways) and by Tower. Requests per second, medians of 3 rounds of 1.5 s, 64 connections, each answer compared byte for byte, no errors.
+Gambit's threads use one core, so for several there are as many processes that share the port (`SO_REUSEPORT`); Tower is one process with as many processors.
+
+| cores | page | Tower | Gambit | Gambit, 256 MB heap |
+|--:|:--|--:|--:|--:|
+| 1 | `/hello`, connection kept | 55,500 | 55,300 | **56,200** |
+| 1 | `/hello`, a connection for each request | **25,400** | 23,200 | 24,900 |
+| 1 | `/json`, 100 records | **5,470** | 4,770 | 5,410 |
+| 1 | `/file`, 16 KB | **27,500** | 20,500 | 21,800 |
+| 4 | `/hello`, connection kept | **175,000** | 174,100 | 172,000 |
+| 4 | `/hello`, a connection for each request | **74,100** | 64,000 | 69,700 |
+| 4 | `/json` | **17,700** | 13,600 | 16,500 |
+| 4 | `/file` | **83,600** | 64,000 | 68,000 |
+| 1 | memory | 94 MB | **33 MB** | 425 MB |
+| 4 | memory | 148 MB | **80 MB** | 1,684 MB |
+
+Differences of a few percent are within the spread of the rounds: with `/hello` on kept connections all three are the same. **The slowest answers are in places slower with Tower**, 99th percentile, against Gambit and Gambit
+with the large heap: `/hello` on one core 3.1 ms against 2.1 and 1.4, `/json` on four 9.2 against 7.1 and 6.6, `/file` on four 2.5 against 2.5 and 1.4; `/hello` on four 1.1 against 1.4 and 0.6. Part of it was the collector, which
+stops all processors at once: when it no longer read all constants each time (docs/RUNTIME.md; with some smaller changes to the stand-in), 4.4 ms became 3.1 for `/hello` on one core, and 5.9 became 4.3 for `/file`.
+With 16 processors and 200 connections, 800,000 answers in three mixes of pages were right to the last byte.
+
+Clients and server were on one machine of 8 cores, on different ones. Its clock is slow (`hpet`: some 0.8 µs for each reading, one at a time for all cores), and Gerbil's server reads it three times for each request, with both systems.
+Gambit's build as one program stops, as two modules of Gerbil define the same C function, `ffi_print_float`: the second, identical one was removed from the generated C, and the build finished by hand.
+
+`TOWER_CORES` says how many processors: 1 is the default in programs from Gerbil. Its runtime and library are mostly ready for several (they lock with `##vector-cas!`), but `create-directory*` for instance is not.
 
 ## What it found
 

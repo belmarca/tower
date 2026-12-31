@@ -10,19 +10,21 @@
 ;;   (raw high low)            64 bits, as two 32-bit halves
 ;;   (pointer index tag array) the address of word `index` of that array, plus tag
 ;;   (code label)              the code address of a procedure
-;; In a module, all are one. Its constants refer to symbols that are found when it is
-;; loaded, and may be in the heap. The library has new ones for each of its pieces, numbered
-;; from 1: see docs/RUNTIME.md. What is there already is not made again.
+;; In a module they have the number 0, and `data' and `info' refer to symbols that are found when it is loaded. The library has new arrays for
+;; each of its pieces, numbered from 1: see docs/RUNTIME.md. What is there already is not made again. (WebAssembly has one array for all: `one?'.)
 
 (define-record array name piece words size places)     ; places: index -> named, see place-c; or symbol
-(define-record image data symbols-array names info arrays piece symbols strings closures statics)
+(define-record image data symbols-array names info arrays piece symbols strings closures statics)       ; piece: the number of the last one
 
-(define (new-image statics for-module?)
-  (let* ((t (make-table)) (data (new-array 'data 0))
-         (img (make-image data data data data (if for-module? (list data) '()) 0 (make-table) (make-table) (make-table) t)))
+(define image-texts '())                  ; (the pointer to a text's record . the pointer to its bytes), for src/wasm-pack.scm
+(define (new-image statics for-module? . one?)
+  (set! image-texts '())
+  (let* ((t (make-table)) (data (new-array 'data 0)) (one? (and (pair? one?) (car one?)))
+         (img (make-image data data data data (if one? (list data) '()) (if (and for-module? (not one?)) -1 0) (make-table) (make-table) (make-table) t)))
     (for-each (lambda (s) (table-set! t (car s) (cdr s))) statics)
-    (if (not for-module?) (new-piece! img))
+    (if (not one?) (new-piece! img))
     img))
+(define (image-of-module? img) (= (image-piece img) 0))
 (define (new-array name piece) (make-array name piece (make-vector 64 #f) 0 (make-table)))
 (define (new-piece! img)
   (define (new! name)
@@ -33,6 +35,10 @@
   (set-image-names! img (new! 'names))
   (set-image-info! img (new! 'info)))
 
+;; --cold for WebAssembly: where the objects of an array begin, the last one first, so that each can go to one file or the other. #f: not noted.
+(define image-noted-array #f)
+(define image-starts '())
+
 ;; Reserve n words; returns the index of the first.
 (define (array-allocate! a n)
   (let* ((start (array-size a)) (end (+ start n)))
@@ -41,6 +47,7 @@
           (begin (set-array-words! a (vector-grow (array-words a) (* 2 (vector-length (array-words a)))))
                  (grow))))
     (set-array-size! a end)
+    (if (eq? a image-noted-array) (set! image-starts (cons start image-starts)))
     start))
 (define (array-put! a i w) (vector-set! (array-words a) i w))
 (define (pointer-to a index tag) (list 'pointer index tag a))
@@ -152,10 +159,10 @@
   (or (table-ref (image-symbols img) s #f)
       (let* ((a (image-symbols-array img)) (start (array-allocate! a 4)) (result (pointer-to a start 2)))
         (table-set! (image-symbols img) s result)
-        (if (not (eq? a (image-data img))) (table-set! (array-places a) start s))
+        (if (not (image-of-module? img)) (table-set! (array-places a) start s))
         (array-put! a start (header-word 4 3))
         (array-put! a (+ start 1)
-                    (let ((label (and (eq? a (image-data img)) (table-ref (image-statics img) s #f))))
+                    (let ((label (and (image-of-module? img) (table-ref (image-statics img) s #f))))
                       (if label (image-closure! img label) unbound-word)))
         (array-put! a (+ start 2) (if image-names-later?
                                       (begin (set! image-unnamed (cons (cons* s a start) image-unnamed)) (fixnum-word 0))

@@ -42,7 +42,7 @@ def cc(arguments):
         for name in ("count-checks", "count-checks.h"):
             print(hashlib.sha256(open(os.path.join(TOOLS, name), "rb").read()).hexdigest(), flush=True)
         return subprocess.run([*compiler, "-v"]).returncode
-    if "-" in arguments or "-S" in arguments:   # a question for the compiler (bin/tower asks whether it has musttail): no file
+    if "-" in arguments or "-S" in arguments or "-E" in arguments:   # a question for the compiler: no file
         return subprocess.run([*compiler, *arguments]).returncode
     if "-c" not in arguments:                   # link; the runtime ends all programs with _exit
         with tempfile.NamedTemporaryFile("w", suffix=".c") as f:

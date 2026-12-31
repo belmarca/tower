@@ -54,16 +54,26 @@ static void number_host_objects(struct module *m)
     *m->first_host_export = exports;
 }
 
-/* Is w a symbol in the static data of m? */
+/* Is w one of the symbols of m itself? */
 static int own_symbol(struct module *m, word w)
 {
     if (!HAS_TAG(w, TAG_OBJECT)) return 0;
     word *p = UNTAG_PTR(w, TAG_OBJECT);
-    return p >= m->data && p < m->data + m->data_size && KIND_OF(w) == KIND_SYMBOL;
+    return p >= m->own && p < m->own + m->own_size;
 }
 
 /* Static symbols have a procedure as their value, or none; after `link_module', perhaps another symbol. */
 static int own_symbol_replaced(word s) { return HAS_KIND(SYMBOL_VALUE(s), KIND_SYMBOL); }
+
+static void link_words(struct module *m, word *p, word *end)
+{
+    while (p < end)
+        if (HEADER_IS_RAW(*p)) p += OBJECT_WORDS(*p);
+        else {
+            if (own_symbol(m, *p) && own_symbol_replaced(*p)) *p = SYMBOL_VALUE(*p);
+            p++;
+        }
+}
 
 static void link_module(struct module *m)
 {
@@ -74,34 +84,21 @@ static void link_module(struct module *m)
         SYMBOL_VALUE(own) = s;                          /* so that the next loop finds it */
         m->symbols[i] = s;
     }
-    for (word *p = m->data, *end = p + m->data_size; p < end; )
-        if (HEADER_IS_RAW(*p)) p += OBJECT_WORDS(*p);
-        else {
-            if (own_symbol(m, *p) && own_symbol_replaced(*p)) *p = SYMBOL_VALUE(*p);
-            p++;
-        }
+    link_words(m, m->data, m->data + m->data_size);
+    link_words(m, m->info, m->info + m->info_size);
     number_host_objects(m);
+    add_constants(m->data, m->data + m->data_size);
     m->next = modules;
     __atomic_store_n(&modules, m, __ATOMIC_RELEASE);
 }
 
-/* For the collector. */
-void visit_modules(void (*visit)(word *start, word *end))
-{
-    for (struct module *m = modules; m; m = m->next) {
-        visit(m->data, m->data + m->data_size);
-        visit(m->symbols, m->symbols + m->symbols_size);
-    }
-}
-
-#ifdef GENERATIONAL
-/* The values of all symbols that modules mention, their own among them. The symbols do not move. */
+/* For the collector: the values of the modules' own symbols. All others that they mention belong to somebody else, who shows them. (A symbol itself
+** never moves, unless `make-symbol' has made it.) The constants: see add_constants. */
 void visit_module_values(void (*visit)(word *))
 {
     for (struct module *m = modules; m; m = m->next)
-        for (long i = 0; i < m->symbols_size; i++) visit((word *)&SYMBOL_VALUE(m->symbols[i]));
+        for (word *s = m->own; s < m->own + m->own_size; s += 1 + SYMBOL_FIELDS) visit(s + 1);
 }
-#endif
 
 /* For inspect.c. */
 const struct code_info *find_module_code(word code)
@@ -245,8 +242,8 @@ SEGMENT(rt_load_module)
         static const char full[] = "the modules have too many host types or procedures for the host";
         RETURN(intern(full, sizeof full - 1, &vm));
     }
-    for (long i = 0; i < count; i++)
-        if (!linked(first[i])) link_module(first[i]);        /* loaded before: only its top level runs again */
+    for (long i = 0; i < count; i++)                        /* somebody may load the same file again: then it only runs again */
+        if (!linked(first[i])) link_module(first[i]);
     word all = NIL;
     while (count-- > 0) {
         word run;

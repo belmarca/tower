@@ -6,8 +6,8 @@
 (let note! ((x (forms "src/backend-wasm.scm")))
   (cond ((pair? x) (note! (car x)) (note! (cdr x)))
         ((symbol? x) (table-set! known x #t))))
-;; Not needed: src/improve.scm makes one of the others of %any+ ...; src/leaves.scm makes %leaf ... for the C back end only; and there is no host code here yet.
-(define others '(%any+ %any- %any* %leaf %leaf! %stopped? %host-set-type %host-set-export %host-watch))
+;; Not needed: %blame! and %line end in src/settle.scm; src/improve.scm makes one of the others of %any+ ...; src/leaves.scm makes %leaf ... for the C back end only; and there is no host code here yet.
+(define others '(%blame! %line %any+ %any- %any* %leaf %leaf! %stopped? %host-set-type %host-set-export %host-watch))
 (define missing
   (remove (lambda (op) (or (table-ref known op #f) (memq op others)))
           (append (map car (value-of 'primitive-list "src/prims.scm")) (map (lambda (row) (list-ref row 3)) (value-of 'low-operations "src/low.scm")))))

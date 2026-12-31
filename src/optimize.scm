@@ -240,7 +240,10 @@
                     (if (null? bindings)
                         (simplify-body)
                         (list 'letrec bindings (simplify-body)))))))
-           ((prim) (simplify-prim (cadr x) (map simplify (cddr x))))
+           ((prim)
+            (let ((args (map simplify (cddr x))))
+              (if (and (eq? (cadr x) 'vector) (= (constants-at-end args) (length args)) (pair? args)) (list 'call '(global vector-copy) (list 'quote (list->vector (map cadr args))))
+                  (simplify-prim (cadr x) args))))
            ((call) (simplify-call (cadr x) (map simplify (cddr x))))
            (else (map-core simplify x))))))
 
@@ -404,7 +407,22 @@
   (define (names l) (cond ((null? l) '()) ((and (null? (cdr l)) (list-ref e 3)) (car l)) (else (cons (car l) (names (cdr l))))))
   (list (and (cadr e) (ordinary-symbol (cadr e))) (names (map name-for-people (caddr e))) '() (car (list-ref e 5)) #f))
 
+;; gcc needs half a minute for code that makes a list of 3000 elements, one after the other, and more than seven for 10000. So the last arguments, if they are more than 50 constants,
+;; are a new list made from a constant vector. That is what a table in a program looks like: (u16vector 1 2 3 ...). (Not from a constant list: such a loop we would run ourselves.)
+(define most-single-constants 50)
+(define (constants-at-end args)          ; how many, if they are too many; else 0
+  (if (let more? ((l args) (n 0)) (and (pair? l) (or (> n most-single-constants) (more? (cdr l) (+ n 1)))))
+      (let ((n (let count ((l (reverse args)) (n 0)) (if (and (pair? l) (constant? (car l))) (count (cdr l) (+ n 1)) n)))) (if (> n most-single-constants) n 0))
+      0))
+(define (arguments->list args)           ; an expression that makes a list of them
+  (let* ((n (constants-at-end args)) (others (- (length args) n)))
+    (fold-right (lambda (a l) (list 'prim 'cons a l))
+                (if (= n 0) ''() (list 'call '(global vector->list) (list 'quote (list->vector (map cadr (list-tail args others))))))
+                (list-head args others))))
 (define (simplify-call f args)
+  (if (= (constants-at-end args) 0) (simplify-short-call f args)
+      (list 'call '(global apply) f (arguments->list args))))
+(define (simplify-short-call f args)
   (cond ((record? f)
          (let ((v (var-value f)))
            (cond ((not v) (cons 'call (cons f args)))
@@ -767,14 +785,16 @@
               (list 'define (cadr item) (simplify-top (caddr item)))))
         (simplify-top item)))
   (let* ((library (map register-item! library))
-         (program (map register-item! program))
+         (program (types-first (map register-item! program)))
+         (texts (texts-among (append library program)))        ; in a whole program, the library has them
          (program (if to-specialize?
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
-         (program (if (null? optional) program (without-unused program optional roots)))
+         (literals (literals-among program optional))
+         (program (if (null? optional) program (without-unused program (remove (lambda (n) (memq n literals)) optional) roots)))
          (_ (if open-calls? (for-each keep-open! program)))
          (_ (if (and shared-globals? (not block-declared?)) (for-each share-global! program)))
-         (program (begin (find-early-reads! program) (map simplify-item program)))
+         (program (texts-together (without-literals (begin (find-early-reads! program) (map simplify-item program)) literals roots) texts))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.
     (for-each (lambda (item)
@@ -810,15 +830,62 @@
       (for-each (lambda (item) (visit (if (eq? (car item) 'define) (caddr item) item))) program)
       ;; Library items in their original order: definitions that are needed,
       ;; and never expressions, which library files must not contain.
+      (if (any (lambda (item) (and (eq? (car item) 'define) (table-ref texts (cadr item) #f) (pair? (table-ref kept (cadr item) '())))) library) (need '%define-texts!))
       (cons
-       (append-map (lambda (item)
-                     (if (eq? (car item) 'define)
-                         (let ((items (table-ref kept (cadr item) '())))
-                           (if (null? items) '()
-                               (begin (table-set! kept (cadr item) (cdr items)) (list (car items)))))
-                         '()))
-                   library)
+       (texts-together
+        (append-map (lambda (item)
+                      (if (eq? (car item) 'define)
+                          (let ((items (table-ref kept (cadr item) '())))
+                            (if (null? items) '()
+                                (begin (table-set! kept (cadr item) (cdr items)) (list (car items)))))
+                          '()))
+                    library)
+        texts)
        program))))
+
+;; The literals of the program that must be built when it starts, as src/r7rs-compile.scm defines them: names of those that are optional. They go when the rest has been
+;; simplified: until then, a procedure of a library may be inlined that mentions one.
+(define (literals-among program optional)
+  (let ((names (make-table)))
+    (for-each (lambda (n) (table-set! names n #t)) optional)
+    (append-map (lambda (i)
+                  (match i
+                    (('define name ('call ('global (? literal-code-function?)) . rest)) (if (table-ref names name #f) (list name) '()))
+                    (('define name ('quote #f)) (if (table-ref names name #f) (list name) '()))     ; a box of Gambit's, made at its first use
+                    (_ '())))
+                program)))
+;; What the code of a literal calls to make it: src/r7rs-compile.scm.
+(define (literal-code-function? f)
+  (memq f '(utf8->text %read-literal %literal-text %literal-keyword %build-literal %literal-texts! %literal-keywords!)))
+(define (without-literals program literals roots)
+  (if (null? literals) program
+      (let ((unused (make-table)))
+        (define (visit x)
+          (when (pair? x)
+            (if (eq? (car x) 'global) (table-set! unused (cadr x) #f))
+            (for-each-core visit x)))
+        (for-each (lambda (n) (table-set! unused n #t)) literals)
+        (for-each (lambda (n) (table-set! unused n #f)) roots)
+        (for-each (lambda (i) (visit (if (eq? (car i) 'define) (caddr i) i))) program)
+        (remove (lambda (i) (and (eq? (car i) 'define) (table-ref unused (cadr i) #f))) program))))
+
+;; A program is full of strings, and each has to be made when it starts, by a call that gcc would have to compile. So of those that follow one another we make
+;; one call, with a vector of names and bytes: %define-texts! in lib/r7rs/strings.scm. texts: name -> bytes, from before `utf8->text' was inlined.
+(define (texts-among program)
+  (define texts (make-table))
+  (for-each (lambda (i) (match i (('define name ('call ('global 'utf8->text) ('quote bytes))) (table-set! texts name bytes)) (_ #f))) program)
+  texts)
+(define (texts-together program texts)
+  (define (text i) (and (eq? (car i) 'define) (table-ref texts (cadr i) #f)))
+  (let loop ((l program) (result '()))
+    (cond ((null? l) (reverse result))
+          ((and (text (car l)) (pair? (cdr l)) (text (cadr l)))
+           (let more ((l l) (words '()))
+             (if (and (pair? l) (text (car l)))
+                 (begin (set-global-used! (global-info (cadr (car l))) #t)
+                        (more (cdr l) (cons (text (car l)) (cons (cadr (car l)) words))))
+                 (loop l (cons (list 'call '(global %define-texts!) (list 'quote (list->vector (reverse words)))) result)))))
+          (else (loop (cdr l) (cons (car l) result))))))
 
 ;; The program without the optional definitions that nobody mentions. After `specialize', which has
 ;; removed calls of interpreters that have done their work.
@@ -851,6 +918,29 @@
              (warn-arguments name source))
          (for-each (lambda (a) (visit a source)) args)))
       (_ (if (pair? x) (for-each-core (lambda (x) (visit x source)) x))))))
+
+;; The types of records are made of constants alone, and the procedures that define-record-type makes depend on nothing but the type. So the program
+;; can begin with them. Then nothing reads them too early (next procedure), and what a test of a type has told remains known. (Else one
+;; (define table (make-table read-it)) before the definition of a type that `read-it' mentions is enough to have it read and tested again for each field.)
+(define (types-first program)
+  (define types (make-table))
+  (define (type? i)
+    (match i
+      (('define name ('prim '%record . args)) (and (global-fixed? (global-info name)) (every constant? args) (begin (table-set! types name #t) #t)))
+      (_ #f)))
+  (define (of-a-type? i)                   ; mentions a type, and no other variable but %trap
+    (match i
+      (('define name ('lambda . l))
+       (and (global-fixed? (global-info name))
+            (let ((found? #f) (others? #f))
+              (let visit ((x (list-ref l 3)))
+                (match x
+                  (('global g) (cond ((table-ref types g #f) (set! found? #t)) ((not (eq? g '%trap)) (set! others? #t))))
+                  (_ (if (pair? x) (for-each-core visit x)))))
+              (and found? (not others?)))))
+      (_ #f)))
+  (let* ((first (filter type? program)) (rest (remove type? program)))
+    (append first (filter of-a-type? rest) (remove of-a-type? rest))))
 
 ;; Which globals of the program may be read before their definition has run? Those
 ;; that code running earlier mentions, or a procedure it mentions, and so on. Such

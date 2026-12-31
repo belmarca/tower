@@ -1,8 +1,15 @@
 ;;; gambit-more.scm -- part of gambit.sld: what the library of Gerbil (std) asks for and Gerbil itself does not. Mostly other names.
 
 ;; ---- Numbers
-(define-syntax define-flonum-operations  ; what they give without arguments, or #f if that is not possible
-  (syntax-rules () ((_ (name op none) ...) (begin (define name (case-lambda ((a b) (if (and (flonum? a) (flonum? b)) (op a b) (all-flonums 'name a b))) (() (or none (op))) (l (apply all-flonums 'name l) (apply op l)))) ...))))
+(define-syntax define-flonum-operation    ; none: what it gives without arguments, or #f if that is an error, as a lambda without the clause says it
+  (syntax-rules ()
+    ((_ name op #f) (define name (case-lambda ((a b) (if (and (flonum? a) (flonum? b)) (op a b) (all-flonums 'name a b)))
+                                              ((a . l) (apply all-flonums 'name a l) (apply op a l)))))
+    ((_ name op none) (define name (case-lambda ((a b) (if (and (flonum? a) (flonum? b)) (op a b) (all-flonums 'name a b)))
+                                                (() none)
+                                                ((a . l) (apply all-flonums 'name a l) (apply op a l)))))))
+(define-syntax define-flonum-operations
+  (syntax-rules () ((_ (name op none) ...) (begin (define-flonum-operation name op none) ...))))
 (define-flonum-operations (fl+ + 0.) (fl- - #f) (fl* * 1.) (fl/ / #f) (fl< < #t) (fl<= <= #t) (fl> > #t) (fl>= >= #t) (fl= = #t) (flmax max #f) (flmin min #f))
 (define-syntax define-flonum-functions
   (syntax-rules () ((_ (name op) ...) (begin (define (name x) (if (flonum? x) (op x) (all-flonums 'name x))) ...))))
@@ -54,14 +61,14 @@
 
 ;; Several values are one object here, as in Gambit; R7RS and the SRFIs return real ones.
 (define (one-object f) (lambda l (r7:call-with-values (lambda () (apply f l)) values)))
-(define floor/ (one-object r7:floor/))
-(define truncate/ (one-object r7:truncate/))
-(define exact-integer-sqrt (one-object r7:exact-integer-sqrt))
-(define partition (one-object r1:partition))
-(define partition! (one-object r1:partition!))
-(define split-at (one-object r1:split-at))
-(define split-at! (one-object r1:split-at!))
-(define car+cdr (one-object r1:car+cdr))
+(define floor/ (lambda l (r7:call-with-values (lambda () (apply r7:floor/ l)) values)))
+(define truncate/ (lambda l (r7:call-with-values (lambda () (apply r7:truncate/ l)) values)))
+(define exact-integer-sqrt (lambda l (r7:call-with-values (lambda () (apply r7:exact-integer-sqrt l)) values)))
+(define partition (lambda l (r7:call-with-values (lambda () (apply r1:partition l)) values)))
+(define partition! (lambda l (r7:call-with-values (lambda () (apply r1:partition! l)) values)))
+(define split-at (lambda l (r7:call-with-values (lambda () (apply r1:split-at l)) values)))
+(define split-at! (lambda l (r7:call-with-values (lambda () (apply r1:split-at! l)) values)))
+(define car+cdr (lambda l (r7:call-with-values (lambda () (apply r1:car+cdr l)) values)))
 
 ;; ---- Characters and strings
 (define string-contains |##string-contains|)
@@ -70,10 +77,10 @@
   (lambda (a b) (common-length same? (string-length a) (string-length b) (lambda (i) (string-ref a i)) (lambda (i) (string-ref b i)))))
 (define (string-suffix-by same?)
   (lambda (a b) (let ((n (string-length a)) (m (string-length b))) (common-length same? n m (lambda (i) (string-ref a (- n i 1))) (lambda (i) (string-ref b (- m i 1)))))))
-(define string-prefix-length (string-prefix-by char=?))
-(define string-prefix-length-ci (string-prefix-by char-ci=?))
-(define string-suffix-length (string-suffix-by char=?))
-(define string-suffix-length-ci (string-suffix-by char-ci=?))
+(define (string-prefix-length a b) ((string-prefix-by char=?) a b))
+(define (string-prefix-length-ci a b) ((string-prefix-by char-ci=?) a b))
+(define (string-suffix-length a b) ((string-suffix-by char=?) a b))
+(define (string-suffix-length-ci a b) ((string-suffix-by char-ci=?) a b))
 (define (string-prefix-ci? a b) (= (string-prefix-length-ci a b) (string-length a)))
 (define (string-suffix-ci? a b) (= (string-suffix-length-ci a b) (string-length a)))
 (define (string=?-hash s) (hash-of-text s))
@@ -90,7 +97,7 @@
 (define (|##flonum?| x) (flonum? x))
 (define (continuation-graft k f . arguments) (apply |##continuation-graft| k f arguments))
 (define (continuation-return k . l) (|##continuation-graft| k (lambda () (apply values l))))
-(define (|##continuation-return| k . l) (apply continuation-return k l))
+(define-same (|##continuation-return| continuation-return) (|##read| read))
 (define (between l separator) (if (or (null? l) (null? (cdr l))) l (cons (car l) (cons separator (between (cdr l) separator)))))
 (define (string-concatenate l . separator) (apply string-append (if (pair? separator) (between l (car separator)) l)))
 (define |##string-shrink!| string-shrink!)
@@ -131,6 +138,7 @@
 (define (r7-port port) (if (pair? port) (car port) (current-input-port)))
 (define (read-subu8vector v start end . port)         ; -> how many
   (let ((n (if (= start end) 0 (read-bytevector! v (r7-port port) start end)))) (if (eof-object? n) 0 n)))
+(define |##read-subu8vector| read-subu8vector)
 (define (write-subu8vector v start end . port) (write-bytevector v (if (pair? port) (car port) (current-output-port)) start end) (- end start))
 (define |##write-subu8vector| write-subu8vector)
 (define (read-substring s start end . port)         ; [port [need]]: does not wait for more than it needs
@@ -171,6 +179,7 @@
     (check-file (= (file-stat path 1 0) #x4000) 'directory-files path)
     (let ((l (map utf8->string (list-directory (string->utf8 (at path)))))) (if hidden? l (remove (lambda (s) (char=? (string-ref s 0) #\.)) l)))))
 (define (delete-directory path) (check-file (= 0 (remove-path path)) 'delete-directory path))
+(define (|##delete-directory| path . raise?) (delete-directory path))     ; what Gerbil's delete-directory calls
 (define (create-symbolic-link from to) (|##create-symbolic-link| from to))
 (define (|##delete-file-or-directory| path . l) (apply delete-file-or-directory path l))
 (define (shell-command command . capture?)
@@ -187,7 +196,7 @@
   (or (login-name) (if (= (in-javascript?) 1) (getenv "USER" "user") (raise (make-gambit-exception 'os-exception 'procedure user-name 'arguments '() 'message #f 'code -2)))))
 (define-same (|##host-name| host-name) (|##user-name| user-name)
   (|##file-info-device| file-info-device) (|##file-info-inode| file-info-inode) (|##file-info-number-of-links| file-info-number-of-links) (|##file-info-owner| file-info-owner)
-  (|##file-info-group| file-info-group) (|##file-info-creation-time| file-info-creation-time) (|##file-info-last-change-time| file-info-last-change-time)
+  (|##file-info-group| file-info-group) (|##file-info-creation-time| file-info-creation-time) (|##file-info-last-access-time| file-info-last-access-time) (|##file-info-last-change-time| file-info-last-change-time) (|##file-last-access-and-modification-times-set!| file-last-access-and-modification-times-set!) (|##system-version| system-version)
   (|##serial-number->object| serial-number->object) (|##object->serial-number| object->serial-number) (|##setenv| setenv))
 
 ;; ---- The rest
@@ -218,18 +227,27 @@
 (define (|##port-name-set!| port f) #f)
 (define (|##tty-mode-set!| port . l) #f)
 ;; A global variable is its symbol. One can be there without a value, if somebody has made it: then ##global-var? is true, and ##global-var-ref gives #!unbound.
-(define made-variables (make-hash-table eq?))
-(define (|##make-global-var| name) (hash-table-set! made-variables name #t) name)
+(define made-variables #f)                 ; made at the first use: a program that makes no global variable has none
+(define class-variables #f)
+(define (made-variables!) (or made-variables (begin (set! made-variables (make-hash-table eq?)) made-variables)))
+(define (class-variables!) (or class-variables (begin (set! class-variables (make-hash-table eq?)) class-variables)))
+(define (|##make-global-var| name) (hash-table-set! (made-variables!) name #t) name)
 (define (|##global-var-set!| name value)
   (if (eq? name '|##thread-heartbeat!|) (set-heartbeat! value) (evaluate (list 'define name (list 'quote value))))
   (|##void|))
 (define (|##foreign?| x) (foreign? x))
 (define (|##box| x) (box x))
-;; With --no-eval there is nothing to look a name up in: whoever asks gets the error of eval.
+;; The variables of classes, which the compiler names here when a program looks them up without eval (with-class-variables in src/r7rs-compile.scm).
+(define (%gambit-class-variable! name get) (hash-table-set! (class-variables!) name get))
+;; With --no-eval there is nothing to look a name up in but that table: other names are not there for ##global-var?, and ##global-var-ref
+;; gets the error of eval.
 (cond-expand
-  (no-eval (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))
-           (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (evaluate name))))
-  (else (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
+  (no-eval (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (and made-variables (hash-table-ref/default made-variables name #f)) (if (and class-variables (hash-table-ref/default class-variables name #f)) #t #f)))
+           (define (|##global-var-ref| name)
+             (cond ((eq? name '|##thread-heartbeat!|) current-heartbeat)
+                   ((and class-variables (hash-table-ref/default class-variables name #f)) => (lambda (get) (get)))
+                   (else (evaluate name)))))
+  (else (define (|##global-var?| name) (or (eq? name '|##thread-heartbeat!|) (and made-variables (hash-table-ref/default made-variables name #f)) (guard (x (#t #f)) (evaluate name) #t)))
         (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (guard (x (#t |#!unbound|)) (evaluate name))))))
 ;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: c-define-type makes a type of Tower for each type that a program defines, and says here how it is called.
 (define host-types '())                   ; (predicate . tags) of each

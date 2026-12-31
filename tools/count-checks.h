@@ -1,4 +1,5 @@
 /* Included by tools/count-checks after vm.h: the same macros, but each test that the generated code makes is counted. */
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 

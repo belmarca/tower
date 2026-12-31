@@ -760,6 +760,27 @@
        (if (> (length kept) before)
            (begin (for-each (lambda (k) (set-var-value! k #f)) exits) (lower-with-exits label x))
            (generate-all top params))))))
+;; --files: the procedures that belong to a unit, and to which. A procedure is of the unit that its source is noted for, else of that of what it
+;; is in. The front end that has units says which sources are (r7rs-compile.scm).
+(define source-unit (lambda (source) #f))
+(define procedure-units (make-table))           ; the name of a procedure -> its unit
+;; And from which file each comes, for the names of --cold's lists (wasm-cold.scm): the last part of the path, so that a list holds where the
+;; files are elsewhere.
+(define procedure-files (make-table))           ; the name of a procedure -> its file
+(define (position-file position)                ; of "file:line"
+  (let* ((end (let find ((i (- (string-length position) 1))) (cond ((< i 0) (string-length position)) ((char=? (string-ref position i) #\:) i) (else (find (- i 1))))))
+         (start (let find ((i (- end 1))) (cond ((< i 0) 0) ((char=? (string-ref position i) #\/) (+ i 1)) (else (find (- i 1)))))))
+    (list->string (map (lambda (c) (if (char=? c #\space) #\_ c)) (string->list (substring position start end))))))
+(define (note-units! top)
+  (define (file f)
+    (and f (let ((source (fn-source f)))
+             (or (and (pair? source) (string? (car source)) (position-file (car source))) (file (or (fn-whole f) (fn-parent f)))))))
+  (define (unit f) (and f (or (source-unit (fn-source f)) (unit (or (fn-whole f) (fn-parent f))))))
+  (for-each (lambda (f)
+              (let ((u (unit f)) (from (file f)) (name (symbol->string (fn-label f))))
+                (if u (table-set! procedure-units name u))
+                (if from (table-set! procedure-files name from))))
+            (cons top all-fns)))
 (define (generate-all top params)
   (define (find!) (for-each (lambda (v) (set-var-info! v top)) params) (find-frees! (fn-body top) top))
   (find!)
@@ -768,6 +789,7 @@
       (for-each (lambda (f) (set-fn-mode! f 'closure) (table-set! only-called (fn-label f) #t)) l)
       (for-each (lambda (f) (set-fn-frees! f '()) (set-fn-callees! f '())) (cons top all-fns))
       (find!)))
+  (note-units! top)
   (set! pending-fns (list top))
   (let loop ((procs '()))
     (if (null? pending-fns)

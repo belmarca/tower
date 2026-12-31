@@ -277,6 +277,7 @@ And what GCC makes of it, with its options for programs (`objdump` of the GNU bi
 
 All of these, and `,s` and `,cfg`, also show what comes with Tower, and what you have imported. For the library's own procedures, another process compiles the library again, which takes
 less than a second; your session does not change. This is the code that programs are linked with. `,asm` shows the machine code that is running here.
+(`,c` shows first the version of `cadr` for direct functions, left out here, then its leaf, then its segment: [DIRECT.md](DIRECT.md).)
 
 ```repl tower
 > ,ir cadr
@@ -288,6 +289,7 @@ less than a second; your session does not change. This is the code that programs
           (tail (known %trap) ('15 x.9835 'cadr))))
       (tail (known %trap) ('15 x.9835 'cadr))))
 > ,c cadr
+...
 /* (r7:cadr x) */
 inline word l_r7__cadr(word x_1) {
     if (IS_PAIR(x_1)) {
@@ -302,6 +304,8 @@ inline word l_r7__cadr(word x_1) {
 }
 
 /* (r7:cadr x) */
+
+extern DIRECT word d_r7_cadr(word room, word x_1);
 
 SEGMENT(f_r7__cadr) {
     word x_1 = a1;

@@ -100,6 +100,7 @@
          (not (table-ref clause-entries (cadr f) #f)) (not (table-ref clause-of (cadr f) #f))
          (not (rare-operation? (cadr f)))
          (not (eq? (slot-fact (notes-result k)) 'none))           ; it never returns: an error, most often
+         (not (memq (cadr f) never-return))                      ; exit: what follows it was not looked at (places.scm), so it has to stay a call
          (or (null? (cddr f)) (captured-values (caddr f)))
          (let* ((body (list-ref (notes-proc k) 5))
                 (once? (called-once? (cadr f)))

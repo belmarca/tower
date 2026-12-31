@@ -23,7 +23,9 @@
 (define wasm-more-base 4096)
 (define wasm-max-more 1048576)                ; arguments. Memory that nobody touches costs nothing
 (define wasm-base (+ wasm-more-base (* 8 wasm-max-more)))
-(define wasm-first-space #x800000)            ; bytes; spaces grow with what is alive
+(define wasm-first-space #x200000)            ; bytes; spaces grow with what is alive. A page has two, and most keep little
+(define wasm-large-space #x10000000)         ; a space from this size on grows with care: there is no room for waste below 4 GB
+(define wasm-place-reserve #x40000)          ; bytes, before a page's spaces, for what it places while it runs: see _start
 (define wasm-held-back (quotient wasm-first-space 32))       ; of a space: for the handler of the error that memory is full
 (define wasm-roots 1024)                      ; where $collect puts the values of globals
 
@@ -40,18 +42,35 @@
 (define object-names '())                     ; and the names of their tables
 (define native-note #f)                       ; what the C says for the loader (runtime/c/module.c): lines, the first "tower-abi:..."
 (define (loadable-module?) (or native-module? (and wasm-side-module #t)))
+(define wasm-lazy-eval? #f)                  ; --lazy-eval: the evaluator is in a file of the split, loaded when it is first used
+(define wasm-lazy-unit #f)                   ; then the unit that goes into the file "eval"
 ;; The cold file (wasm-cold.scm). Both #f: all is in one.
+(define wasm-files-list #f)              ; --files: the file that says which units go into which files; "": none, an empty list
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
 (define wasm-cold-record? #f)            ; --cold-record: the program notes which run
 (define wasm-output-name #f)             ; of the program: the cold file is beside it
+(define wasm-hashed-names? #f)           ; --hashed-names (src/driver.scm)
+(define wasm-files-written '())          ; beside the first file
+(define (wasm-note-file! path) (set! wasm-files-written (cons path wasm-files-written)) path)
 ;; --backtraces: where what only backtraces and the names of procedures need is, that is, descriptions, the code table and their names. #f or
 ;; `inline' (full): in the program; `file' (separate): in a file of its own beside it, fetched when it is first needed; `none': nowhere.
 ;; See `For debuggers' in backend-wasm.scm.
 (define wasm-debug #f)
 (define (wasm-debug-apart?) (and (memq wasm-debug '(file none)) #t))
 (define (wasm-debug-globals) '((wasm-debug-there i 0 #t)))
+;; --snapshot: a program can be saved when it says so, and another process goes on from there (runtime/wasm/snapshot.mjs). What is saved is the
+;; memory and these globals; those of `reset' begin anew, as they hold times or a wish of the loader. Every global that can be set is in one of the
+;; two lists: whoever adds one has to say, or the build stops.
+(define wasm-snapshot? #f)
+(define wasm-snapshot-saved
+  '(argc who high dynamic thread gambit-beat open-end chosen limit quiet alarms leaving turns polls ranked here root kept checkpoint-sp
+    space spare size wanted collections live table slots known-symbols free-place free-place-end data-end symbols symbol-count
+    crowded back-sp back-hp inside depth wasm-callback wasm-callbacks base idle aside held lingers descriptions code-table code-count names-from names-to wasm-debug-there wasm-packed-at wasm-profile))
+(define wasm-snapshot-reset '(wish since gambit-beat-at breathed long-breath floor heap-end ceiling lacks stopped-sp stops))
+(define (wasm-packed-globals at) `((wasm-packed-at i ,at #f)))     ; the run of the static data that is not unpacked yet: see wasm-pack.scm
 (define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
-(define (wasm-cold-globals record) `((wasm-cold-there i 0 #t) (wasm-profile i ,record #f)))
+(define (wasm-cold-globals record) `((wasm-profile i ,record #f)))
+(define (wasm-there-globals) (map (lambda (n) `(,(wasm-there-global n) i 0 #t)) (iota (length wasm-file-names) 1)))
 (define wasm-library-entries '())             ; a program for modules: names of the library that it never assigns, so that modules can call them directly
 (define wasm-module-needs '())                ; a module: the names of the library that its code mentions, for --keep of its program
 (define wasm-module-kept #f)                 ; a module for a program made with --keep: the names of that list, a table
@@ -61,11 +80,14 @@
   '((fd_write . "iiii>i") (fd_read . "iiii>i") (proc_exit . "i>") (args_sizes_get . "ii>i") (args_get . "ii>i") (clock_time_get . "iLi>i") (poll_oneoff . "iiii>i")
     (path_open . "iiiiiLLii>i") (fd_close . "i>i") (fd_fdstat_get . "ii>i") (fd_prestat_get . "ii>i") (fd_prestat_dir_name . "iii>i")
     (path_unlink_file . "iii>i") (path_remove_directory . "iii>i") (path_create_directory . "iii>i") (path_symlink . "iiiii>i") (path_rename . "iiiiii>i")
-    (path_filestat_get . "iiiii>i") (path_readlink . "iiiiii>i") (fd_readdir . "iiiLi>i")))
+    (path_filestat_get . "iiiii>i") (path_filestat_set_times . "iiiiLLi>i") (path_readlink . "iiiiii>i") (fd_readdir . "iiiLi>i")))
 
 ;; The last three get their values when all else is known.
 (define wasm-root-globals '(dynamic thread gambit-beat))
-(define (wasm-roots-held) (if (null? js-functions) wasm-root-globals (append wasm-root-globals '(aside))))     ; aside: see $go-on
+(define (wasm-roots-held) (if (not (js-bridged?)) wasm-root-globals (append wasm-root-globals '(aside held))))     ; aside: see $go-on; held: see $breath-due
+;; The current thread waits or ends: if it is the one whose turns are held back, they are no more. See $breath-due.
+(define (wasm-lets-go)
+  '((if (i64.eq (global.get held) (global.get thread)) ((global.set held (l 5))))))
 ;; Tables of the scheduler, which grow: [address][bytes][number of the first entry][how many]. The threads in the first two are ready.
 (define wasm-woken 2048)                      ; a ring of threads: something they waited for has happened
 (define wasm-others 2064)                     ; a ring of threads: new ones, and those that others have interrupted
@@ -90,12 +112,13 @@
 (define wasm-self-base-field 5) (define wasm-self-rank-field 6) (define wasm-self-lent-field 9) (define wasm-mutex-state-field 2)
 (define (wasm-runtime-globals data-end symbols symbol-count descriptions code-table code-count names-from names-to)
   `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (gambit-beat L 5) (gambit-beat-at L 0) (open-end L #x95) (chosen L 88172645463325252)
-    (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
-    (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0)
+    (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0) (checkpoint-sp i 0)            ; threads
+    (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0) (live i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
+    (floor i 0) (heap-end i 0) (ceiling i 0) (lacks i 0) (stopped-sp i 0) (stops i 0)         ; direct functions: src/direct-wasm.scm
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
-    ,@(if (null? js-functions) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (lingers i 0)))
+    ,@(if (not (js-bridged?)) '()
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (wasm-callback i 0) (wasm-callbacks i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5) (held L 5) (long-breath L 0) (lingers i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
     (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 
@@ -144,6 +167,9 @@
 (define (wasm-test-fails? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (global.get limit)))
 (define wasm-alarm '(global.set limit (i #x7FF00000)))          ; the next test fails: no space is that large, and a few more bytes do not overflow
 (define (wasm-no-room? bytes) `(i32.lt_s (i32.sub (i32.sub sp hp) ,bytes) (i ,wasm-reserve)))
+;; Each test in a program with threads takes 16 bytes from the room (`wasm-emit-tick!'). $pause must leave room for these, too: else the function that it returns to
+;; fails again at its next test, and the program goes round for ever. Not more than wasm-reserve, as that is what $collect leaves at least.
+(define wasm-ticks 4096)
 (define (wasm-push-frame name . words)        ; name: of a function that is returned to
   `(seq (set sp (i32.sub sp (i ,(* 8 (+ 1 (length words))))))
         (i64.store 0 sp (code ,name))
@@ -174,6 +200,28 @@
 
 ;; (name ((parameter type) ...) result ((variable type) ...) statement ...). `(procedure (name parameter ...) variables statement ...)' is what
 ;; programs can call: its parameters are words, after sp, hp and self. `(segment ...)' is returned to, with the word x.
+;; Both give what is no result if an operand is no number, and the caller traps: 0, which is no flonum, or 2, which is no truth value.
+;; A sum that needs a box is put at hp, and then it is the object there: the caller moves hp. It has asked for the space.
+(define (wasm-slow-arithmetic name op)
+  `(,name ((hp i) (a L) (b L)) "L" ((x D) (y D) (w L))
+     (if (i32.eqz ,(wasm-number-word? 'a)) ((return (l 0))))
+     (if (i32.eqz ,(wasm-number-word? 'b)) ((return (l 0))))
+     (set x ,(wasm-number-value 'a))
+     (set y ,(wasm-number-value 'b))
+     (set x (,op x y))
+     (set w (i64.add (i64.rotl (i64.reinterpret_f64 x) (l 4)) (l 3)))
+     (if (i32.eqz ,(wasm-flonum-word? 'w))
+         ((i64.store 0 hp (l ,(+ 65536 (* 256 17) 13)))
+          (f64.store 8 hp x)
+          (return ,(wasm-object-at 'hp))))
+     (return w)))
+(define (wasm-slow-comparison name op)
+  `(,name ((a L) (b L)) "i" ((x D))
+     (if (i32.eqz ,(wasm-number-word? 'a)) ((return (i 2))))
+     (if (i32.eqz ,(wasm-number-word? 'b)) ((return (i 2))))
+     (set x ,(wasm-number-value 'a))
+     (return (,op x ,(wasm-number-value 'b)))))
+
 (define (wasm-make-runtime)
   (define (hand-written f)
     (case (car f)
@@ -184,9 +232,11 @@
       (else f)))
   (map hand-written
    (append (if (or wasm-with-modules? wasm-side-module) (wasm-module-runtime) '())
-           (if wasm-cold-names (wasm-cold-runtime) '())
+           (if (or wasm-cold-names wasm-files-list) (wasm-cold-runtime) '())
    `(;; ---- Start and end
      (_start () "" ((sp i) (hp i) (k i) (end i) (w L))
+       ,@(if (not (wasm-pack?)) '()      ; before anything looks at the data
+             '((if (global.get wasm-packed-at) ((call $unpack (global.get wasm-packed-at))))))
        (global.set free-place (global.get data-end)) (global.set free-place-end (i32.shl (memory.size) (i 16)))
        (global.set slots (i 1024))
        (block done (loop again
@@ -194,6 +244,11 @@
          (global.set slots (i32.shl (global.get slots) (i 1)))
          (br again)))
        (global.set table (call $place (i32.shl (global.get slots) (i 3))))
+       ;; Spaces that are last in memory grow where they are. A page places a few small things while it runs: with room for them before its
+       ;; spaces, they do not come to lie behind these. When that room is full, they do, and the spaces then move.
+       ,@(if (not (js-bridged?)) '()
+             `((if (call $more-memory (i ,wasm-place-reserve))
+                   ((global.set free-place-end (i32.add (global.get free-place-end) (i ,wasm-place-reserve)))))))
        (set hp (call $more-memory (i ,(* 2 wasm-first-space))))
        (if (i32.eqz hp) ((call $no-memory)))
        (set sp (i32.add hp (i ,(- wasm-first-space wasm-held-back))))
@@ -208,6 +263,48 @@
        ,@(if (wasm-debug-apart?) '() '((call $adopt-described)))      ; else when the descriptions come
        ,(wasm-push-frame '$end)
        (call (procedure %main) sp hp (l 5))
+       (return))
+     ;; The static strings and symbols of a file, from the run at `at' (src/wasm-pack.scm). Nothing may run between the file's data and this.
+     ($unpack-number ((cell i)) "i" ((p i) (b i) (n i) (shift i))       ; LEB128, from where cell says
+       (set p (i32.load 0 cell))
+       (loop again
+         (set b (i32.load8_u 0 p))
+         (set p (i32.add p (i 1)))
+         (set n (i32.or n (i32.shl (i32.and b (i 127)) shift)))
+         (set shift (i32.add shift (i 7)))
+         (if (i32.ge_u b (i 128)) ((br again))))
+       (i32.store 0 cell p)
+       (return n))
+     ($unpack ((at i)) "" ((left i) (kind i) (gap i) (bytes i) (length i) (end i) (record i) (cursor i) (symbol i) (chars i))
+       (set left (i32.load 0 at))
+       (set chars (i32.load 24 at))
+       (set cursor (i ,wasm-base)) (set symbol (i ,wasm-base))       ; the gaps start at the data
+       (block done (loop again
+         (if (i32.eqz left) ((br done)))
+         (set left (i32.sub left (i 1)))
+         (set kind (call $unpack-number (i32.add at (i 8))))
+         (set gap (call $unpack-number (i32.add at (i 12))))
+         (set bytes (i32.add cursor (i32.shl (i32.xor (i32.shr_u gap (i 1)) (i32.sub (i 0) (i32.and gap (i 1)))) (i 3))))
+         (set gap (call $unpack-number (i32.add at (i 16))))
+         (set gap (i32.shl (i32.xor (i32.shr_u gap (i 1)) (i32.sub (i 0) (i32.and gap (i 1)))) (i 3)))
+         (set length (call $unpack-number (i32.add at (i 20))))
+         (i64.store 0 bytes (i64.or (l #x100D) (i64.shl (i64.extend_i32_u length) (l 16))))
+         (memory.copy (i32.add bytes (i 8)) chars length)
+         (set chars (i32.add chars length))
+         (set end (i32.add (i32.add bytes (i 8)) (i32.and (i32.add length (i 7)) (i -8))))
+         (set cursor end)
+         (if (i32.eq kind (i 2))
+             ((set record (i32.add symbol gap))
+              (i64.store 0 record (l #x3040D))
+              (i64.store 8 record (l #x55))
+              (i64.store 16 record (i64.extend_i32_u (i32.add bytes (i 2))))
+              (set symbol (i32.add record (i 32))))
+             ((set record (i32.add end gap))
+              (i64.store 0 record (select (l #x3030D) (l #x2030D) kind))
+              (i64.store 8 record (i64.load32_u 4 at))
+              (i64.store 16 record (i64.extend_i32_u (i32.add bytes (i 2))))
+              (if kind ((i64.store 24 record (l #x15))))))
+         (br again)))
        (return))
      ;; In descriptions, strings that stand for symbols: see image-described-word! in image.scm. No other word there is a pointer into them.
      ($adopt-described () "" ((k i) (end i) (w L))
@@ -228,21 +325,39 @@
      ,@(if (not (wasm-debug-apart?)) '()
            `((procedure (%wasm-debug-load) ((n i))
                (if (global.get wasm-debug-there) (,(wasm-return-word '(l 0))))
-               (drop (call path_readlink (i -8) ,(if (null? js-functions) '(i 1) '(i32.eqz (global.get depth))) (i 0) (i 0) (i 0) (i 24)))
+               (drop (call path_readlink (i -8) ,(if (not (js-bridged?)) '(i 1) '(i32.eqz (global.get depth))) (i 0) (i 0) (i 0) (i 24)))
                (set n (i32.load 0 (i 24)))
                (if (i32.eqz n) ((global.set wasm-debug-there (i 1)) (call $adopt-described)))
                ,(wasm-return-word (wasm-fix '(i64.extend_i32_s n))))))
-     (_resume () "" () (i32.store 0 (i ,wasm-left) (i 0))
+     ;; (%wasm-checkpoint), --snapshot: 0 if nobody saves; -1 while another thread is ready or waits. Else the program returns to its loader, with the
+     ;; whole of its stack in memory, is saved, and goes on here by _resume, or in another process that was given what was saved; there the result is 1.
+     ,@(if (not wasm-snapshot?) '()
+           `((procedure (%wasm-checkpoint) ()
+               (if (i32.or (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))
+                           (i32.or ,(wasm-table-count-of wasm-sleepers) ,(wasm-table-count-of wasm-waiters)))
+                   (,(wasm-return-word (wasm-fix '(l -1)))))
+               (drop (call path_readlink (i -9) (i 0) (i 0) (i 0) (i 0) (i 24)))
+               (if (i32.eqz (i32.load 0 (i 24))) (,(wasm-return-word '(l 0))))
+               ;; What is free is left out of what is saved, as zeros are: the other space, and between the heap and the stack
+               (memory.fill (global.get spare) (i 0) (global.get size))
+               (memory.fill hp (i 0) (i32.sub sp hp))
+               (global.set checkpoint-sp sp) (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 1))
+               (return))))
+     (_resume () "" ,(if wasm-snapshot? '((sp i) (hp i)) '()) (i32.store 0 (i ,wasm-left) (i 0))
        ;; `wish': a poll has asked that we leave for JavaScript (see $schedule), and we have left: by there, by a breath, to be saved. Kept, the
        ;; next $schedule would leave again without a look at who waits for what, and nobody might ever wake us. So it ends here, where every turn
        ;; begins; a poll after this asks anew.
        (global.set wish (i 0))
-       ,@(if (null? js-functions) '()
+       ,@(if (not wasm-snapshot?) '()
+             `((if (global.get checkpoint-sp)
+                   ((set sp (global.get checkpoint-sp)) (set hp (global.get kept)) (global.set checkpoint-sp (i 0))
+                    ,(wasm-return-word (wasm-fix '(l 1)))))))
+       ,@(if (not (js-bridged?)) '()
              '((global.set breathed (l 0))
                (if (i64.ne (global.get aside) (l 5)) ((return_call $go-on (global.get kept))))))
        (return_call $schedule (global.get kept)))
      (segment $end () (return))
-     ,@(if (null? js-functions) '() (js-entry-functions))
+     ,@(if (not (js-bridged?)) '() (js-entry-functions))
      ($fatal ((from i) (bytes i)) "" ()
        (i32.store 0 (i 16) from) (i32.store 0 (i 20) bytes)
        (drop (call fd_write (i 2) (i 16) (i 1) (i 24)))
@@ -266,10 +381,10 @@
      ;; For `start-over' in %read and %write, which passes -1 - this number: file descriptor * 2 + (1 if for output).
      ($wait-for-file ((sp i) (hp i) (file i)) "" ()
        ;; Output in a procedure that JavaScript calls waits for the system, as without threads: an error would leave the port claimed
-       (if ,(if (null? js-functions) '(i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving))
+       (if ,(if (not (js-bridged?)) '(i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving))
                 '(i32.or (i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving)) (i32.and (i32.ne (global.get depth) (i 0)) (i32.and file (i 1)))))
            ((call $poll (l 2000000)) ,(wasm-return-word '(l #x35))))
-       ,@(if (null? js-functions) '() (js-no-waiting '(l 5)))
+       ,@(if (not (js-bridged?)) '() (append (js-no-waiting '(l 5)) (wasm-lets-go)))
        (call $save-thread sp)
        ,(wasm-set-field '(global.get thread) wasm-thread-waits-field (wasm-fix '(i64.extend_i32_u (i32.shr_u file (i 1)))))
        (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) ,(wasm-fix '(i64.extend_i32_u file)) (global.get thread))
@@ -277,12 +392,15 @@
      ;; A test has failed. On top of the stack is a frame that starts again what needs so many bytes. Returns into it, with that much space.
      ($pause ((sp i) (hp i) (bytes i)) "" ((f L) (now L))
        (if (i32.lt_s bytes (i 0)) ((return_call $wait-for-file sp hp (i32.sub (i -1) bytes))))
-       (if ,(if (null? js-functions) (wasm-no-room? 'bytes) `(i32.or ,(wasm-no-room? 'bytes) (global.get crowded))) ((return_call $collect sp hp bytes)))
+       (if ,(if (not (js-bridged?))
+                (wasm-no-room? `(i32.add bytes (i ,wasm-ticks)))
+                `(i32.or ,(wasm-no-room? `(i32.add bytes (i ,wasm-ticks))) (global.get crowded)))
+           ((return_call $collect sp hp bytes)))
        ;; The test was one of quiet code, so it was room that was lacking. What else waits goes on waiting, for a test of other code.
        (if (global.get quiet) ((global.set quiet (i 0)) ,wasm-alarm ,(wasm-return-word '(l #x35))))
        (global.set limit (i ,wasm-reserve)) (global.set alarms (i 0))
        ;; While a procedure of ours runs for JavaScript, no thread switches
-       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
+       ,@(if (not (js-bridged?)) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
        (if (global.get leaving) ((global.set leaving (i32.or (global.get leaving) (i 1))) ,(wasm-return-word '(l #x35))))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
        (global.set alarms (i 1))
@@ -295,7 +413,7 @@
             (return_call $enter sp hp f)))
        ;; A breath: we leave for one turn of the event loop, and then the same thread goes on (see $go-on). The scheduler is not asked, and
        ;; none of what it decides by changes: rings, sleepers, the slice, the beat.
-       ,@(if (null? js-functions) '()
+       ,@(if (not (js-bridged?)) '()
              `((if (call $breath-due)
                    ((call $save-thread sp)
                     (global.set aside (global.get thread))
@@ -321,17 +439,26 @@
                  (call $add (i ,wasm-others) (global.get thread))
                  (return_call $schedule hp)))))
        ,(wasm-return-word '(l #x35)))
-     ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old i) (old-size i) (failed i) (end i) (free L) (from L) (from-end L))
-       ,@(if (null? js-functions) '() '((global.set crowded (i 0))))
+     ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old i) (old-size i) (failed i) (end i) (last i) (free L) (from L) (from-end L))
+       ,@(if (not (js-bridged?)) '() '((global.set crowded (i 0))))
        (set n (i32.sub (global.get high) sp))
        (set old-size (global.get size))
        (set old (select (global.get space) (global.get spare) (i32.lt_u (global.get space) (global.get spare))))      ; the lower one
-       (if (i32.gt_u (global.get wanted) old-size)
-           ((if (choose i (i32.lt_u old-size (i #x3FF00000)) (i32.eq (i32.add old (i32.shl old-size (i 1))) (i32.shl (memory.size) (i 16))) (i 0))
+       ;; A large pair of spaces, last in memory, grows where it is, and by no more than is wanted: beside it there would be room for no other. That
+       ;; works if what is alive is in the lower one; if not, this collection brings it there, and the next one grows.
+       (if (i32.and (i32.ge_u old-size (i ,wasm-large-space)) (i32.eq (i32.add old (i32.shl old-size (i 1))) (i32.shl (memory.size) (i 16))))
+           ((set last (i 1))))
+       (if (i32.and (i32.gt_u (global.get wanted) old-size) (i32.eqz (i32.and last (i32.ne (global.get space) old))))
+           ((if (i32.or last (choose i (i32.lt_u old-size (i #x3FF00000)) (i32.eq (i32.add old (i32.shl old-size (i 1))) (i32.shl (memory.size) (i 16))) (i 0)))
                 ((set end (i32.shl old-size (i 1)))
                  (if (i32.lt_u end (global.get wanted)) ((set end (global.get wanted))))
-                 (if (call $more-memory (i32.shl (i32.sub end old-size) (i 1)))
-                     ((set new old) (global.set wanted end)))))
+                 (if last
+                     ((set end (global.get wanted))              ; and no further than memory goes
+                      (if (i32.gt_u end (i32.shr_u (i32.sub (i -65536) old) (i 1)))
+                          ((set end (i32.and (i32.shr_u (i32.sub (i -65536) old) (i 1)) (i -65536)))))))
+                 (if (i32.gt_u end old-size)
+                     ((if (call $more-memory (i32.shl (i32.sub end old-size) (i 1)))
+                          ((set new old) (global.set wanted end)))))))
             (if (i32.eqz new) ((set new (call $more-memory (i32.shl (global.get wanted) (i 1))))))
             (if (i32.eqz new)            ; then all that is left, if that is worth it
                 ((set failed (i 1))
@@ -350,25 +477,34 @@
               `((l ,(+ wasm-roots (* 8 (length (wasm-roots-held))))) (i64.extend_i32_u end) (i64.extend_i32_u (global.get symbols))))
        ,@(map (lambda (t) `(if ,(wasm-table-bytes t)            ; an end of 0 has a meaning of its own
                                ((set free (call %copy-reachable! (i64.extend_i32_u ,(wasm-table-place t)) (i64.extend_i32_u (i32.add ,(wasm-table-place t) ,(wasm-table-bytes t))) free from from-end)))))
-              (if (null? js-functions) wasm-tables-with-values (cons wasm-procedures wasm-tables-with-values)))
+              (if (not (js-bridged?)) wasm-tables-with-values (cons wasm-procedures wasm-tables-with-values)))
        (set free (call %copy-symbol-values! (i64.extend_i32_u (global.get table)) (i64.extend_i32_u (global.get slots)) free from from-end))
        ,@(if wasm-with-modules? '((set free (call $copy-module-data free from from-end))) '())
        (set free (call %copy-reachable! (i64.extend_i32_u (global.get spare)) (l 0) free from from-end))      ; and what these point to
        ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ wasm-roots (* 8 i)) (i 0)))) (wasm-roots-held) (iota (length (wasm-roots-held))))
-       ,@(if (null? js-functions) '() `((call $js-sweep from from-end)
+       ,@(if (not (js-bridged?)) '() `((call $js-sweep from from-end)
                                         (if ,(wasm-table-bytes wasm-procedures) ((call ,(js-op "moved") ,(wasm-table-place wasm-procedures) ,(wasm-table-bytes wasm-procedures))))))
        (set hp (i32.wrap_i64 free))
        (set alive (i32.add n (i32.sub hp (global.get spare))))
+       (global.set live alive)                                       ; for who measures: exported as wasm-live
        (set from (i64.extend_i32_u (choose i new (choose i (i32.eq new old) old (i32.add new (global.get size))) (global.get space))))
        (global.set space (global.get spare)) (global.set spare (i32.wrap_i64 from)) (global.set high end)
        (if (choose i new (choose i (i32.ne new old) (i32.gt_u (i32.shl old-size (i 1)) (i32.sub (global.get free-place-end) (global.get free-place))) (i 0)) (i 0))
            ((global.set free-place old) (global.set free-place-end (i32.add old (i32.shl old-size (i 1))))
             (memory.fill old (i 0) (i32.shl old-size (i 1)))))
+       ,@(if (not wasm-snapshot?) '()       ; spaces that have been given up are zeros, too
+             '((if (choose i new (i32.ne new old) (i 0)) ((memory.fill old (i 0) (i32.shl old-size (i 1)))))))
        (global.set collections (i32.add (global.get collections) (i 1)))
        ;; If more than 3/8 of a space is alive, it should be three times as large as that: a collection then takes about as long as filling the rest.
        (set new (global.get size))
        (global.set wanted new)
-       (if (i32.gt_u alive (i32.mul (i32.shr_u new (i 3)) (i 3)))
+       ;; A large one, if half of it is alive: twice that, or half as large again, whichever is more.
+       (if (i32.ge_u new (i ,wasm-large-space))
+           ((if (i32.gt_u alive (i32.shr_u new (i 1)))
+                ((global.set wanted (choose i (i32.gt_u alive (i #x3FF00000)) (i #x7FE00000) (i32.and (i32.add (i32.shl alive (i 1)) (i 65535)) (i -65536))))
+                 (set new (i32.add new (i32.shr_u new (i 1))))
+                 (if (i32.lt_u (global.get wanted) new) ((global.set wanted (choose i (i32.gt_u new (i #x7FE00000)) (i #x7FE00000) new))))))))
+       (if (i32.and (i32.lt_u new (i ,wasm-large-space)) (i32.gt_u alive (i32.mul (i32.shr_u new (i 3)) (i 3))))
            ((global.set wanted (choose i (i32.or (i32.gt_u alive (i #x2A000000)) (i32.gt_u new (i #x3FF00000))) (i #x7FE00000)
                                        (i32.and (i32.add (i32.mul alive (i 3)) (i 65535)) (i -65536))))
             (if (choose i (i32.le_u new (i #x3FF00000)) (i32.lt_u (global.get wanted) (i32.shl new (i 1))) (i 0)) ((global.set wanted (i32.shl new (i 1)))))))
@@ -391,6 +527,10 @@
      ;; What a function that is returned to does if its test fails.
      ($retry-return ((sp i) (hp i) (x L) (bytes i)) "" () ,(wasm-push-frame '$return-again 'x) (return_call $pause sp hp bytes))
      (segment $return-again () (set x ,(wasm-saved 1)) ,(wasm-pop-frame 1) ,(wasm-return-word 'x))
+     ;; A direct function stops behind a call that has returned x. The frame for that is at sp; this one, on top of it, returns x again.
+     ($stop-returning ((sp i) (x L)) "L" () ,(wasm-push-frame '$return-again 'x) (global.set stopped-sp sp) (return (l 4)))
+     ;; For tests: is this one of those tests that fail for no reason?
+     ($stop-now () "i" () (global.set stops (i32.add (global.get stops) (i 1))) (return (i32.eqz (i32.rem_u (global.get stops) (i ,(or stop-often? 1))))))
      ;; The same for a function whose arguments are in `more'; slot: its number, as a fixnum. For others see `wasm-retry-function' in backend-wasm.scm.
      ($retry-general ((sp i) (hp i) (self L) (slot L) (bytes i)) "" ((n i))
        (set n (i32.shl (global.get argc) (i 3)))
@@ -536,6 +676,11 @@
        (if (i64.eqz a) ((return (i 0))))
        (if (i64.eq a (l -1)) ((return (i64.eq b (l (raw #x80000000 0))))))
        (return (i64.ne (i64.div_s (i64.mul a b) a) b)))
+     ;; --level small: the arm of + - * / and of = < > <= >= for operands that are no two fixnums, once instead of at every use.
+     ,@(map (lambda (name op) (wasm-slow-arithmetic name op))
+            '($slow-add $slow-subtract $slow-multiply $slow-divide) '(f64.add f64.sub f64.mul f64.div))
+     ,@(map (lambda (name op) (wasm-slow-comparison name op))
+            '($slow-equal $slow-less $slow-greater $slow-not-greater $slow-not-less) '(f64.eq f64.lt f64.gt f64.le f64.ge))
 
      ;; ---- Objects
      (procedure (make-vector n fill) ((v L) (from i))
@@ -554,7 +699,7 @@
        ,(wasm-fill-words 'from 'hp '(l 5))
        ,(wasm-return-word 'r))
      (procedure (make-f64vector n x) ((v L) (from i))
-       ,(wasm-unless-ok (wasm-both (wasm-count-ok? 'n) (wasm-flonum-word? 'x)) (wasm-trap 'make-f64vector 'n 'x))
+       ,(wasm-unless-ok (wasm-both (wasm-count-ok? 'n) (wasm-flonum-tree? 'x)) (wasm-trap 'make-f64vector 'n 'x))
        ,(wasm-check-fits 'n)
        ,(wasm-allocate-object 'v (wasm-address 'n) (wasm-header 20 (wasm-unfix 'n)))
        (set from (i32.add ,(wasm-address 'v) (i 6)))
@@ -722,7 +867,7 @@
        (global.set open-end (i64.add (global.get open-end) (l 65536)))
        (i64.store 0 hp ,(wasm-header (closure-kind 1) '(l 4)))
        (set procedure ,(wasm-object-at 'hp))
-       (i64.store 8 hp (entry $continue)) (i64.store 16 hp k) (i64.store 24 hp (l 0)) (i64.store 32 hp otherwise)
+       (i64.store 8 hp (entry $continue)) (i64.store 16 hp k) (i64.store 24 hp ,(if (js-bridged?) (js-this-callback) '(l 0))) (i64.store 32 hp otherwise)
        (set hp (i32.add hp (i 40)))
        (return_call $call-1 sp hp f procedure))
      ($call-1 ((sp i) (hp i) (f L) (x L)) "" ()
@@ -734,6 +879,7 @@
        (global.set dynamic ,(wasm-field-of 'k 1))
        (return sp))
      (procedure (continue x) ()
+       ,@(if (not (js-bridged?)) '() (js-no-continuing 'self))  ; one made outside this callback: its stack would replace ours
        (if ,(wasm-both `(i64.ne ,(wasm-field-of 'self 4) (l 5)) `(i64.ne (global.get dynamic) ,(wasm-field-of (wasm-field-of 'self 2) 1)) `(i32.eqz (call $only-bindings (global.get dynamic) ,(wasm-field-of (wasm-field-of 'self 2) 1))))
            ((i64.store ,wasm-more-base (i 0) x) (global.set argc (i 1))
             (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
@@ -750,7 +896,7 @@
        (if (f64.lt x y) ((set q x) (set x y) (set y q)))   ; x is the larger one
        (set q (f64.div (d 1.) (d 0.)))
        (if (i32.or (f64.eq x q) (f64.eq y q)) ((return q)))
-       (if (f64.eq x (d 0.)) ((return x)))
+       (if (f64.eq x (d 0.)) ((return y)))                 ; 0, or a nan
        (set q (f64.div y x))
        (return (f64.mul x (f64.sqrt (f64.add (d 1.) (f64.mul q q))))))
      ($now () "L" () (drop (call clock_time_get (i 1) (l 1) (i 24))) (return (i64.load 0 (i 24))))
@@ -831,7 +977,7 @@
      (procedure (%wait-for-fd fd write? t until) ()
        ,(wasm-unless-ok (wasm-tag? 'fd 0) (wasm-trap '%wait-for-fd 'fd 'write?))
        (if (i64.lt_s fd (l 0)) (,(wasm-return-word '(l 5))))
-       (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) (i64.add (i64.shl fd (l 1)) (select (l 0) (l 8) (i64.eq write? (l 5)))) t)
+       (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) (i64.add (i64.shl fd (l 1)) (select (l 0) (l 8) (i32.or (i64.eq write? (l 5)) (i64.eqz write?)))) t)
        (if (i64.ne until (l 5)) ((call $sleep t until)))
        ,(wasm-return-word '(l #x15)))
      (procedure (%cancel-wait-for-fd fd t) ()
@@ -993,7 +1139,7 @@
      (procedure (%suspend f) ()                            ; f must not be interrupted before it has shown the thread to others
        ,(wasm-space-for '(i 0))
        ,(wasm-unless-ok (wasm-closure-word? 'f) (wasm-trap 'call 'f '(l 5)))
-       ,@(if (null? js-functions) '() (js-no-waiting))
+       ,@(if (not (js-bridged?)) '() (append (js-no-waiting) (wasm-lets-go)))
        (call $save-thread sp)
        (set sp (i32.sub (global.get high) (i 24)))
        (global.set leaving (i 256))
@@ -1007,7 +1153,7 @@
      (procedure (%yield) ()
        ,(wasm-space-for '(i 0))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
-       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
+       ,@(if (not (js-bridged?)) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
        (if (i64.eq (global.get gambit-beat) (l 5)) ((call $look-around)))
        (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))) (,(wasm-return-word '(l #x35))))
        (call $save-thread sp)
@@ -1017,22 +1163,34 @@
      (procedure (%gambit-beat) ()                          ; what the usual heartbeat does, for a program that calls it from its own
        ,(wasm-space-for '(i 0))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
-       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
+       ,@(if (not (js-bridged?)) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
        (call $look-around)
        (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))) (,(wasm-return-word '(l #x35))))
        (call $save-thread sp)
        (call $add (i ,wasm-others) (global.get thread))
        (return_call $schedule hp))
      (procedure (%poke t) () (if (i64.eq t (global.get thread)) (,wasm-alarm)) ,(wasm-return-word '(l #x35)))
-     (procedure (%schedule) () ,@(if (null? js-functions) '() (js-no-waiting)) (return_call $schedule hp))
+     (procedure (%schedule) () ,@(if (not (js-bridged?)) '() (append (js-no-waiting) (wasm-lets-go))) (return_call $schedule hp))
      (segment $schedule-again () (return_call $schedule hp))          ; what a new thread returns to
-     ,@(if (null? js-functions) '()
+     ,@(if (not (js-bridged?)) '()
            `(;; Has the program with JavaScript run so long that the event loop needs a turn, for a page to be painted, for input and timers?
              ;; $pause asks, which every thread reaches by what it allocates and by its loops.
-             ($breath-due () "i" ((now L))
+             ;;
+             ;; A turn lets a page draw, also a page that is half made. So what an event of the page starts runs as it would in JavaScript,
+             ;; without a turn until it waits or ends: `held' is the thread that does so (5: none). The program's start does not: what it
+             ;; asks for would not be answered before it is done. The turns that stay, and why:
+             ;;  - a program that runs no event's handler, after wasm-breath: nothing is being made that somebody waits to see whole;
+             ;;  - one that does, after `long-breath' (the loader says in a page how long; 0, as in node: none of this): else a long handler
+             ;;    would leave a click unanswered and the page not drawn for as long as it takes;
+             ;;  - when all threads wait, the program leaves anyway (see $schedule): then nobody holds anything.
+             ;; Threads take their turns among themselves as before, and none of them lets the event loop have one while somebody holds.
+             ($breath-due () "i" ((now L) (limit L))
                (set now (call $now))
                (if (i64.eqz (global.get breathed)) ((global.set breathed now)))
-               (return (i64.ge_s (i64.sub now (global.get breathed)) (l ,wasm-breath))))
+               (set limit (l ,wasm-breath))
+               (if (i64.ne (global.get long-breath) (l 0))
+                   ((if (i64.ne (global.get held) (l 5)) ((set limit (global.get long-breath))))))
+               (return (i64.ge_s (i64.sub now (global.get breathed)) limit)))
              ;; After the turn. What thread-terminate! or thread-interrupt! asked of it meanwhile is done by $pause, which the return runs again.
              ($go-on ((hp i)) "" ((sp i) (t L) (resume L))
                (set t (global.get aside)) (global.set aside (l 5))
@@ -1056,6 +1214,7 @@
               (if (i32.eqz (i32.and (global.get polls) (i 63))) ((if ,(wasm-table-count-of wasm-waiters) ((call $poll (l 0))))))))
          (set t (call $pick))
          (if (i64.ne t (l 0)) ((br found)))
+         ,@(if (not (js-bridged?)) '() '((global.set held (l 5))))       ; all wait: see $breath-due
          (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-sleepers) ,(wasm-table-count-of wasm-waiters)))
              (,(wasm-push-frame '$schedule-again)
               ,(wasm-trap 'deadlock '(l 5) '(l 5))))
@@ -1101,11 +1260,13 @@
      ;; Where the stack is after cutting it above the mark of k, or 0 if there is none.
      ($cut ((sp i) (k L)) "i" ((p i) (end i) (object L) (image i))
        (set p (i32.sub (global.get high) ,(wasm-address (wasm-field-of 'k 5))))
-       (if ,(wasm-both '(i32.ge_u p sp) '(i64.eq (i64.load 0 p) (code $mark)) '(i64.eq (i64.load 8 p) k)) ((return p)))
+       (if ,(wasm-both (if (js-bridged?) '(i32.eqz (global.get depth)) '(i 1)) '(i32.ge_u p sp) '(i64.eq (i64.load 0 p) (code $mark)) '(i64.eq (i64.load 8 p) k))
+           ((return p)))        ; inside a callback we look at every frame, for where it began
        (set p sp) (set end (global.get high))
        (loop search
          (block done (loop again
            (if (i32.ge_u (i32.add p (i 8)) end) ((br done)))
+           ,@(if (not (js-bridged?)) '() (js-staying))
            (if ,(wasm-both '(i64.eq (i64.load 0 p) (code $mark)) '(i64.eq (i64.load 8 p) k))
                ((if (i64.eqz object) ((return p)))
                 (set sp (global.get high))
@@ -1126,15 +1287,15 @@
             (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
        (set to (call $cut sp self))
        (if (i32.eqz to) (,(wasm-trap 'exit-over 'self '(l 5))))
-       ,@(if (null? js-functions) '() (js-staying 'to))
+       ,@(if (not (js-bridged?)) '() (js-left 'to))
        (set sp to)
        (global.set dynamic ,(wasm-field-of 'self 2))
        ,(wasm-return-word 'x))
      (procedure (%call-at k f) ((to i))
-       (if (i64.eq ,(wasm-field-of 'k 1) (entry $continue)) (,@(if (null? js-functions) '() (js-no-continuing)) (set to (call $install ,(wasm-field-of 'k 2))))
+       (if (i64.eq ,(wasm-field-of 'k 1) (entry $continue)) (,@(if (not (js-bridged?)) '() (js-no-continuing 'k)) (set to (call $install ,(wasm-field-of 'k 2))))
            ((set to (call $cut sp k))
             (if (i32.eqz to) (,(wasm-trap 'exit-over 'k '(l 5))))
-            ,@(if (null? js-functions) '() (js-staying 'to))
+            ,@(if (not (js-bridged?)) '() (js-left 'to))
             (global.set dynamic ,(wasm-field-of 'k 2))))
        (global.set argc (i 0))
        (return_call $call-other to hp f))
@@ -1224,16 +1385,38 @@
          (if (i32.lt_s other (i 0)) (,(wasm-return-word (wasm-fix '(i64.extend_i32_s other)))))
          (set error (call path_rename directory p n other (i32.load 0 (i 40)) (i32.load 0 (i 44)))))
        ,(wasm-return-word '(call $error error)))
-     (procedure (%file-status path what) ((directory i) (error i) (type i))       ; what + 8: of a symbolic link itself, whose type is 3
+     ;; what: 0 type (as S_IFMT), 1 mode, 2 size, 3 mtime seconds, 4 mtime nanoseconds, 5 device, 6 inode, 7 links,
+     ;; 8 owner, 9 group, 10 atime seconds, 11 ctime seconds; follow: 1 to follow a symbolic link.
+     (procedure (%file-status path what follow) ((directory i) (error i) (type i) (value L))
        (set directory (call $path path))
        (if (i32.lt_s directory (i 0)) (,(wasm-return-word (wasm-fix '(i64.extend_i32_s directory)))))
-       (set error (call path_filestat_get directory (i64.lt_u what (l 64)) (i32.load 0 (i 40)) (i32.load 0 (i 44)) (i 64)))
+       (set value ,(wasm-unfix 'what))
+       (set error (call path_filestat_get directory (i32.wrap_i64 ,(wasm-unfix 'follow)) (i32.load 0 (i 40)) (i32.load 0 (i 44)) (i 64)))
        (if error (,(wasm-return-word '(call $error error))))
-       (set what (i64.and what (l 56)))
-       (set type (i32.load8_u 0 (i 80)))                   ; 4: a file; 3: a directory
-       (if (i64.eq what (l 0)) (,(wasm-return-word '(choose L (i32.eq type (i 4)) (l 0) (choose L (i32.eq type (i 3)) (l 8) (choose L (i32.eq type (i 7)) (l 24) (l 16)))))))
-       (if (i64.eq what (l 8)) (,(wasm-return-word (wasm-fix '(i64.load 0 (i 96))))))
-       ,(wasm-return-word (wasm-fix '(i64.div_u (i64.load 0 (i 112)) (l 1000)))))
+       (set type (i32.load8_u 0 (i 80)))
+       (if (i64.eq value (l 0))
+           ((if (i32.eq type (i 4)) (,(wasm-return-word (wasm-fix '(l #x8000)))))
+            (if (i32.eq type (i 3)) (,(wasm-return-word (wasm-fix '(l #x4000)))))
+            (if (i32.eq type (i 7)) (,(wasm-return-word (wasm-fix '(l #xa000)))))
+            (if (i32.eq type (i 2)) (,(wasm-return-word (wasm-fix '(l #x2000)))))
+            (if (i32.eq type (i 1)) (,(wasm-return-word (wasm-fix '(l #x6000)))))
+            ,(wasm-return-word (wasm-fix '(l 0)))))
+       (if (i64.eq value (l 1)) (,(wasm-return-word (wasm-fix '(l 420)))))
+       (if (i64.eq value (l 2)) (,(wasm-return-word (wasm-fix '(i64.load 0 (i 96))))))
+       (if (i64.eq value (l 3)) (,(wasm-return-word (wasm-fix '(i64.div_u (i64.load 0 (i 112)) (l 1000000000))))))
+       (if (i64.eq value (l 4)) (,(wasm-return-word (wasm-fix '(i64.rem_u (i64.load 0 (i 112)) (l 1000000000))))))
+       (if (i64.eq value (l 5)) (,(wasm-return-word (wasm-fix '(i64.load 0 (i 64))))))
+       (if (i64.eq value (l 6)) (,(wasm-return-word (wasm-fix '(i64.load 0 (i 72))))))
+       (if (i64.eq value (l 7)) (,(wasm-return-word (wasm-fix '(i64.load 0 (i 88))))))
+       (if (i64.eq value (l 10)) (,(wasm-return-word (wasm-fix '(i64.div_u (i64.load 0 (i 104)) (l 1000000000))))))
+       (if (i64.eq value (l 11)) (,(wasm-return-word (wasm-fix '(i64.div_u (i64.load 0 (i 120)) (l 1000000000))))))
+       ,(wasm-return-word (wasm-fix '(l 0))))
+     (procedure (%set-file-times path atime mtime) ((directory i) (error i))        ; microseconds since 1970
+       (set directory (call $path path))
+       (if (i32.lt_s directory (i 0)) (,(wasm-return-word (wasm-fix '(i64.extend_i32_s directory)))))
+       (set error (call path_filestat_set_times directory (i 1) (i32.load 0 (i 40)) (i32.load 0 (i 44))
+                       (i64.mul ,(wasm-unfix 'atime) (l 1000)) (i64.mul ,(wasm-unfix 'mtime) (l 1000)) (i 5)))
+       ,(wasm-return-word '(call $error error)))
      (procedure (%open-directory path) ((directory i) (error i) (v L))        ; #(file-descriptor cookie)
        ,(wasm-space-for '(i 32))
        (set directory (call $path path))
