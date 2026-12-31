@@ -8,7 +8,7 @@ let failures = Number(process.env.HUNT_FAIL || 0);
 const delay = Number(process.env.HUNT_DELAY || 0);
 const fetch = path => new Promise(done => setTimeout(done, random() * delay)).then(() => failures-- > 0 ? Promise.reject(new Error("the connection is lost"))
     : fs.promises.readFile(path).then(b => ({ ok: true, arrayBuffer: () => b }), () => ({ ok: false, status: 404, statusText: "Not Found" })));
-const page = vm.createContext({ document: {}, console, setTimeout, clearTimeout, performance, TextEncoder, TextDecoder, WebAssembly, URL, fetch });
+const page = vm.createContext({ document: {}, console, setTimeout, clearTimeout, performance, TextEncoder, TextDecoder, WebAssembly, URL, fetch, gc: globalThis.gc });
 vm.runInContext(fs.readFileSync(loader, "utf8"), page);
 globalThis.towerObjects = () => page.towerObjects();
 const stem = program.replace(/\.wasm$/, ""), bodies = stem + ".js";

@@ -111,7 +111,7 @@ def prepare1(key, runner):
     status, said = build(source, d + "/record.wasm", base + ["--cold-record"])
     if status != 0:
         return None
-    sh(["node", loader, d + "/record.wasm", *args], {"TOWER_PROFILE": d + "/profile"}, cwd=d)
+    sh(["node", "--expose-gc", loader, d + "/record.wasm", *args], {"TOWER_PROFILE": d + "/profile"}, cwd=d)
     names = open(d + "/profile").read().splitlines() if os.path.exists(d + "/profile") else []
     names = [n for n in names if not n.startswith("-") and n != "%main" and not n.startswith("%main/") and not n.startswith("!")]
     return dict(source=source, args=args, switches=base, lazy=lazy, names=names, want=want, dir=d) if names else None
@@ -119,7 +119,8 @@ def prepare1(key, runner):
 
 def run(runner, wasm, args, env, cwd):
     script = [os.path.join(here, "hunt-page.js")] if runner == "page" else []
-    status, said = sh(["node", *script, loader, wasm, *args], env, timeout=60, cwd=cwd)
+    # --expose-gc: js-events collects by it; without it the engine alone decides when, and what is printed differs from run to run
+    status, said = sh(["node", "--expose-gc", *script, loader, wasm, *args], env, timeout=60, cwd=cwd)
     # where a program is names its files
     return status, said
 
