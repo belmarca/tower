@@ -9,7 +9,9 @@
 (include "interrupt.scm")
 (include "priorities.scm")
 (include "hash.scm")
+(include "layout.scm")
 (include "numbers.scm")
+(include "decimals.scm")    ; fixnums and flonums to text, without the exact tower
 (include "output.scm")
 (include "input.scm")
 (include "files.scm")
