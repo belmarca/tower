@@ -132,7 +132,7 @@ one.
 
 ## Abstractions are macros
 
-`lib/low.scm` has two, and they are ordinary macros:
+`for` in `lib/low.scm` and `define-layout` in `lib/layout.scm` are two, and they are ordinary macros:
 
 ```scheme
 (for (i from to [step]) body ...)

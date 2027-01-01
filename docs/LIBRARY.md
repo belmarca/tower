@@ -13,11 +13,13 @@ program does not use. Names starting with `%` are internal.
 | `errors.scm` | conditions, handlers, `%trap` | dynamic, output |
 | `hash.scm` | hash tables | base |
 | `numbers.scm` | numbers to and from text, `sin exp`... | base |
+| `layout.scm` | `define-layout`, how strings and symbols look in memory | macros |
+| `decimals.scm` | the shortest digits of fixnums and flonums, written into a string | layout, numbers |
 | `output.scm` | output ports, `display write print` | numbers, errors |
 | `input.scm`, `reader.scm` | input ports, `read` | output |
 | `files.scm` | files, directories, the environment, other programs | input |
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
-| `low.scm` | strings in memory; `for` and `define-layout` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros |
+| `low.scm` | strings in memory; `for` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros, layout |
 | `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
 | `regexp.scm` | regular expressions, for files that say `(include-library "regexp")`: see [REGEXP.md](REGEXP.md) | all |
 

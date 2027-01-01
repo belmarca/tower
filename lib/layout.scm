@@ -41,4 +41,3 @@
 (define-primitive (fixnum->word (x value)) word (shift-right (value->word x) 3))
 (define-primitive (word->fixnum (n word)) value (word->value (shift-left n 3)))
 (define-primitive (string-object-length (s value)) word (unsigned-shift-right (string-object-header s) 16))
-

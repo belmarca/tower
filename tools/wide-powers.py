@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """The 128-bit powers of 10 for the Schubfach printer (lib/decimals.scm).
 
-Exactly what %make-wide-power in lib/r7rs/decimals.scm computes, for every
-exponent e from -292 to 324 at once, as one string of 617 * 16 bytes:
-each entry is the two words that %set-power! stores, high 64 bits first,
-in the little-endian order of every target with memory (x86-64, wasm).
+For every exponent e from -292 to 324, as one string of 617 * 16 bytes: each
+entry is two words, the high 64 bits first, in the little-endian order of
+every target with memory (x86-64, wasm).
 
     10^e * 2^i, rounded up, where i is such that the first bit is 1:
       p = 10^|e|, n = the number of bits of p
