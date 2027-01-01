@@ -92,8 +92,10 @@
     (define (include file library?)
       (let ((full (included-path file)))
         (if (and (not library?) (library-file? full)) '()
-            (if (and js-target? library? (member file '("digits.scm" "integers.scm"))) ; there, BigInt does this
-                (if (equal? file "integers.scm") (expand-file (included-path "js-integers.scm") library?) '())
+            (if (and js-target? library? (member file '("digits.scm" "integers.scm" "layout.scm" "decimals.scm")))
+                (cond ((equal? file "integers.scm") (expand-file (included-path "js-integers.scm") library?))
+                      ((equal? file "decimals.scm") (expand-file (included-path "js-decimals.scm") library?))
+                      (else '()))
                 (expand-file full library?)))))
     (let loop ((items '()))
       (set! source-lines '())

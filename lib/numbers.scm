@@ -8,6 +8,8 @@
 
 ;;; ---------------------------------------------------------------- Bignums
 
+(define-macro (%quick-number? x) `(or (fixnum? ,x) (flonum? ,x)))
+
 ;; A natural number is a list of digits in base 2^28, least significant first,
 ;; the last one not zero. So 0 is (). Digit * multiplier + carry must fit in a
 ;; fixnum: multipliers are at most 2^30.
@@ -116,6 +118,10 @@
   (define start (if (< n 0) 1 0))
   (digits (if (< n 0) n (- n)) 0))
 
+;; Gambit writes 1e300 and we write 1.0e300: the (gambit) library asks for its way.
+(define %gambit-exponents? #f)
+(define (%gambit-exponents!) (set! %gambit-exponents? #t))
+
 (define (%flonum->string x)
   (cond ((not (= x x)) "+nan.0")
         ((= x +inf.0) "+inf.0")
@@ -138,10 +144,6 @@
       (cond ((>= d 1e15) (%shortest-digits x %format-decimal))
             ((= (/ d (vector-ref %powers-of-10 k)) x) (%format-decimal (flonum->fixnum d) (- k)))
             (else (loop (+ k 1)))))))
-
-;; Gambit writes 1e300 and we write 1.0e300: the (gambit) library asks for its way.
-(define %gambit-exponents? #f)
-(define (%gambit-exponents!) (set! %gambit-exponents? #t))
 
 ;; Text of the number n * 10^e, n > 0.
 (define (%format-decimal n e)
@@ -210,6 +212,7 @@
     (if (inside? (%big-compare s10 (%big+ r (high low) 0)))
         (%generate-digits r s10 low narrow closed? (+ scale 1) k) ; scale was too low
         (loop r low scale 0))))
+
 
 ;;; ---------------------------------------------------------------- string->number
 

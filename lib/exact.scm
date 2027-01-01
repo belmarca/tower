@@ -415,7 +415,7 @@
 (define (exact:number->string x . radix)
   (let ((radix (%radix radix 'number->string x)))
     (cond ((%integer? x) (%integer->string x radix))
-          ((and (flonum? x) (or (eq? radix 10) (not (exact:finite? x)))) (%flonum->string x))
+          ((and (flonum? x) (or (eq? radix 10) (not (exact:finite? x)))) (%number->bytes x))
           ((flonum? x) (string-append (if (%negative-sign? x) "#i-" "#i") (exact:number->string (exact:abs (exact:exact x)) radix)))
           ((ratio? x) (string-append (%integer->string (%numerator x) radix) "/" (%integer->string (%denominator x) radix)))
           (else (%trap 'number->string x #f)))))
