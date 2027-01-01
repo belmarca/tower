@@ -349,7 +349,7 @@
     const [left, right] = host.split('%')[0].split('::').map(groups);
     return right ? [...left, ...Array(16 - left.length - right.length).fill(0), ...right] : left;
   };
-  const code = (e) => e.errno < 0 ? e.errno : -5;
+  const code = (e) => e.errno < 0 ? e.errno : -(process.getBuiltinModule('node:os').constants.errno[e.code] ?? 5);
   return [
     (args, env, own, directory, redirect) => new Promise((resolve) => {
       const [path, ...rest] = words(args), failed = (e) => resolve([e.errno || -5, -1, -1]);
@@ -382,7 +382,8 @@
       const p = pipes.get(fd);
       if (!p) return new Uint8Array(0);
       const got = () => { const bytes = take(p, size); if (p.socket && !p.chunks.length && p.open) p.socket.resume(); return bytes; };
-      return p.chunks.length || !p.open ? got() : new Promise((resolve) => p.waiters.push(() => resolve(got())));
+      // nothing is taken here that has not come: a thread that ends while it waits must not get it
+      return p.chunks.length || !p.open ? got() : false;
     },
     (fd, bytes, start, size) => {
       const p = pipes.get(fd);
@@ -398,11 +399,15 @@
       const p = pipes.get(fd);
       if (!p) return 0;
       pipes.delete(fd);
-      if (p.server) { p.server.close(); p.accepted.forEach((s) => s.destroy()); p.waiters.splice(0).forEach((w) => w(-9)); return 0; }
+      if (p.server) { p.server.close(); p.accepted.forEach((s) => s.destroy()); p.waiters.splice(0).forEach((w) => w()); return 0; }
       if (p.of || p.socket) {
-        const c = p.of || p;
+        const c = p.of || p, socket = c.socket;
         if (p.socket) { c.open = 0; c.chunks = []; wake(c); }
-        if (--c.sides <= 0) c.socket.end(() => c.socket.destroy());
+        else socket.end();                                   // the other end reads the end of what we wrote
+        if (--c.sides <= 0) {
+          if (!socket.writableEnded) socket.end();
+          if (socket.writableFinished || socket.destroyed) socket.destroy(); else socket.once('finish', () => socket.destroy());
+        }
         return 0;
       }
       if (p.input) p.stream.end(); else { p.streams.forEach((s) => s.destroy()); p.chunks = []; p.open = 0; wake(p); }
@@ -423,7 +428,8 @@
         const p = { accepted: [], waiters: [] };
         p.server = process.getBuiltinModule('node:net').createServer({ allowHalfOpen: true, pauseOnConnect: true }, (socket) => {
           socket.on('error', () => {});
-          if (p.waiters.length) { p.waiters.shift()(connection(socket)); socket.resume(); } else p.accepted.push(socket);
+          p.accepted.push(socket);
+          p.waiters.splice(0).forEach((w) => w());
         });
         p.server.once('error', (e) => resolve(code(e)));
         p.server.listen({ host: host || '0.0.0.0', port }, () => resolve(add(p)));
@@ -433,7 +439,7 @@
       const p = pipes.get(fd);
       if (!p) return -9;
       const socket = p.accepted.shift();
-      if (!socket) return new Promise((resolve) => p.waiters.push(resolve));
+      if (!socket) return false;
       const n = connection(socket);
       socket.resume();
       return n;
@@ -442,6 +448,10 @@
     (fd, peer) => {                                  // its port and the bytes of its address, or nothing
       const p = pipes.get(fd), s = p?.socket, a = p?.server ? !peer && p.server.address() : s && (peer ? { address: s.remoteAddress, port: s.remotePort } : s.address());
       return a && a.address !== undefined ? [a.port, ...bytesOf(a.address)].map(BigInt) : [];
+    },
+    (fd) => {                                        // until there may be something to read or to accept
+      const p = pipes.get(fd);
+      return !p || (p.server ? p.accepted.length : p.chunks.length || !p.open) ? true : new Promise((resolve) => p.waiters.push(() => resolve(true)));
     },
   ];
 })()")
@@ -456,7 +466,10 @@
   (apply js-process k arguments))
 (define (tcp-open host port server reuse)
   (if (= (in-javascript?) 1) (js-sockets (if (= server 1) 7 6) host port) (os:tcp-open host port server reuse)))
-(define (tcp-accept-descriptor fd) (if (= (in-javascript?) 1) (js-sockets 8 fd) (os:tcp-accept-descriptor fd)))
+(define (tcp-accept-descriptor fd)
+  (if (= (in-javascript?) 1)
+      (let loop () (or (js-sockets 8 fd) (begin (js-sockets 11 fd) (loop))))
+      (os:tcp-accept-descriptor fd)))
 (define (tcp-copy-descriptor fd) (if (= (in-javascript?) 1) (js-sockets 9 fd) (copy-descriptor fd)))
 (define (tcp-address fd peer) (vector->list (js-sockets 10 fd peer)))
 (define (tcp-port-of fd peer)
@@ -468,7 +481,13 @@
 (define (launch-process arguments environment own directory redirect)
   (if (= (in-javascript?) 1) (vector->list (js-process 0 arguments environment (= own 1) directory redirect)) (os:launch-process arguments environment own directory redirect)))
 (define (read-descriptor fd b size)
-  (if (= (in-javascript?) 1) (let ((x (js-process 1 fd size))) (bytevector-copy! b 0 x) (bytevector-length x)) (os:read-descriptor fd b size)))
+  (if (= (in-javascript?) 1)
+      (let loop ()
+        (let ((x (js-process 1 fd size)))
+          (if x
+              (begin (bytevector-copy! b 0 x) (bytevector-length x))
+              (begin (js-process 11 fd) (loop)))))
+      (os:read-descriptor fd b size)))
 (define (write-descriptor fd b start size) (if (= (in-javascript?) 1) (js-process 2 fd b start size) (os:write-descriptor fd b start size)))
 (define (close-descriptor fd) (if (and (= (in-javascript?) 1) (>= fd 4194304)) (js-process 3 fd) (os:close-descriptor fd)))
 (define (child-ended pid) (if (and (= (in-javascript?) 1) (js-processes)) (js-process 4 pid) (os:child-ended pid)))
