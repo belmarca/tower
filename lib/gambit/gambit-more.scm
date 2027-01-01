@@ -491,6 +491,8 @@
     (if (and (number? fd) (>= fd 0)) (begin (guard (x (#t #f)) (send-to-process p)) (set-source-to! p -1) (close-descriptor fd))) (|##void|)))
 (define (close-from-process! p) (let ((fd (source-from p))) (if (>= fd 0) (begin (set-source-from! p -1) (close-descriptor fd))) (|##void|)))
 (define (close-process! p) (close-to-process! p) (close-from-process! p))
+(define (|##port-device| p)            ; only a process has a device here
+  (if (and (source? p) (source-child p)) (source-child p) (error "##port-device: not the port of a child process" p)))
 (define (process-pid p) (if (process? p) 0 (child-pid (source-child p))))
 (define (process-status p . l)             ; [timeout [what to return then]]; as wait() of Unix has it
   (if (process? p) (process-status-of p)

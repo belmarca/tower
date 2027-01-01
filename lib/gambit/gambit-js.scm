@@ -62,6 +62,9 @@
    (define-host (js-box-error (box js) (message string) (n int)) void
      (js "const t = globalThis.tower$text; box.failed = true; box.error = Object.defineProperty(new Error(message.trim()), 'scheme', { value: t.ref(n), writable: true, configurable: true });"))
    (define-host (js-apply-now (h int)) int calls-back (js "return globalThis.tower$text.apply(h);"))
+   ;; bodies that the compiler writes out, so that a page needs no new Function; it has 1, with no parent
+   (define-host (js-pid) int (js "return globalThis.process?.pid ?? 1;"))
+   (define-host (js-ppid) int (js "return globalThis.process?.ppid ?? 0;"))
    ;; An exception of the procedure goes to JavaScript. guard, not with-exception-catcher: what leaves a dynamic-wind through that is a continuation,
    ;; which a call from JavaScript cannot call; a guard only exits.
    (define (js-adapter procedure)
@@ -114,7 +117,9 @@
    (define (js-dropped) 0)
    (define (js-function-of procedure) (error "there is no JavaScript here"))
    (define (js-make-sync procedure) procedure)
-   (define (js-apply-now h) (error "there is no JavaScript here"))))
+   (define (js-apply-now h) (error "there is no JavaScript here"))
+   (define (js-pid) 1)
+   (define (js-ppid) 0)))
 (define js-codes #f)                                  ; code: its number; made by the first js-code, so that no program keeps equal? for it
 
 ;; The bytes of the request are written here, into one bytevector that grows: a call of a port for each byte costs far more.
