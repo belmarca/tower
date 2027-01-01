@@ -333,6 +333,23 @@
     return new Uint8Array(c.subarray(0, size));
   };
   const wake = (p) => { while (p.waiters.length && (p.chunks.length || !p.open)) p.waiters.shift()(); };
+  // A TCP connection has a number for reading and one for writing, and is closed when both are. Reading is paused while nobody takes what came
+  const connection = (socket) => {
+    const p = { socket, chunks: [], waiters: [], open: 1, sides: 1 };
+    const over = () => { p.open = 0; wake(p); };
+    socket.on('data', (d) => { p.chunks.push(d); socket.pause(); wake(p); });
+    socket.on('error', () => { p.broken = true; over(); });
+    socket.once('end', over);
+    socket.once('close', over);
+    return add(p);
+  };
+  const bytesOf = (host) => {
+    if (!host.includes(':')) return host.split('.').map(Number);
+    const groups = (text) => text.split(':').filter(Boolean).flatMap((g) => g.includes('.') ? g.split('.').map(Number) : [parseInt(g, 16) >> 8, parseInt(g, 16) & 255]);
+    const [left, right] = host.split('%')[0].split('::').map(groups);
+    return right ? [...left, ...Array(16 - left.length - right.length).fill(0), ...right] : left;
+  };
+  const code = (e) => e.errno < 0 ? e.errno : -5;
   return [
     (args, env, own, directory, redirect) => new Promise((resolve) => {
       const [path, ...rest] = words(args), failed = (e) => resolve([e.errno || -5, -1, -1]);
@@ -364,10 +381,15 @@
     (fd, size) => {
       const p = pipes.get(fd);
       if (!p) return new Uint8Array(0);
-      return p.chunks.length || !p.open ? take(p, size) : new Promise((resolve) => p.waiters.push(() => resolve(take(p, size))));
+      const got = () => { const bytes = take(p, size); if (p.socket && !p.chunks.length && p.open) p.socket.resume(); return bytes; };
+      return p.chunks.length || !p.open ? got() : new Promise((resolve) => p.waiters.push(() => resolve(got())));
     },
     (fd, bytes, start, size) => {
       const p = pipes.get(fd);
+      if (p?.of) {                                   // a connection: until the system has the bytes, so that the program does not end before
+        if (p.of.broken) return -32;
+        return new Promise((resolve) => p.of.socket.write(bytes.slice(start, start + size), (e) => resolve(e ? -32 : size)));
+      }
       if (!p || p.broken) return -32;
       p.stream.write(bytes.slice(start, start + size));
       return size;
@@ -376,11 +398,51 @@
       const p = pipes.get(fd);
       if (!p) return 0;
       pipes.delete(fd);
+      if (p.server) { p.server.close(); p.accepted.forEach((s) => s.destroy()); p.waiters.splice(0).forEach((w) => w(-9)); return 0; }
+      if (p.of || p.socket) {
+        const c = p.of || p;
+        if (p.socket) { c.open = 0; c.chunks = []; wake(c); }
+        if (--c.sides <= 0) c.socket.end(() => c.socket.destroy());
+        return 0;
+      }
       if (p.input) p.stream.end(); else { p.streams.forEach((s) => s.destroy()); p.chunks = []; p.open = 0; wake(p); }
       return 0;
     },
     (pid) => children.get(pid)?.status ?? -1000000,
     (pid, signal) => { try { process.kill(pid, signal); return 0; } catch (e) { return e.code === 'ESRCH' ? 0 : e.errno || -1; } },
+    (host, port) => new Promise((resolve) => {
+      try {
+        const socket = process.getBuiltinModule('node:net').connect({ host: host || '127.0.0.1', port, allowHalfOpen: true });
+        const failed = (e) => resolve(code(e));
+        socket.once('error', failed);
+        socket.once('connect', () => { socket.off('error', failed); resolve(connection(socket)); });
+      } catch (e) { resolve(code(e)); }
+    }),
+    (host, port) => new Promise((resolve) => {
+      try {
+        const p = { accepted: [], waiters: [] };
+        p.server = process.getBuiltinModule('node:net').createServer({ allowHalfOpen: true, pauseOnConnect: true }, (socket) => {
+          socket.on('error', () => {});
+          if (p.waiters.length) { p.waiters.shift()(connection(socket)); socket.resume(); } else p.accepted.push(socket);
+        });
+        p.server.once('error', (e) => resolve(code(e)));
+        p.server.listen({ host: host || '0.0.0.0', port }, () => resolve(add(p)));
+      } catch (e) { resolve(code(e)); }
+    }),
+    (fd) => {
+      const p = pipes.get(fd);
+      if (!p) return -9;
+      const socket = p.accepted.shift();
+      if (!socket) return new Promise((resolve) => p.waiters.push(resolve));
+      const n = connection(socket);
+      socket.resume();
+      return n;
+    },
+    (fd) => { const p = pipes.get(fd); p.sides++; return add({ of: p }); },
+    (fd, peer) => {                                  // its port and the bytes of its address, or nothing
+      const p = pipes.get(fd), s = p?.socket, a = p?.server ? !peer && p.server.address() : s && (peer ? { address: s.remoteAddress, port: s.remotePort } : s.address());
+      return a && a.address !== undefined ? [a.port, ...bytesOf(a.address)].map(BigInt) : [];
+    },
   ];
 })()")
 (define js-process-table 'unknown)
@@ -388,6 +450,21 @@
   (if (eq? js-process-table 'unknown) (set! js-process-table (js-inline-expression (string-append "@host2scm@(" (js-process-functions) ")"))))
   js-process-table)
 (define (js-process k . arguments) (apply (vector-ref (js-processes) k) arguments))
+;; TCP with node's net, for gambit-repl.scm. Browsers have no sockets of this kind.
+(define (js-sockets k . arguments)
+  (if (not (js-processes)) (error "TCP is not available: this JavaScript engine has no sockets"))
+  (apply js-process k arguments))
+(define (tcp-open host port server reuse)
+  (if (= (in-javascript?) 1) (js-sockets (if (= server 1) 7 6) host port) (os:tcp-open host port server reuse)))
+(define (tcp-accept-descriptor fd) (if (= (in-javascript?) 1) (js-sockets 8 fd) (os:tcp-accept-descriptor fd)))
+(define (tcp-copy-descriptor fd) (if (= (in-javascript?) 1) (js-sockets 9 fd) (copy-descriptor fd)))
+(define (tcp-address fd peer) (vector->list (js-sockets 10 fd peer)))
+(define (tcp-port-of fd peer)
+  (if (= (in-javascript?) 1) (let ((a (tcp-address fd (= peer 1)))) (if (null? a) -107 (car a))) (os:tcp-port-of fd peer)))
+(define (tcp-byte-of fd peer i)
+  (if (= (in-javascript?) 1)
+      (let ((a (tcp-address fd (= peer 1)))) (cond ((null? a) -107) ((< i 0) (length (cdr a))) (else (list-ref (cdr a) i))))
+      (os:tcp-byte-of fd peer i)))
 (define (launch-process arguments environment own directory redirect)
   (if (= (in-javascript?) 1) (vector->list (js-process 0 arguments environment (= own 1) directory redirect)) (os:launch-process arguments environment own directory redirect)))
 (define (read-descriptor fd b size)
