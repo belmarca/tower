@@ -54,7 +54,7 @@ it supports, and Tower is the back end for what Tower supports and Gernel does n
 | A continuation made inside a JavaScript callback can be called inside it; one made outside is refused; `guard`, `dynamic-wind` and `exit` inside a callback | `src/wasm-runtime.scm`, `lib/js.scm`, `runtime/wasm/tower.js`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5), open |
 | Many texts of one shape are one `define-host` (`define-host-constant`, `js-function`): they cost nothing in the program | `src/host-js.scm`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5), open |
 | An uncaught record or `(gambit)` structure is printed with the name of its type | `lib/gambit/`, `lib/errors.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
-| A small flonum printer in the core (`lib/decimals.scm`): Schubfach with a constant powers-of-ten table; printing fixnums and flonums in `--whole` R7RS programs without eval no longer keeps the exact/bignum tower | `lib/decimals.scm`, `lib/layout.scm`, `lib/numbers.scm`, `lib/output.scm`, `lib/r7rs/`, `tools/wide-powers.py`, `src/compile.scm` | to send |
+| A small flonum printer in the core (`lib/decimals.scm`): Schubfach with a constant powers-of-ten table; printing fixnums and flonums in `--whole` R7RS programs without eval no longer keeps the exact/bignum tower | `lib/decimals.scm`, `lib/layout.scm`, `lib/numbers.scm`, `lib/output.scm`, `lib/r7rs/`, `tools/wide-powers.py`, `src/compile.scm` | [#18](https://github.com/belmarca/tower/pull/18), open |
 
 The states are those of 2026-12-31. #1 shows the Gambit mode and what goes with it in one diff; what is left of it when the others are merged will be split, too.
 
