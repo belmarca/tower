@@ -12,8 +12,7 @@ in the little-endian order of every target with memory (x86-64, wasm).
       n <= 128:     p * 2^(128-n)
       otherwise:    ceil(p / 2^(n-128))
 
-Output: the bytes as a Scheme string literal with \\xHH; escapes, wrapped
-to lines of about 70 characters, and a report of the sizes.
+Output: the bytes as a Scheme string literal with \\xHH; escapes, on one line (a newline would be a byte), and a report of the sizes.
 """
 import sys
 

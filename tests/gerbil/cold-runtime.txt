@@ -1164,7 +1164,6 @@
 -make-%number-vector
 -%make-roots
 -%make-roots/fill!
--%make-wide-power
 -%max-of-two
 -member
 -memv
@@ -1475,7 +1474,6 @@
 -%what-is-wrong
 -%when-not-busy!
 -%widen
--%wide-power
 -%wide-substring
 -%without-control
 -%without-prefix
