@@ -8,6 +8,8 @@
 
 ;;; ---------------------------------------------------------------- Bignums
 
+(define-macro (%quick-number? x) `(or (fixnum? ,x) (flonum? ,x)))
+
 ;; A natural number is a list of digits in base 2^28, least significant first,
 ;; the last one not zero. So 0 is (). Digit * multiplier + carry must fit in a
 ;; fixnum: multipliers are at most 2^30.

@@ -274,7 +274,11 @@
         ((char? x) (if slashify? (%write-char-literal x port) (%put-char x port)))
         ((eq? x #t) (%put-string "#t" port))
         ((eq? x #f) (%put-string "#f" port))
-        ((flonum? x) (%put-string (number->string x) port))
+        ((flonum? x)
+         ;; The seed interpreter cannot run %number-into! (its word primitives are unbound), and
+         ;; this writer prints the compiler's own errors: Burger-Dybvig in numbers.scm, which the
+         ;; seed runs, keeps them coming. The R7RS writer has %number-into!, and so the saving.
+         (%put-string (%flonum->string x) port))
         ((vector? x)
          (if (<= depth 0)
              (%put-string "..." port)

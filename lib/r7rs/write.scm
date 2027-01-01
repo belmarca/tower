@@ -96,7 +96,7 @@
            (if (not (%room? port 32)) (%reserve! port 32))
            (set-output-port-fill! port (%number-into! (output-port-buffer port) (output-port-fill port) x)))
           ((char? x) (if slashify? (%write-character x port) (%put-char x port)))
-          ((exact:number? x) (put (exact:number->string x)))
+          ((or (bignum? x) (ratio? x)) (put (exact:number->string x)))   ; pruned when no code makes one
           ((pair? x) (if (not (print-label x)) (print-pair x)))
           ((vector? x)
            (when (not (print-label x))
