@@ -101,7 +101,7 @@
     |##make-psettings| |##psettings->device-flags| |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!| macro-raw-device-port-rdevice-condvar
     macro-raw-device-port-wdevice-condvar macro-raw-device-port-type macro-raw-device-port-id macro-raw-device-port-specific
     |##gc| host-info host-info? host-info-name host-info-aliases host-info-addresses |##load-module-or-file|
-    file-exists? open-binary-input-file open-binary-output-file |##open-predefined| user-info user-info? user-info-name user-info-uid user-info-gid user-info-home user-info-shell
+    file-exists? open-binary-input-file open-binary-output-file |##open-predefined| |##open-procedure-port| user-info user-info? user-info-name user-info-uid user-info-gid user-info-home user-info-shell
     open-input-process open-output-process call-with-input-process call-with-output-process process-pid get-environment-variables output-port? close-output-port |##close-input-port| |##close-output-port|
     process-device |##os-device-process-fork-function| |##os-device-process-pid| |##os-device-process-signal| |##os-device-process-status| |##make-io-condvar-for-event|
     foreign-released? foreign-release! foreign-tags |##foreign-release!| |##foreign-released?| |##foreign-tags| |##locat-end-position| |##path->container| input-port-characters-buffered continuation? get-output-string

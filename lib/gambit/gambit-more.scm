@@ -507,6 +507,19 @@
     (if (odd? direction) (begin (set-source-from! p own) (set-source-more! p (lambda () (more-of-process p)))) (set-source-from! p -1))
     (if (> direction 1) (begin (set-source-out! p (open-output-u8vector)) (set-source-to! p (if (odd? direction) (copy-descriptor fd) own))) (set-source-to! p -1))
     (set-source-child! p (new-child 0 -1 0)) p))
+(define (|##open-procedure-port| name read write)   ; not Gambit's. read: () => the next bytes, empty at the end; write: (bytes); either may be #f
+  (let ((p (bytes->source (bytevector) name)))
+    (if read
+        (set-source-more! p (lambda ()
+                              (let* ((new (read)) (n (bytevector-length new)))
+                                (and (> n 0)
+                                     (begin (set-source-bytes! p (bytevector-append (bytevector-copy (source-bytes p) 0 (source-end p)) new))
+                                            (set-source-end! p (+ (source-end p) n)) #t))))))
+    (if write (set-source-out! p (open-output-u8vector)))
+    (set-source-to! p (if write (lambda (bytes) (if bytes (write bytes))) -1))   ; #f when it is closed
+    (set-source-from! p -1)
+    (set-source-child! p (new-child 0 -1 0))       ; so that close-port sends what is left
+    p))
 (define-host (copy-descriptor (fd int)) int (c "fcntl(fd, F_DUPFD_CLOEXEC, 3)") (wasm "-1"))
 ;; Users
 (host-declare (c "#include <pwd.h>" "#include <stdio.h>"
