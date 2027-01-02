@@ -110,13 +110,13 @@
 (define (fixed-wrappers)
   (append-map
    (lambda (p)
-     (let ((name (car p)) (n (cadr p)))
-       (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
-               (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
-           '()
-           (let ((params (list-head '(a b c d e f) n)))
-             (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))))
-   primitive-list))
+     (let ((name (car p)) (params (list-head '(a b c d e f) (cadr p))))
+       (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))
+   (filter fixed-wrapper? primitive-list)))
+(define (fixed-wrapper? p)               ; of primitive-list
+  (let ((name (car p)))
+    (not (or (not (cadr p)) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %any-order %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
+             (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name))))))
 
 ;; ---- Two variables with one name ----------------------------------------------------------
 
@@ -193,7 +193,8 @@
                           (if steps? (expand-part "explore.scm") '())
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
-                          (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
+                          (if (target-is? 'collector 'library) (expand-part "collector.scm") '())
+                          (if wasm? (expand-part "js.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
@@ -271,7 +272,7 @@
             ((known? name)
              (match (table-ref values name (table-ref library-values name #f))
                (('lambda _ _ _ (? case-description body) _)
-                (let ((clauses (vector-ref (case-description body) 1)))
+                (let ((clauses (clause-lists (case-description body))))
                   (if (and nargs (not (any (lambda (params) (fits? params (iota nargs))) clauses)))
                       (wrong! text " has no clause for " (number->string nargs) (if (= nargs 1) " argument" " arguments")))))
                (('lambda _ params rest? . _)
@@ -371,7 +372,7 @@
       (lambda (items)
         (stage 'lowered (lower-program (remove constant-item? items))
           (lambda (procs) (finished (statics items) (improve procs (if steps? #f items) roots)
-                                   (if wasm? '(%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!) '(%hash-bytes %find-symbol)))))))))      ; for system.c
+                                   (target-answer 'runtime-calls))))))))      ; for system.c
 (define (finished statics procs low)     ; low: names of low-level procedures that must be there
   (stage 'ir (cons 'program (cons statics procs))
     (lambda (program) (append program (low-procedures-used (cddr program) low)))))

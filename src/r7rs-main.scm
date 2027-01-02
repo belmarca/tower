@@ -8,6 +8,7 @@
 ;;     tower-r7rs --debug-replay log
 ;;     tower-r7rs --repl [file ...]
 ;;     tower-r7rs --separate program.scm program
+;;     tower-r7rs --extension program.scm program.so
 ;;     tower-r7rs --to stage program.scm [-o file]
 ;;     tower-r7rs --cfg program.scm [procedure] [-o file.dot|file.html] [--all]
 ;;     tower-r7rs --compile-library library.c
@@ -20,6 +21,7 @@
 (hide-program)                          ; what follows; programs that we run use the above
 (include "prims.scm")
 (include "checks.scm")
+(include "target.scm")
 (include "declare.scm")
 (include "expand.scm")
 (include "arithmetic.scm")
@@ -32,6 +34,7 @@
 (include "clauses.scm")
 (include "lower.scm")
 (include "facts.scm")
+(include "thread.scm")
 (include "improve.scm")
 (include "inline.scm")
 (include "kinds.scm")
@@ -42,16 +45,20 @@
 (include "blocks.scm")
 (include "segments.scm")
 (include "cut.scm")
+(include "settle.scm")
 (include "segment-data.scm")
 (include "image.scm")
 (include "backend-c.scm")
 (include "direct.scm")
+(include "direct-c.scm")
 (include "counted.scm")
 (include "leaves.scm")
+(include "doubles.scm")
 (include "host-c.scm")
 (include "wasm.scm")
 (include "wasm-runtime.scm")
 (include "backend-wasm.scm")
+(include "direct-wasm.scm")
 (include "ir-check.scm")
 (include "ir-data.scm")
 (include "nodes.scm")
@@ -94,6 +101,7 @@
       (list (cons "--run" run)
             (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
+            (cons "--extension" (extension-maker compile-r7rs-extension r7:report))
             (cons "--to" (stage-writer compile-r7rs-separate r7:report))
             (cons "--cfg" (cfg-command (lambda (path) (set! mark-form mark-call-line) (compile-r7rs-separate path)) r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))

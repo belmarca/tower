@@ -85,7 +85,7 @@ sed 1d out | tr '\n' ' ' | grep -qF '(define (cube x) (* x (* x (* x 1)))) 125' 
 echo "(print (list-tail '(1 2 3) 2))" >direct.scm
 echo "(exact-numbers) (print (gcd 12 18))" >direct-exact.scm
 echo "(import (scheme base) (scheme write)) (write (assoc 2 '((1 . 2) (2 . 3))))" >direct-r7rs.scm
-for t in direct:list_tail direct-exact:_gcd direct-r7rs:r7__assoc; do
+for t in direct:list_tail direct-exact:_gcd direct-r7rs:r7__assoc__clause1; do
     "$tower" ${t%:*}.scm -o direct && ./direct >/dev/null && objdump -d direct |
         awk -v f="<f_${t#*:}>" '/^[0-9a-f]+ </ { main = $2 ~ "^<f__main" } main && $NF == f { found = 1 } END { exit !found }' ||
         fail "a direct call, ${t%:*}"

@@ -10,6 +10,7 @@
 ;;     (l (fix n))             the word of the fixnum n;  (l (raw high low)): two halves of 32 bits
 ;;     (d x)                   f64.const, x is a flonum
 ;;     (set x e)               local.set
+;;     (set-both x y e)        the two results of e: the first becomes x
 ;;     (if c (s ...) (s ...))  statements;  (choose type c a b): the same with a value
 ;;     (block l s ...) (loop l s ...) (br l) (br_table (l ...) l e)     l: any object, compared with eq?
 ;;     (call f e ...) (return_call f e ...)      f: a function, or the name of one
@@ -117,7 +118,7 @@
         (i32.eqz 69) (i32.eq 70) (i32.ne 71) (i32.lt_s 72) (i32.lt_u 73) (i32.gt_s 74) (i32.gt_u 75) (i32.le_s 76) (i32.le_u 77) (i32.ge_s 78) (i32.ge_u 79)
         (i64.eqz 80) (i64.eq 81) (i64.ne 82) (i64.lt_s 83) (i64.lt_u 84) (i64.gt_s 85) (i64.gt_u 86) (i64.le_s 87) (i64.le_u 88) (i64.ge_s 89) (i64.ge_u 90)
         (f64.eq 97) (f64.ne 98) (f64.lt 99) (f64.gt 100) (f64.le 101) (f64.ge 102)
-        (i32.add 106) (i32.sub 107) (i32.mul 108) (i32.div_u 110) (i32.and 113) (i32.or 114) (i32.xor 115) (i32.shl 116) (i32.shr_s 117) (i32.shr_u 118)
+        (i32.add 106) (i32.sub 107) (i32.mul 108) (i32.div_u 110) (i32.rem_u 112) (i32.and 113) (i32.or 114) (i32.xor 115) (i32.shl 116) (i32.shr_s 117) (i32.shr_u 118)
         (i64.clz 121) (i64.ctz 122) (i64.add 124) (i64.sub 125) (i64.mul 126) (i64.div_s 127) (i64.div_u 128) (i64.rem_s 129) (i64.rem_u 130)
         (i64.and 131) (i64.or 132) (i64.xor 133) (i64.shl 134) (i64.shr_s 135) (i64.shr_u 136) (i64.rotl 137) (i64.rotr 138)
         (f64.abs 153) (f64.neg 154) (f64.floor 156) (f64.sqrt 159) (f64.add 160) (f64.sub 161) (f64.mul 162) (f64.div 163)
@@ -156,6 +157,7 @@
     (case (car x)
       ((local.get) (wasm-byte! 32) (wasm-unsigned! (cadr x)))
       ((set) (wasm-asm (caddr x)) (wasm-byte! 33) (wasm-unsigned! (wasm-local-index (cadr x))))
+      ((set-both) (wasm-asm (cadddr x)) (for-each (lambda (y) (wasm-byte! 33) (wasm-unsigned! (wasm-local-index y))) (list (caddr x) (cadr x))))
       ((global.get) (wasm-byte! 35) (wasm-unsigned! (wasm-global-index (cadr x))))
       ((global.set) (wasm-asm (caddr x)) (wasm-byte! 36) (wasm-unsigned! (wasm-global-index (cadr x))))
       ((i) (wasm-byte! 65) (wasm-put-signed! wasm-asm-code (cadr x)))

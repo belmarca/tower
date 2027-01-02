@@ -788,7 +788,7 @@
   (define (rest? p) (if (pair? p) (rest? (cdr p)) (not (null? p))))
   (let ((d (and (split-body? body) (case-description body))))
     (and d
-         (let loop ((x body) (params (vector-ref d 1)))
+         (let loop ((x body) (params (clause-lists d)))
            (match x
              (('if _ ('call ('global g) . _) otherwise)
               (let ((l (and (global-procedure? (global-info g)) (loop otherwise (cdr params)))))

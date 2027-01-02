@@ -61,6 +61,23 @@ TOWER_CHECK_TYPES=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 #@ direct-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
+#@ direct-stopped
+# every nth test that can stop a direct function does: docs/DIRECT.md
+stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
+stopped 1
+#@ direct-stopped-often long
+stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/direct.scm"; }
+for n in 2 3 7 101; do stopped $n; done
+#@ doubles
+$limited "$root/tools/compile-and-run" "$here/doubles.scm"
+#@ doubles-checked long
+# blocks of 32768 bytes are too small for direct functions with doubles: they would never run (TRY_DIRECT_BOXING in runtime/c/vm.h)
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 20000
+#@ doubles-stopped
+OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072 -DSTOP_EVERY=3" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 2000
+#@ doubles-stopped-often long
+stopped() { OPTIONS=--whole TOWER_STOPS=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072 -DSTOP_EVERY=$1" OPT=-O0 $limited "$root/tools/compile-and-run" "$here/doubles.scm" 2000; }
+for n in 1 2 7 101; do stopped $n; done
 #@ leaves
 $limited "$root/tools/compile-and-run" "$here/leaves.scm"
 #@ leaves-checked long
@@ -87,6 +104,9 @@ $limited "$root/tools/compile-and-run" "$here/lists.scm" 20000
 for cores in 1 3 16; do
     CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 TOWER_CORES=$cores $limited "$root/tools/compile-and-run" "$here/lists.scm" 2000
 done
+#@ still
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 "$root/bin/tower" --whole "$here/still.scm" -o "$tmp/still"
+for cores in 1 4; do TOWER_CORES=$cores $limited "$tmp/still" 1500; done
 #@ slow-arithmetic-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
 #@ lazy-tests-checked
@@ -147,6 +167,7 @@ echo '(display "never")' >"$tmp/simple.scm"
 grep "^error: there is no C compiler: no-such-cc cannot be found" "$tmp/message"
 #@ segments
 # --to segments: a loop that calls something goes round in the segment behind the call, which finds f where it was
+# (`there'). Each test of an operation is a form of its own, and made once: %car needs none after that of %cdr
 cat >"$tmp/sum-of.scm" <<'END'
 (define (sum-of f l) (let loop ((l l) (sum 0)) (if (null? l) sum (loop (cdr l) (%fx+ sum (f (car l)))))))
 (define fs (list vector-length car))
@@ -155,13 +176,17 @@ END
 "$root/bin/tower" --core --to segments "$tmp/sum-of.scm" | sed -n '/^(segments sum-of/,$p' | sed 's/\.[0-9][0-9]*//g' >"$tmp/segments"
 cmp "$tmp/segments" - <<'END'
 (segments sum-of
-  ((start entry) (f l) (frame) (space 0) (loop loop (l sum) (l '0) (if (null? l) (return sum) (let .t (cdr l) (let .t (%car l) (call .v f (.t) r1 (frame sum .t f))))) (no-test) ()))
-  ((r1 return) (.v) (frame sum .t f) (credit 1) (let .t (%fx+ sum .v) (goto loop .t .t)) (copy loop (l sum) (no-test) (if (null? l) (return sum) (let .t (cdr l) (let .t (%car l) (call .v f (.t) r1 (frame sum .t f))))))))
+  ((start entry) (f l) (frame) (space 0) (loop loop (l sum) (l '0) (if (null? l) (return sum) (do (%check ((pair? l)) cdr l #f) (let .t (%cdr l) (let .t (%car l) (call .v f (.t) r1 (frame sum .t f)))))) (no-test) ()))
+  ((r1 return) (.v) (frame sum .t f) (credit 1) (let .t (%fx+ sum .v) (goto loop .t .t)) (copy loop (l sum) (no-test) (if (null? l) (return sum) (do (%check ((pair? l)) cdr l #f) (let .t (%cdr l) (let .t (%car l) (call .v (unchecked f) (.t) r1 (frame sum .t (there f))))))))))
 END
 #@ ir-again-compiler long
 # The compiler itself, 7 s. What it has and the others have not: more of the same kinds
 again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }
 again tower-compiler "$root/src/main.scm"
+#@ raw-fields
+"$here/raw-fields.sh" "$root/bin/tower"
+#@ tables
+"$here/tables.sh" "$root/bin/tower"
 #@ records
 python "$here/records.py"
 #@ checks
@@ -194,5 +219,9 @@ python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --control --first 0 --count 100 
 TOWER_CHECK_TYPES=1 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
 #@ fuzz-direct-gc long
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
+#@ fuzz-direct-stops long
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 5000 --count 60 --batch 30 --jobs "$JOBS" --modes stops-1,stops-3
+#@ fuzz-direct-wide long
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 10000 --count 60 --batch 30 --jobs "$JOBS" --modes wide,wide-stops-1,wide-stops-3
 #@ unsafe long
 python "$here/fuzz/unsafe.py" --first 1000 --count 200

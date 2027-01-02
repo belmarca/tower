@@ -32,6 +32,7 @@
   (macro-type-fixnum 0) (macro-max-fixnum32 536870911) (|##greatest-fixnum| |##max-fixnum|))
 (define (|##subtype| x)
   (cond ((|##structure?| x) 4) ((vector? x) 0) ((string? x) 19) ((symbol? x) 8) ((keyword? x) 9) ((procedure? x) 14) ((or (box? x) (|##values?| x)) 5) ((bytevector? x) 21) ((f64vector? x) 29)
+        ((numbers? x) (cdr (assq (numbers-type x) '((s8 . 20) (s16 . 22) (u16 . 23) (s32 . 24) (u32 . 25) (f32 . 26) (s64 . 27) (u64 . 28)))))
         ((number? x) (cond ((not (real? x)) 3) ((inexact? x) 30) ((integer? x) 31) (else 2))) ((promise? x) 12) ((continuation? x) 11) ((pair? x) 1) (else 18)))
 (define (|##closure?| x) #t)
 (define (flonum? x) (and (real? x) (inexact? x)))
@@ -84,8 +85,9 @@
 (define (|##values->list| x) (|##vector->list| x))
 (define (|##structure-type-set!| x type) (|##vector-set!| x 0 type))
 (define (|##f64vector-ref| v i) (f64vector-ref v i))
-(define (|##vector-cas!| v i new old)     ; the threads of Tower take turns, but not here
-  (let ((x (|##vector-ref| v i))) (if (eq? x old) (|##vector-set!| v i new)) x))
+(define (|##vector-cas!| v i new old)     ; in one step, for all processors: Gerbil's spin locks are made of it. The value is what was there
+  (if (%record-word-cas! v i old new) old
+      (let ((x (|##vector-ref| v i))) (if (eq? x old) (|##vector-cas!| v i new old) x))))
 (define (|##force-out-of-line| p) (force p))
 (define (|##dynamic-wind| before during after) (dynamic-wind before during after))
 (define (|##call-with-current-continuation| f) (call/cc f))
@@ -114,16 +116,15 @@
 (define (macro-current-thread) (current-thread))
 (define (macro-thread-end-condvar t) #t)
 ;; A condition variable: who waits gives up its turn and looks again, as programs must be ready to do anyway.
-(define-own-structure macro-type-condvar (new-condition-variable name) condition-variable? (1 condition-variable-name set-condition-variable-name!))
-(define (make-condition-variable . name) (new-condition-variable (if (pair? name) (car name) #f)))
-(define (condition-variable-broadcast! c) #f)
-(define (thread-group? x) #f)
+(define-own-structure macro-type-condvar (new-condition-variable name of) condition-variable? (1 condition-variable-name set-condition-variable-name!) (2 condition-variable-of set-condition-variable-of!))
+(define (make-condition-variable . name) (new-condition-variable (if (pair? name) (car name) #f) (s18:make-condition-variable)))
+(define (condition-variable-broadcast! c) (s18:condition-variable-broadcast! (condition-variable-of c)))
 (define (actor-thread? x) (and (thread? x) (thread-actor x) #t))
 (define (actor-thread-state t) (vector-ref (thread-actor t) 0))
 (define (actor-thread-state-set! t x) (vector-set! (thread-actor t) 0 x))
 (define (actor-thread-locals t) (vector-ref (thread-actor t) 1))
 (define (actor-thread-locals-set! t x) (vector-set! (thread-actor t) 1 x))
-(define (construct-actor-thread state locals) (new-thread #f #f 'primordial #f (vector state locals)))
+(define (construct-actor-thread state locals) (new-thread #f #f (quote primordial) #f (vector state locals) #f))
 
 ;; ---- Gambit's take any number of arguments; two are the usual case. What is above and in the other files calls those that take two.
 (define-syntax define-tests-of-many

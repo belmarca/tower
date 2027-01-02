@@ -25,6 +25,8 @@
        '(10 3.5 1.5 (1.5 2.5) trapped))
 (check 'field-fixnum (+ 1 (sample-tag always)) 8)
 (check 'field-swapped (list (swap-tag! always (sample-tag always) 'new) (sample-tag always)) '(#t new))
+(define (swap-quietly! s old new) (%record-cas! s 3 old new) s)      ; nobody asks if it did: it must do it all the same
+(check 'field-swapped-quietly (sample-tag (swap-quietly! (make-sample 1. 2. 'old) 'old 'new)) 'new)
 ;; The type of a record is known after a join and around a loop, and not if one way differs.
 (define-record cell-pair left right)
 (define (either n) (let ((c (if (< n 5) (make-cell-pair n 1) (make-cell-pair 1 n)))) (set-cell-pair-left! c 3) c))

@@ -21,7 +21,7 @@
 (define (|##memq| x l) (memq x l))
 (define (|##eqv?| a b) (eqv? a b))
 (define-same (|##list| list) (|##append| append) (|##vector| vector))
-(define (|##make-vector| n x) (make-vector n x))
+(define |##make-vector| (case-lambda ((n) (make-vector n 0)) ((n x) (make-vector n x))))
 (define (no-vector? x) #f)                ; s8vector? and other types that Tower does not have
 (define (u8vector? x) (bytevector? x))
 (define (u8vector-length x) (bytevector-length x))
@@ -65,7 +65,7 @@
 (define (|##absent-object|) absent)
 (define script-marker (make-special "#!script"))
 (define (|##script-marker|) script-marker)
-(define-record-type box (box value) box? (value unbox set-box!))
+(define-record-type box-type (box value) box? (value unbox set-box!))
 
 
 ;; ---- Symbols and keywords
@@ -94,13 +94,34 @@
 (define (gensym . prefix)
   (set! gensym-count (+ gensym-count 1))
   (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string gensym-count))))
-(define (symbol-hash s) (hash-of-bytes (symbol-name s)))
+;; Gerbil's tables ask for it again and again; so the last symbol with this hash of ours is kept, and its hash in Gambit. One pair, so that threads see both.
+(define known-hashes (make-vector 4096 '(#f . #f)))
+(define (symbol-hash s)
+  (let* ((i (|##fxand| (tower:symbol-hash s) 4095)) (known (vector-ref known-hashes i)))
+    (if (eq? (|##car| known) s) (|##cdr| known)
+        (let ((h (hash-of-bytes (symbol-name s)))) (vector-set! known-hashes i (cons s h)) h))))
+(define known-strings (make-vector 4096 '(#f . #f)))
+(define (symbol->string s)               ; the same string each time, as in Gambit
+  (if (not (symbol? s)) (r7:symbol->string s)
+      (let* ((i (|##fxand| (tower:symbol-hash s) 4095)) (known (vector-ref known-strings i)))
+        (if (eq? (|##car| known) s) (|##cdr| known)
+            (let ((string (r7:symbol->string s))) (vector-set! known-strings i (cons s string)) string)))))
 (define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))
 (define (equal?-hash x) (hash x))
 
 ;; ---- Structures. The type of types is its own type.
-(define (|##structure| type . fields) (apply %record type fields))
+(define |##structure|                    ; without a list, up to 8 fields
+  (case-lambda
+    ((t a) (%record t a))
+    ((t a b) (%record t a b))
+    ((t a b c) (%record t a b c))
+    ((t a b c d) (%record t a b c d))
+    ((t a b c d e) (%record t a b c d e))
+    ((t a b c d e f) (%record t a b c d e f))
+    ((t a b c d e f g) (%record t a b c d e f g))
+    ((t a b c d e f g h) (%record t a b c d e f g h))
+    ((type . fields) (apply %record type fields))))
 (define |##type-type| (%record #f '|##type-5| 'type 8 #f '#(id 1 #f name 5 #f flags 5 #f super 5 #f fields 5 #f)))
 (|##vector-set!| |##type-type| 0 |##type-type|)
 (define (|##type-id| t) (|##vector-ref| t 1))
@@ -121,9 +142,13 @@
 (define (|##structure-copy| x)
   (let* ((n (count-words x)) (s (%make-record (|##vector-ref| x 0) (- n 1))))
     (let loop ((i 1)) (if (< i n) (begin (|##vector-set!| s i (|##vector-ref| x i)) (loop (+ i 1))) s))))
-(define (|##structure-instance-of?| x id) (and (|##structure?| x) (below? (|##vector-ref| x 0) id)))
-(define (below? t id) (cond ((eq? (|##type-id| t) id) #t) ((|##type-super| t) => (lambda (t) (below? t id))) (else #f)))
-(define (|##structure-direct-instance-of?| x id) (and (|##structure?| x) (eq? (|##type-id| (|##vector-ref| x 0)) id)))
+;; Is x of the type that has this name? Nearly always it is, so the names are compared first. In a descriptor of Tower's the name of the record is at the same place;
+;; none is called like a type of Gerbil's (mop.ss#object::t). But what comes behind it is something else, so only a type of Gambit's is asked for the one above it.
+(define-syntax type-of-record (syntax-rules () ((_ x) (|##vector-ref| x 0))))       ; a record; or #f, if x is a descriptor of ours
+(define (|##structure-instance-of?| x id)
+  (and (tower:record? x) (let ((t (type-of-record x))) (and t (or (eq? (|##type-id| t) id) (and (|##vector-ref| t 0) (above? t id)))))))
+(define (above? t id) (let ((t (|##type-super| t))) (and t (or (eq? (|##type-id| t) id) (above? t id)))))
+(define (|##structure-direct-instance-of?| x id) (and (tower:record? x) (let ((t (type-of-record x))) (and t (eq? (|##type-id| t) id)))))
 (define (|##type?| x) (|##structure-instance-of?| x (|##type-id| |##type-type|)))
 (define (|##unchecked-structure-ref| x i type who) (|##vector-ref| x i))
 (define (|##unchecked-structure-set!| x v i type who) (|##vector-set!| x i v))
@@ -149,7 +174,13 @@
 (define (|##vector->list| x)
   (let loop ((i (- (count-words x) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (|##vector-ref| x i) l)))))
 (define (call-with-values producer consumer)
-  (let ((x (producer))) (if (|##values?| x) (apply consumer (|##vector->list| x)) (consumer x))))
+  (let ((x (producer)))
+    (if (|##values?| x)
+        (case (count-words x)            ; without a list, nearly always
+          ((2) (consumer (|##vector-ref| x 0) (|##vector-ref| x 1)))
+          ((3) (consumer (|##vector-ref| x 0) (|##vector-ref| x 1) (|##vector-ref| x 2)))
+          (else (apply consumer (|##vector->list| x))))
+        (consumer x))))
 
 ;; ---- Equality: structures, too, by their fields, unless their type says that they are only equal to themselves. Bit 0 of the flags: opaque;
 ;; bit 2 of those of a field: it does not count. Structures refer to each other in circles, and share parts. So, as Tower's own `equal?' does, we count

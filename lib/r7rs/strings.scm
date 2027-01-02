@@ -60,6 +60,9 @@
 
 ;; See utf-8.scm. What it gets is a copy, which it returns if there is nothing to convert.
 (define (utf8->text bytes) (%utf8-range->text bytes 0 (string-length bytes)))
+;; The strings of a program: #(name bytes name bytes ...), from `texts-together' in src/optimize.scm.
+(define (%define-texts! v)
+  (do ((i 0 (+ i 2))) ((= i (vector-length v))) (%set-variable! (vector-ref v i) (utf8->text (vector-ref v (+ i 1))))))
 (define (%bytes->text bytes) (make-text (%utf8->chars bytes)))    ; if nobody else has these bytes
 (define (text->utf8 t) (%utf8 t 'string->utf8))
 (define (%utf8 t who) (let ((chars (%chars t who))) (%chars-range->utf8 chars 0 (%chars-length chars))))

@@ -43,7 +43,7 @@
       (generate-c program port)
       (close-output-port port)
       (write-file (string-append path ".leaves")     ; for `program-linker'
-                  (with-output-to-string (lambda () (write (leaves-for-programs (remove low? (cddr program))))))))))
+                  (with-output-to-string (lambda () (write (functions-for-programs (remove low? (cddr program))))))))))
 
 ;; --to STAGE program.scm [-o file]: what there is after this stage of `stage' in src/compile.scm, without the library: as the executable gets it.
 (define (stage-writer compile-program report)
@@ -56,13 +56,16 @@
         (if (not (eq? name 'segments)) (write-data (stage->data name x) port)
             (begin
               (set! cut-done (lambda (label segments) (write-segments label segments port) segments))
-              (generate-c x (open-output-string) '())))
+              (if (target-is? 'host-bodies 'text) (generate-c x (open-output-string) '()) (write-for-target x (open-output-string)))))
         (close-output-port port)
         (exit 0)))
     (if (not (and name path (or file (null? (cdr arguments))))) (begin (write-string "usage: --to core|optimized|lowered|ir|segments program.scm [-o file]\n" stderr) (exit 64)))
     (set! for-executable? #t)
     (set! stage (lambda (s x rest) (if (and (eq? s name) (not (eq? s 'ir))) (write-and-exit x) (rest x))))
     (write-and-exit (compile path compile-program report))))
+
+(define (write-for-target program port)          ; for the target
+  (case (target-name) ((wasm) (wasm-generate program port)) (else (generate-c program port))))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
@@ -79,7 +82,7 @@
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (cond (ir? (write-ir program port))
                    (wasm? (wasm-generate program port) (or-exit report (lambda () (js-write-file output))))
-                   (else (generate-c program port)))
+                   (else (write-for-target program port)))
              (close-output-port port)))
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
@@ -89,7 +92,7 @@
            (before-command)
            (if (string=? (car l) "--debug") (set! always-safe? #t))
            ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
-          ((string=? (car l) "--wasm") (set! wasm? #t) (set! host-target 'wasm) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--wasm") (set! target wasm-target) (set! wasm? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
           ((string=? (car l) "--steps") (set! steps? #t) (set! always-safe? #t) (for-each (lambda (p) (apply add-runtime-procedure! p)) step-procedures)
            (loop (cdr l) input output ir?))

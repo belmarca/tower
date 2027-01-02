@@ -458,6 +458,34 @@ Before building more passes for the IR, we have counted what they could remove: 
 
 So common subexpressions, escape analysis and further implied tests are not worth a pass now. Without what gcc finds, that is less than 1% of the operations and tests; of the allocations 1% and 3%. These are places in the code, not how often they are executed.
 
+## Procedures with any number of arguments (29 December)
+
+    (define (add a . l) (if (null? l) a (apply add (+ a (car l)) (cdr l))))
+    (add x 1 2)
+
+A benchmark of Gerbil, `ray`, was 2.8 times slower than with Gambit since `(##fl+ a b c)` made a list, which `apply` took apart again. But whoever compiles `(add x 1 2)` knows
+that there are three arguments. So a global procedure with a rest parameter gets a clause for each number of arguments (up to 6) where the list is not needed: `computed-clauses` in
+src/expand.scm, with `clauses-for` in src/clauses.scm, which did this for local procedures and the clauses of `case-lambda`. New is that the list may also be handed on: if its elements are known,
+`(apply f x l)` is the call `(f x element ...)`. Here the clauses are `(a)`, `(a b)`, `(a b c)` ..., each calls the one before it, and what is left of `(add x 1 2)` is two additions.
+
+| ns for a call, the same machine | before | after |
+|:--|--:|--:|
+| `(add x 1 2)` | 14.8 | 0.4 |
+| `(sum x 1 2)`, a `case-lambda` whose last clause is `((a b . l) (apply sum (+ a b) l))` | 5.6 | 0.4 |
+| `(opt x 1)`: `(define (opt a . b) (let ((b (if (pair? b) (car b) 10))) (+ a b)))` | 1.0 | 0.4 |
+| `(biggest x 1 2)`, which loops over its list: as before | 2.7 | 2.7 |
+
+The procedure as it was written stays, for all other calls; messages and `procedure-parameters` show only that. The copies have at most 100 operations together; the C of the compiler
+grows by 0.4% (with 200: 3%). (One thing was overlooked until 30 December: in the core `(exit 1)` then calls `exit:clause2`, and the analysis of types knew only by the name `exit` that it does not return. So
+`(if (flonum? x) x (exit 1))` could be anything, and fields of records that hold only such values were no longer raw doubles. `never-returns?` in src/places.scm.) If the list is wanted for one argument already, there are no clauses. `tower --to core` shows the clauses.
+
+## Types of records come first (30 December)
+
+After `(define table (make-table read-it))`, all that `read-it` mentions and that is defined later may be read too early, as far as the compiler can tell. Such a variable is read and tested each time, and what a
+test of a type has told is forgotten, as the variable with the type could change. But the type of a record is made of constants, and its constructor, predicate and accessors depend on nothing but the type. The program
+defines them first now (`types-first` in src/optimize.scm). In a small example, eleven tests of a type became one. It was found in our reader for Gerbil, which tested its port seven times for each character. ecraven's programs have
+no such definitions, and nine of them take the same time as before.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a

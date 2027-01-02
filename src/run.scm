@@ -465,13 +465,26 @@
                 (link-kept (exact?) (map unit-path units))
                 (or-exit report (lambda () (make-executable shell program units (exact?) (car arguments) (parts-directory path ".main"))))))))))
 
+;; ---- tower --extension program.scm -o program.so -------------------------------------------------------
+
+;; Code to be loaded by a program that runs already: docs/EXTENSIONS.md
+(define (extension-maker compile-program report)
+  (lambda (path arguments)
+    (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (exit 65)))
+    (set! main-directory (directory-of path))
+    (let ((program (compile path compile-program report)))
+      (with-temporary-directory
+       (lambda (directory)
+         (or-exit report (lambda () (shared-object program (used-units) directory "extension" shell (shared-parts-directory))))
+         (shell "cp " (quoted (string-append directory "extension.so")) " " (quoted (car arguments))))))))
+
 ;; The steps of that. shell: runs a command, and does not return if it fails.
 (define (library-archive exact?)
   (string-append "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "))
 (define (main-object shell program units exact? directory file kept)
   (define leaves (string-append directory file ".leaves"))
   (shell (library-archive exact?) "cp \"$library.leaves\" " (quoted leaves))
-  (set! library-leaves (car (read-from-string (read-file leaves))))
+  (set! library-functions (car (read-from-string (read-file leaves))))
   (shell "rm " (quoted leaves))
   (write-c program (string-append directory file ".c") (map unit-name units))
   (compile-object directory file shell kept #t))

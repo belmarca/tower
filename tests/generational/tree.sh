@@ -17,6 +17,8 @@ touch -r runtime/c/word.h "$tree/runtime/c/word.h"
 sed -i 's|\.tower/stack|.tower/generational/stack|' "$tree/docs/TUTORIAL.md"       # where compiled modules are
 for f in seed version about stage2.c r7rs.c; do cp -p "build/$f" "$tree/build/$f"; done
 for f in compiler r7rs; do cp -p "build/tower-$f-generational" "$tree/build/tower-$f"; done
+# With the object files, or else each bin/tower there would make them and the archive again, while others use it
+cp -p build/*.generational.o "$tree/build/"
 for f in runtime runtime-generational; do cp -p build/runtime-generational.a "$tree/build/$f.a"; done
 # The library is compiled now, so that no test finds the message about it in the output of its program
 echo '(import (scheme base) (scheme write)) (display 1)' >"$tree/build/first.scm"; echo '(print 1)' >"$tree/build/core.scm"

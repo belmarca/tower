@@ -66,6 +66,7 @@
     (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
     (%flonum 1 flo pure alloc)           ; UNCHECKED: a flonum, as a double
     (%promised-flonum 1 flo pure alloc)  ; the same, when the program says so: src/declare.scm
+    (%any-order 1 flo pure alloc)        ; the same: a sum or product that may be computed in any order, says the program
     (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
     (%fl<= 2 bool test pure) (%fl>= 2 bool test pure) (%root? 2 bool test pure)
@@ -92,7 +93,7 @@
     (f64vector? 1 bool test pure) (f64vector-length 1 fix fails) (%f64vector-length 1 fix pure)
     (f64vector-ref 2 flo fails alloc) (%f64vector-ref 2 flo fails alloc) (%f64-element 2 flo pure alloc)
     (f64vector-set! 3 none) (%f64vector-store! 3 none) (%f64vector-set! 3 none) (%set-f64-element! 3 none)      ; but for the first, of flonums
-    (symbol-value 1 any fails) (set-symbol-value! 2 none) (symbol-bound? 1 bool test fails)
+    (symbol-value 1 any fails) (set-symbol-value! 2 none) (%set-variable! 2 none) (symbol-bound? 1 bool test fails)
     (symbol-name 1 string fails) (symbol-hash 1 fix fails)
     (%record #f record pure alloc) (%record? 2 bool test pure)
     (%record-ref 2 any pure) (%record-set! 3 none)
@@ -100,7 +101,7 @@
     ;; Raw doubles in records; only src/places.scm makes the first and the last. (%record-with-flonums 'n type word ... flonum ...)
     (%record-with-flonums #f record pure alloc) (%record-ref-flonum 2 flo pure alloc) (%record-set-flonum! 3 none)
     (void 0 any pure) (eof-object 0 any pure)
-    (%dynamic 0 any fails) (%set-dynamic! 1 none)
+    (%dynamic 0 any fails) (%set-dynamic! 1 none) (%dynamic-binding 1 any fails)     ; the innermost pair with this key in (%dynamic), or #f
     (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
     (%line 1 none)                       ; the call that follows is here: see src/expand.scm
     (%unchecked 0 none) (%inlining 1 none)       ; marks: see src/declare.scm

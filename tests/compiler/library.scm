@@ -103,13 +103,13 @@
 
 ;; ---- From no source
 (define f (new-variable 'f))
-(define status (new-variable 'status))
+(define leave (new-variable 'exit))
 (define by-hand
   (make-program 'ir
     (list (make-ir-procedure '%main '() #f 0
             (make-ir-let f (make-ir-global (library-global '(scheme write) 'write))
               (make-ir-call #f f (list ''42)
-                (make-ir-let status (make-ir-operation 'cons ''0 ''()) (make-ir-tail-call (make-ir-known 'exit) (list status)))))))))
+                (make-ir-let leave (make-ir-global 'exit) (make-ir-tail-call leave (list ''0)))))))))
 (compile-file by-hand (in "by-hand"))
 (test-start "this program, after ir: IR error: %main: it has clauses"
             (message-of (c (make-program 'ir (list (make-ir-procedure '%main '() #f 0 (make-ir-tail-call (make-ir-known (library-global '(scheme write) 'write)) (list ''42))))))))

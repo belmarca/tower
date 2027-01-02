@@ -91,7 +91,7 @@
 ;; Write n bytes of s from i on: the system may take them in several bites.
 (define (%write-all port s i n)
   (when (> n 0)
-    (if (%js-may-suspend?) (wait-for-output (output-port-fd port)))
+    (if (%js-may-suspend?) (%wait-for (output-port-fd port) #t #f))
     (let ((written (%write (output-port-fd port) s i n)))
       (if (> written 0)
           (%write-all port s (+ i written) (- n written))

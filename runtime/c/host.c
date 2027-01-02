@@ -248,7 +248,11 @@ void host_watch(word ports)
     for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) {
         struct sigaction action = { .sa_sigaction = crashed, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND }, before;
         /* Leave those alone that somebody else cares about, such as a sanitizer. */
-        if (!sigaction(signals[i], NULL, &before) && before.sa_handler == SIG_DFL) sigaction(signals[i], &action, NULL);
+        if (sigaction(signals[i], NULL, &before)) continue;
+        if (before.sa_handler == SIG_DFL) sigaction(signals[i], &action, NULL);
+#ifndef GENERATIONAL
+        else if (before.sa_sigaction == written_to && segv_action.sa_handler == SIG_DFL) segv_action = action;      /* there was a collection already */
+#endif
     }
 }
 

@@ -21,6 +21,10 @@
 (define (counter start) (let ((sum start)) (lambda (n x) (let loop ((i 0)) (if (< i n) (begin (set! sum (+ sum x)) (loop (+ i 1))) (list sum start x))))))
 ;; Doubles that change, and one that does not.
 (define (doubles n step) (let ((step (* 1.0 step)) (half (/ step 2.0))) (let loop ((i 0) (s 0.0) (p 1.0)) (if (= i n) (list s p half) (loop (+ i 1) (+ s step) (- p))))))
+;; Captured variables that are used only behind a loop, with no call in between: a segment that goes on in the loop must load them again.
+(define (captured x step)
+  (let ((half (/ step 2.0)))
+    (lambda (l) (let ((m (map (lambda (e) (cons e e)) (reverse l)))) (list x (* half 2.0) (car (car m)) (length m))))))
 ;; Behind calls: what they find in their frame stays there, but for what a loop changes.
 (define (behind n a b)
   (let* ((c (opaque (list a))) (d (opaque (list b))))
@@ -50,6 +54,8 @@
     (check 'pairs-all (every (lambda (y) (or (eq? y x) (eq? y round))) (cadddr p)) #t))
   (let ((c (counter round))) (c n 1) (check 'counter (c n 2) (list (+ round (* 3 n)) round 2)))
   (check 'doubles (doubles n 3) (list (* 3.0 n) (if (even? n) 1.0 -1.0) 1.5))
+  (let ((f (opaque (captured x (* 1.0 n)))) (l (iota n)))  ; often enough that the heap is full during the loop, at least once
+    (let again ((k 0)) (if (< k 30) (begin (check 'captured (f l) (list x (* 1.0 n) (- n 1) n)) (again (+ k 1))))))
   (check 'behind (behind n x round) (let ((s (triangle n))) (list x round (list x) (list round) (list s x) n s x round (list x) (list round))))
   (check 'nested (nested n (lambda (i) (if (< i 0) x 1))) (let loop ((i 0) (s 0)) (if (= i n) s (loop (+ i 1) (+ s (let ((k (remainder i 7))) (if (> k 5) (- k 5) (- 5 k))))))))
   (check 'nested-tight (nested-tight n x) (list x (* n 191)))

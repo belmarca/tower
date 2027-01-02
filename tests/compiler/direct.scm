@@ -56,6 +56,18 @@
 (define (nodes t) (if (pair? t) (+ 1 (nodes (car t)) (nodes (cdr t))) 0))
 (define (check-trees d times) (if (> times 0) (begin (check 'tree (nodes (make-tree d)) (- (shift-left 1 d) 1)) (check-trees d (- times 1)))))
 
+;; What is written behind the last way into a join must not be the code for stopping: there the effect was made twice.
+(define counted (vector 0))
+(define (count-nested l n)
+  (if (pair? l)
+      (let ((x (if (eq? n 'a) 0
+                   (let ((v (vector-ref (car (count-nested (cdr l) n)) 0)))
+                     (vector-set! counted 0 (+ 1 (vector-ref counted 0)))
+                     v))))
+        (cons (vector x n) (count-nested (cdr l) x)))
+      (cons (vector n) l)))
+(check 'join (list (length (count-nested (count-up 4) 7)) (vector-ref counted 0)) '(5 15))
+
 ;; ---- Effects must happen once. A flonum in the vector stops the function between two of them.
 (define (increase! v i)
   (if (< i (vector-length v))
@@ -121,6 +133,13 @@
 (define (sum-wide t)
   (if (pair? t) (+ (sum-wide (car t)) (sum-wide (cdr t))) (+ (vector-ref t 0) (vector-ref t 1099))))
 
+;; A double that is there between an effect and what may stop behind it: found by the fuzzer (--direct, number 1148), the compiler gave up here.
+(define place (vector 0 0 0))
+(define (doubles-behind-effects n a b)
+  (if (< n 1) (let ((x 1e300)) (if (pair? x) (car x) x))
+      (- (doubles-behind-effects (- n 1) (* (let ((x (doubles-behind-effects (- n 2) b a))) (vector-set! place 1 x) (- 10 .5)) 1) (let ((x (+ (+ n a) 1))) (if (pair? x) (car x) x)))
+         (let ((x (+ n b))) (if (pair? x) (car x) x)))))
+
 ;; ---- Threads: a long computation lets others run; so does a loop that calls
 (define (count-calls n) (if (= n 0) 1 (+ (count-calls (- n 1)) (count-calls (- n 1)))))
 (define flag (vector #f))
@@ -139,9 +158,19 @@
     (check 'parallel (map thread-join (map (lambda (i) (spawn (lambda () (check-trees 12 5) (sum 3000 i)))) (iota 20)))
            (map (lambda (i) (+ (total 3000) i)) (iota 20)))))
 
+;; A function that is split: its rest gets a double that its head has computed. This was once passed as an integer in C.
+(define (double-for-rest x n)
+  (let ((y (* x 2.)))
+    (if (fixnum? x) (- y 100.) (if (= n 0) y (+ (double-for-rest y (- n 1)) (double-for-rest (- x 1.) (- n 1)))))))
+(define (double-in-closure k)
+  (define (h x n) (let ((y (* x 1.5))) (if (= n 0) (+ y k) (begin (h y (- n 1)) (h (- y 1.) (- n 1))))))
+  h)
+
 (for-each (lambda (n) (check-sums n) (check-lists n) (check-effects n)) '(1 10 500 1000 5000))
 (let ((n (size-argument 200000))) (check-sums n) (check-lists n) (check-effects n))
 (check-trees 16 10)
+(check 'double-for-rest (list (double-for-rest 1. 3) (double-for-rest 1 3) ((double-in-closure 10.) 1. 4)) '(16. -98. 5.40625))
+(check 'doubles-behind-effects (doubles-behind-effects 5 1e300 2) -7.)
 (check 'wide (sum-wide (wide-tree 8 1)) 2560)
 (check-threads 26)
 (display (if (= failures 0) "direct: all good" "direct: FAILURES"))

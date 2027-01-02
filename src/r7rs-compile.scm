@@ -4,12 +4,13 @@
 ;; static data. They become global variables, set when the program starts.
 (define literal-items '())
 (define literal-count 0)
+(define literal-prefix "literal:")
 
 (set! literal
   (lambda (x)
     (if (and (not (circular? x)) (not (and %labels-read? (%find-labels x #t -1))) (static? x)) ; 2.4: what #0# stands for is the same object
         (list 'quote x)
-        (let ((name (string->symbol (string-append "literal:" (number->string literal-count)))))
+        (let ((name (string->symbol (string-append literal-prefix (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
           (note-symbol! name)
           (set-symbol-value! name x)     ; for libraries that run while we expand
@@ -98,6 +99,19 @@
     (lambda (library literals program exported)
       (note-library-symbols! library)
       (stage 'core (append literals program) (lambda (program) (compile-module library (then-exit (set-uncaught program))))))))
+;; tower --extension: code that a running program loads. The libraries which it imports are in that program already, with all their state: for us they are what the
+;; standard library is, something to check calls and to inline. And a name that is not defined here is a variable of the program, as for `eval'.
+(define extension? #f)
+(define (compile-r7rs-extension path)
+  (set! extension? #t)
+  (set! literal-prefix (string-append "literal:" (hash-name (string-append path (read-file path))) ":"))      ; the program has its own
+  (set! warn-unbound (lambda (symbol where) (void)))
+  (expand-r7rs-file path #f
+    (lambda (library literals program exported)
+      (define assigned (filter (lambda (name) (string-prefix? "main:" (symbol-name name)))
+                               (remove (lambda (name) (memq name (defined-names program))) (delete-duplicates (assigned-names program)))))
+      (set! kept-names (defined-names program))                                         ; other extensions, and `eval', may ask for them
+      (compile-module library (append (if (null? assigned) '() `((call (global %check-assigned) (quote ,assigned)))) literals program)))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
   (compile-library-items (r7rs-library (expand-library #t))))
@@ -145,7 +159,7 @@
   (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator)
   (provide-compiler!))
 (define evaluator                        ; the procedures of lib/r7rs/environments.scm
-  (list (cons 'r7:eval r7:eval) (cons 'r7:load r7:load) (cons 'r7:environment r7:environment)
+  (list (cons 'r7:eval r7:eval) (cons 'r7:load r7:load) (cons 'r7:environment r7:environment) (cons '%check-assigned %check-assigned)
         (cons 'r7:interaction-environment r7:interaction-environment) (cons '%note-program! %note-program!)
         (cons 'r7:null-environment r7:null-environment)
         (cons 'r7:scheme-report-environment r7:scheme-report-environment)))
@@ -172,17 +186,17 @@
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main)) (evaluates? (uses-eval? items))
+      (let* ((items (expand-program forms main)) (evaluates? (and (not extension?) (uses-eval? items)))
              (eval-items (if (and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program) '())))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
         (when (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'used) (set! makes-complex? #t))
         (note-program! main (append library-items items))
-        (set! optional-names (if evaluates? '() (defined-names theirs)))
+        (set! optional-names (append (defined-names literal-items) (if evaluates? '() (defined-names theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
-        (f library
+        (f (if extension? (append library theirs) library)
            (reverse literal-items)
            (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
-                   (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '()) (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
+                   (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '()) (if evaluates? (list (what-we-contain forms items theirs main)) '()) (if extension? '() theirs) (split-clauses (at-run-time items)))
            (if (null? eval-items) '() (append kept-names (standard-globals))))))))
 
 ;; For `eval', an expression that tells it what the program consists of: its libraries that did not come with the compiler's own, what it
@@ -268,13 +282,15 @@
 
 ;; All the globals that code made at run time by `eval` may refer to.
 (define (standard-globals)
-  (append r7rs-internal-names
+  (append r7rs-internal-names (delete-duplicates names-of-core)
           (map cdr r7rs-binary-versions) (map cadr exact-operations) '(r7:sqrt r7:inexact)
+          (map car (filter fixed-wrapper? primitive-list))      ; libraries of the program may export these: lib/eval.scm calls what it has no code for
           (delete-duplicates
-           (append-map (lambda (l)
+           (append-map (lambda (name)
                          (append-map (lambda (e) (if (pair? (cdr e)) (list (cddr e)) '()))
-                                     (table-ref library-exports (car l) '())))
-                       (built-in-libraries)))))
+                                     (table-ref library-exports name '())))
+                       (append (map car (built-in-libraries))
+                               (table-keys library-forms))))))      ; these may export what is not theirs, as (srfi 151) does with exact:bit-count
 
 ;; ---- tower explore --------------------------------------------------------------------------
 
