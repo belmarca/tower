@@ -101,7 +101,7 @@
   (define here declared)
   (define (binary a b)
     (%prim '%any-order
-      (with-declarations (make-declarations (declarations-safe? here) (declarations-kinds here) (declarations-inline? here) (declarations-limit here) (declarations-quiet? here) (declarations-any-order here))
+      (with-declarations (make-declarations (declarations-safe? here) (declarations-kinds here) (declarations-inline? here) (declarations-limit here) (declarations-quiet? here) '())
         (lambda () (or (declared-operation name (list a b) compute) (compute name a b) (%prim name a b))))))
   (and (memq (if (eq? name '-) '+ name) (declarations-any-order declared)) (>= (length args) 2) (from-left binary args)))
 
