@@ -145,11 +145,13 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
                     (if (> depth 1) (before (cdr l) #f (- depth 1))
                         (let after ((l (cdr l))) (or (null? l) (and (blank-or-comment? (car l)) (after (cdr l)))))))
                    (else (before (cdr l) #f depth))))))))
-(define-for-syntax ffi-guarded '())       ; the guarded texts that we have seen
+(define-for-syntax ffi-guarded '())       ; (text . renames) of the guarded texts that we have seen
 (define-for-syntax note-names            ; what a c-declare defines that another module has, too, gets a name of its own
   (r7:lambda (text)
-    (define again? (and (include-guarded? text) (member text ffi-guarded) #t))      ; the C compiler takes only the first
-    (if (not again?) (set! ffi-guarded (cons text ffi-guarded)))
+    (define guarded? (include-guarded? text))
+    (define again? (and guarded? (assoc text ffi-guarded)))   ; the C compiler takes only the first: its names are ours
+    (define before ffi-renamed)
+    (if again? (set! ffi-renamed (append (cdr again?) ffi-renamed)))
     (let loop ((l (lines text)) (rest text))
       (if (pair? l)
           (let ((line (car l)))
@@ -163,7 +165,10 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
             (let ((macro (defined-macro line)))       ; a macro is for its module: one of Gerbil's tests has its own `kill'
               (if (and macro (not (assoc macro ffi-renamed)))
                   (set! ffi-renamed (cons (cons macro (string-append macro "_" (number->string (ffi-next)))) ffi-renamed))))
-            (loop (cdr l) (if (pair? (cdr l)) (substring rest (+ (string-length line) 1) (string-length rest)) "")))))))
+            (loop (cdr l) (if (pair? (cdr l)) (substring rest (+ (string-length line) 1) (string-length rest)) "")))))
+    (if (and guarded? (not again?))
+        (set! ffi-guarded (cons (cons text (let new ((l ffi-renamed)) (if (eq? l before) '() (cons (car l) (new (cdr l))))))
+                                ffi-guarded)))))
 
 ;; ---- Types ----
 (define-for-syntax ffi-same
