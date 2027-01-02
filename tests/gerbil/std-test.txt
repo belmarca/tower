@@ -6,6 +6,7 @@ both skip db/postgresql.*  wants a server
 both skip text/markup/djot-test  Gerbil itself does not run it
 both fail debug/heap-test  the heap of Gambit's C runtime
 both fail ensemble/svc/sys/repl-test  Gambit's REPL
+C fail ffi/pointer-test  two of its cases need weak tables, which Tower does not have (docs/R7RS.md): std/ffi keeps all it tracks
 C fail os/pipe-test  makes a port fail by setting a global of Gambit's, which Tower does not call through
 both skip C/(import-test|build-test)  C-target-only: header import and C build
 
