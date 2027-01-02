@@ -392,7 +392,11 @@
 (define r7:number->string
   (case-lambda
     ((x) (if (%quick-number? x) (make-text (%number->bytes x)) (r7:number->string x 10)))
-    ((x radix) (make-text (if (%complex? x) (%complex-arithmetic 'number->string x radix) (exact:number->string x radix))))))
+    ((x radix) (let ((radix (%radix (list radix) 'number->string x)))
+                 (make-text (cond ((%complex? x) (%complex-arithmetic 'number->string x radix))
+                                  ((and (or (fixnum? x) (flonum? x)) (= radix 10)) (%number->bytes x))
+                                  ((or (fixnum? x) (flonum? x) (bignum? x) (ratio? x)) (exact:number->string x radix))
+                                  (else (%trap 'number->string x radix))))))))
 (define (r7:string->number t . radix)
   (let ((chars (%chars t 'string->number)) (radix (if (pair? radix) (%radix radix 'string->number t) 10)))
     (or (and (eq? radix 10) (string? chars) (%parse-short chars 0 (string-length chars)))

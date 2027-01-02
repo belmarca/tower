@@ -314,7 +314,11 @@ exec(open(os.path.join(here, "words.py")).read())
 excused = {}
 for reason, names in {
     "only src/leaves.scm makes these, for the C back end": "%leaf %leaf! %stopped?",
-    "marks for the compiler, which do nothing": "%blame! %note-caller! %line %unchecked %inlining",
+    "marks for the compiler, which do nothing": "%blame! %note-caller! %line %unchecked %inlining %uninterrupted",
+    "objects that are only themselves, one for each number: src/r7rs-compile.scm, tests/gambit-mode": "%special? %special %special-number",
+    "checks of types and indexes that the compiler makes: src/kinds.scm": "%vector-index? %bytes-index?",
+    "Gerbil's threads and symbols, and the host of WebAssembly: tests/gerbil, tests/wasm/host.scm": "%interned-symbol %gambit-heartbeat! %gambit-beat %javascript",
+    "file times: tests/wasm/files.scm": "%set-file-times",
     "the state of a thread, and what keeps others out: tests/threads, tests/lib/test-errors.scm": "%dynamic %set-dynamic! %dynamic-binding %thread %set-thread! %hold! %let-go! %in-order!",
     "control: tests/compiler/calls.scm, tests/lib, tests/threads": "apply call/cc %call/cc-or %exit-to %call-at",
     "threads: tests/threads": "%suspend %schedule %poke %ready! %yield %sleep-until %cancel-sleep %wait-for-fd %cancel-wait-for-fd %core-count %rank! %ready?",

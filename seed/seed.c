@@ -838,6 +838,8 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(IS_PAIR, "pair?", 1, INLINE)        P(IS_NULL, "null?", 1, INLINE)      \
     P(IS_FIXNUM, "fixnum?", 1, INLINE)    P(IS_FLONUM, "flonum?", 1, INLINE)  \
     P(IS_CHAR, "char?", 1, INLINE)        P(IS_SYMBOL, "symbol?", 1, INLINE)  \
+    P(IS_SPECIAL, "%special?", 1, INLINE) P(SPECIAL, "%special", 1, INLINE)   \
+    P(SPECIAL_NUMBER, "%special-number", 1, INLINE)                           \
     P(IS_STRING, "string?", 1, INLINE)    P(IS_VECTOR, "vector?", 1, INLINE)  \
     P(IS_PROCEDURE, "procedure?", 1, INLINE)                                  \
     P(IS_RECORD, "record?", 1, INLINE)                                        \
@@ -942,7 +944,7 @@ static void print_procedure(word f)
 ** one per primitive. */
 enum {
     K_QUOTE, K_IF, K_SET, K_LAMBDA, K_BEGIN, K_LET, K_LETREC,
-    K_DEFINE, K_DEFINE_MACRO, K_INCLUDE, K_DEFINE_PRIMITIVE,
+    K_DEFINE, K_DEFINE_MACRO, K_INCLUDE, K_DEFINE_PRIMITIVE, K_DECLARE,
     CORE_COUNT,
     /* Aliases that no program can shadow, for forms made by the compiler itself. */
     K_PRIVATE_LAMBDA = CORE_COUNT, K_PRIVATE_LETREC,
@@ -1377,6 +1379,10 @@ static void compile_form(word x, word name, int tail)
         return;
     case K_DEFINE:
         syntax_error("definition not at top level or at the start of a body", x);
+    case K_DECLARE:                           /* (declare ...) is for the compiler: we have one thread and check everything */
+        emit_constant(VOID);
+        finish(tail);
+        return;
     case K_DEFINE_MACRO: case K_INCLUDE: case K_DEFINE_PRIMITIVE:
         syntax_error("only allowed at top level", x);
     }
@@ -1438,6 +1444,10 @@ static void compile_step(void)
             task(T_BODY, tail, rest, b, NIL);
             return;
         }
+        case K_DECLARE:                       /* definitions may follow */
+            if (CDR(a) == NIL) break;
+            task(T_BODY, tail, CDR(a), b, NIL);
+            return;
         case K_DEFINE:                        /* visible at once, computed later */
             x = definition_to_binding(x);
             declare(FIRST(x));
@@ -2020,6 +2030,9 @@ static word run(word f, word args)
     case OP_IS_FIXNUM:    acc = BOOL(IS_FIXNUM(acc)); NEXT;
     case OP_IS_FLONUM:    acc = BOOL(IS_FLONUM(acc)); NEXT;
     case OP_IS_CHAR:      acc = BOOL(IS_CHAR(acc)); NEXT;
+    case OP_IS_SPECIAL:   acc = BOOL(IS_SPECIAL(acc)); NEXT;
+    case OP_SPECIAL:      acc = MAKE_SPECIAL(UNFIX(acc)); NEXT;
+    case OP_SPECIAL_NUMBER: acc = FIX(SPECIAL_NUMBER(acc)); NEXT;
     case OP_IS_SYMBOL:    acc = BOOL(IS_SYMBOL(acc)); NEXT;
     case OP_IS_STRING:    acc = BOOL(IS_STRING(acc)); NEXT;
     case OP_IS_VECTOR:    acc = BOOL(IS_VECTOR(acc)); NEXT;
@@ -2305,7 +2318,7 @@ static void initialize(void)
 {
     static const char *names[] = {            /* in the order of K_QUOTE... */
         "quote", "if", "set!", "lambda", "begin", "let", "letrec", "define", "define-macro",
-        "include", "define-primitive", "lambda", "letrec", "%trap", "overflow", "unbound", "call", "arity",
+        "include", "define-primitive", "declare", "lambda", "letrec", "%trap", "overflow", "unbound", "call", "arity",
     };
     const int primitive_count = sizeof primitives / sizeof *primitives;
     const char *stress = getenv("SEED_GC_STRESS");

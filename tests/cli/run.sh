@@ -303,6 +303,15 @@ try 0 'all of it' cat end1
 tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
 try 0 'all of it' cat end1
 
+# A structure of (gambit) that nobody handles is printed with the name of its type
+program point.scm <<'PROGRAM'
+(import (scheme base) (gambit))
+(define point (##structure ##type-type 'point-1 'Point 8 #f '#(x 0 #f)))
+(raise (##structure point 1))
+PROGRAM
+try 0 '' tower --gambit point.scm -o point
+try 70 'uncaught exception: #<Point>' ./point
+
 #@ lines
 # `tower run' calls procedures of the library, which is in the compiler, by their names in C. %make-port and make-port
 # had the same but for a number, and that was another one there: the fields of new ports were wrong.
@@ -440,6 +449,17 @@ END
 try 0 '' env TOWER_MEMORY=500 tower recursive.scm -o recursive
 try 0 '14' ./recursive
 
+#@ collections
+# A collection goes through all static data, so a program with much of it collects less often; one with little, as before: 15 times here.
+program churn.scm <<'END'
+(print (let loop ((i 0) (a '())) (if (< i 5000000) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+END
+try 0 '' tower churn.scm -o churn
+try 0 '100' ./churn
+case $(TOWER_STATS=1 ./churn 2>&1 >/dev/null) in
+    "collections: 1"[3-7],*) ;;
+    *) TOWER_STATS=1 ./churn; echo "FAIL: a program with little static data does not collect as often as before"; failed=$((failed + 1)) ;;
+esac
 #@ changed-constants
 # A collection looks only at the constants that have been changed. Here are some 100 pages of them. After the first collections only the ends of
 # them are read, which share their pages with something else; after a change of one, that page, too.
@@ -662,6 +682,13 @@ program cells.scm <<'END'
 END
 try 70 ' n = 6'      tower run cells.scm
 try 70 ' total = 42' tower run cells.scm
+# The static data of a program for Gambit, which refers to other static data: written without casts (STATIC_CELLS in vm.h), in the program
+# that is linked with the compiled library and in the whole one.
+program data.scm <<'END'
+(define l (list "a" (quote (b "c" . 1.5)) (vector 1 "d")))
+(write l)
+END
+for way in '' --whole; do try 0 '' env TOWER_LANGUAGE= tower --gambit $way data.scm -o data; try 0 '("a" (b "c" . 1.5) #(1 "d"))' ./data; done
 
 # ---- The macros of the library, also where the library is not read again
 program macros.scm <<'END'

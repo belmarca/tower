@@ -4,6 +4,12 @@
 (define (named-direct label)
   (named-in direct-names label (lambda (label) (new-named (unique-name (string-append "d_" (c-name label))) #f))))
 (define (direct-name label) (need! (named-direct label)))
+;; A direct function whose trampoline can carry its words: no double among its parameters, and not returning one. The others stay plain C.
+(define (direct-trampolinable? f)
+  (let ((s (called-signature direct-signatures f)))
+    (and (not (returns-double? direct-signatures f))
+         (not (and s (any (lambda (x) x) (signature-params s)))))))
+(define (direct-label-trampolinable?) (direct-trampolinable? (list 'known direct-label)))
 
 ;; `stopping' is a label behind what is inside of it, if anybody goes there. Then its variables are in scope.
 (define current-stop #f)                 ; (label . used?), or #f when we are not in such a function; in a leaf: what to do
@@ -49,12 +55,20 @@
         ((allocating? direct-label) "vm.hp = hp; return STOPPED_DOUBLE")
         (else "return STOPPED_DOUBLE")))
 (define (result-c c) (if (allocating? direct-label) (string-append "WITH_HP(" c ")") c))
-(define (direct-call-c f room args)      ; the arguments must have been tested: `emit-flonum-tests'
+(define (direct-parts-c f room args)
   (define (all) (map atom-c args))
   (define s (called-signature direct-signatures f))
-  (string-append (direct-name (cadr f))
-                 "(" (commas (cons room (append (if (allocating? (cadr f)) '("hp") '()) (if (pair? (cddr f)) (list (atom-c (caddr f))) '())
-                                                (if s (map (lambda (a double?) (without-parentheses (if double? (atom-double-c a) (atom-c a)))) args (signature-params s)) (all))))) ")"))
+  (cons room (append (if (allocating? (cadr f)) '("hp") '()) (if (pair? (cddr f)) (list (atom-c (caddr f))) '())
+                     (if s (map (lambda (a double?) (without-parentheses (if double? (atom-double-c a) (atom-c a)))) args (signature-params s)) (all)))))
+(define (direct-macro kind name parts)   ; kind: DIRECT_CALL, DIRECT_CALL_HP or DIRECT_TAIL; parts: the arguments in C
+  (string-append kind "_" (number->string (length parts)) "(" name ", " (commas parts) ")"))
+(define (direct-call-c f room args)      ; the arguments must have been tested: `emit-flonum-tests'
+  (let ((parts (direct-parts-c f room args)) (name (direct-name (cadr f))))
+    (if (direct-trampolinable? f)
+        (direct-macro (if (allocating? (cadr f)) "DIRECT_CALL_HP" "DIRECT_CALL") name parts)
+        (string-append name "(" (commas parts) ")"))))
+(define (direct-tail-c f room args)      ; a tail call, or a jump in the trampoline
+  (direct-macro "DIRECT_TAIL" (direct-name (cadr f)) (direct-parts-c f room args)))
 (define (emit-flonum-tests f args)       ; what is passed as a double must be one
   (let ((l (arguments-to-test direct-signatures f args)))
     (if (and stop-often? (pair? l)) (emit "    if (STOP_NOW) " (stop-c) ";\n"))
@@ -66,15 +80,26 @@
                  "(" (commas (cons "word room" (append (if (allocating? label) '("word *hp") '()) params))) ")"))
 (define start-used? #f)                  ; does it call itself last? Then there is a label, `start`
 (define direct-params '())
+(define direct-quiet? #f)                ; is what we write code under (declare (not interrupts-enabled))? See cut.scm
 
 ;; The function that is the rest of the one that we write, if it has one; `again' then starts with the head.
 (define direct-rest #f)
+(define (rest-parts-c room args)
+  (cons room (append (if (allocating? direct-label) '("hp") '()) (if direct-self '("self") '()) args)))
 (define (rest-call-c room args)
-  (string-append (need! direct-rest) "(" (commas (cons room (append (if (allocating? direct-label) '("hp") '()) (if direct-self '("self") '()) args))) ")"))
+  (let ((parts (rest-parts-c room args)) (name (need! direct-rest)))
+    (if (direct-label-trampolinable?)
+        (direct-macro (if (allocating? direct-label) "DIRECT_CALL_HP" "DIRECT_CALL") name parts)
+        (string-append name "(" (commas parts) ")"))))
+(define (rest-tail-c room args)
+  (direct-macro "DIRECT_TAIL" (need! direct-rest) (rest-parts-c room args)))
 
 ;; A call at the end is a jump, always. But GCC 16 calls itself without end (find_tail_calls) when there is a loop that calls nothing before a return, as in
 ;; some low-level procedures. If we call such, we do not insist: a callee that can lead back to us is not called then, see `direct-callee?', so space stays bounded.
 (define (last-call-c) (if (calls-low? direct-label) "    return " "    GOTO "))
+;; A plain C tail call (no musttail, doubles keep their C type) leaves the caller's frame: charge room for it.
+(define tail-room "TAIL_ROOM(2)")
+(define (emit-tail-left) (emit "    if (!TAIL_LEFT) " (stop-c) ";\n"))
 
 (define (emit-return-of-word t)
   (emit "    return " (result-c (if (var? (cadr t)) (string-append "NOT_STOPPED(" (atom-c (cadr t)) ")") (atom-c (cadr t)))) ";\n"))
@@ -94,22 +119,37 @@
          ((%stack-left) (emit "    if (!STACK_LEFT) " (stop-c) ";\n"))
          ((%heap-left) (emit "    if (!HEAP_LEFT(" (cadr s) ")) " (stop-c) ";\n"))
          ((%no-interrupt)                ; not between two rounds of a tiny loop
-          (if (not (and (eq? (car (caddr t)) 'goto) (next-round? (cadr (caddr t))))) (emit "    if (!NO_INTERRUPT) " (stopping-c (cadr s)) ";\n")))
+          (if (not (and (eq? (car (caddr t)) 'goto) (next-round? (cadr (caddr t)))))
+              (emit "    if (!" (if direct-quiet? "NO_COLLECT" "NO_INTERRUPT") ") " (stopping-c (cadr s)) ";\n")))
          (else (emit-that #f s (lambda () (emit-op #f s)))))
        (emit-direct (caddr t))))
     ((return)
      (if (direct-result-double?) (emit (if (allocating? direct-label) "    vm.hp = hp; return " "    return ") (without-parentheses (atom-double-c (cadr t))) ";\n")
          (emit-return-of-word t)))
     ((if) (emit-arm (emit-that #f (cadr t) (lambda () (condition-c (cadr t)))) (lambda () (emit-direct (caddr t)))) (emit-direct (cadddr t)))
-    ((rest) (emit (last-call-c) (rest-call-c "room" (map var-c (cdr t))) ";\n"))
+    ((rest)
+     (if (and (direct-label-trampolinable?) (not (calls-low? direct-label)))
+         (emit "    " (rest-tail-c "room" (map var-c (cdr t))) ";\n")
+         (begin (emit-tail-left)
+                (emit (last-call-c) (rest-call-c tail-room (map var-c (cdr t))) ";\n"))))
     ((again)
      (emit-flonum-tests (list 'known direct-label) (cdr t))
-     (if direct-rest (emit (last-call-c) (direct-call-c (list 'known direct-label) "room" (cdr t)) ";\n")
+     (if direct-rest
+         (if (and (direct-label-trampolinable?) (not (calls-low? direct-label)))
+             (emit "    " (direct-tail-c (list 'known direct-label) "room" (cdr t)) ";\n")
+             (begin (emit-tail-left)
+                    (emit (last-call-c) (direct-call-c (list 'known direct-label) tail-room (cdr t)) ";\n")))
          (begin (assign-parallel direct-params (cdr t)) (set! start-used? #t) (emit "    goto start;\n"))))
     ((tail)                              ; what does not allocate never comes back to what does: so if this is no jump for C, it does no harm
      (emit-flonum-tests (cadr t) (caddr t))
-     (let ((c (direct-call-c (cadr t) "room" (caddr t))))
-       (cond ((eq? (allocating? direct-label) (allocating? (cadr (cadr t)))) (emit (last-call-c) c ";\n"))
+     (let* ((trampoline-tail? (and (eq? (allocating? direct-label) (allocating? (cadr (cadr t))))
+                                   (direct-label-trampolinable?) (direct-trampolinable? (cadr t)) (not (calls-low? direct-label))))
+            (c (direct-call-c (cadr t) (if trampoline-tail? "room" tail-room) (caddr t))))
+       (if (not trampoline-tail?) (emit-tail-left))
+       (cond ((eq? (allocating? direct-label) (allocating? (cadr (cadr t))))
+              (if trampoline-tail?
+                  (emit "    " (direct-tail-c (cadr t) "room" (caddr t)) ";\n")
+                  (emit (last-call-c) c ";\n")))
              ((direct-result-double?) (emit "    vm.hp = hp;\n" (last-call-c) c ";\n"))
              ((boxing? (cadr (cadr t))) (emit "    vm.hp = hp; word r_ = " c "; hp = vm.hp; return " (result-c "r_") ";\n"))
              (else (emit "    HP_IN_VM; return " (result-c c) ";\n")))))
@@ -140,12 +180,14 @@
     ((loop)
      (match t
        ((_ l params inits body rounds)
-        (let ((entry (cons l #f)))
+        (let ((entry (cons l #f)) (outer direct-quiet?))
+          (set! direct-quiet? (label-quiet? l))
           (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) params inits)
           (set! inline-labels (cons entry inline-labels))
           (emit "  " (label-c l) ":;\n")
           (emit-rounds l rounds (lambda () (emit-direct body)))
-          (set! inline-labels (delete-entry entry inline-labels))))))
+          (set! inline-labels (delete-entry entry inline-labels))
+          (set! direct-quiet? outer)))))
     ((goto)
      (let ((l (cadr t)))
        (when (not (comes-next? l (cddr t)))
@@ -157,6 +199,7 @@
   (case (car t)
     ((stop) (emit "    " (stop-c) ";\n"))
     ((let) (emit-op (cadr t) (caddr t)) (emit-quick (cadddr t)))
+    ((do) (emit-quick (caddr t)))        ; a mark: %uninterrupted or %inlining
     ((if) (emit-arm (condition-c (cadr t)) (lambda () (emit-quick (caddr t)))) (emit-quick (cadddr t)))
     (else (emit "    RETURN(" (atom-c (cadr t)) ");\n"))))
 
@@ -171,6 +214,7 @@
   (define (declared vars) (append (if closure? '("word self") '()) (map declare-c vars)))
   (define (emit-body form)
     (set! direct-params params) (set! start-used? #f)
+    (set! direct-quiet? (and (segment? segment) (segment-quiet segment)))
     (let ((function (emitted (lambda () (emit-direct form)))))
       (emit "    " (if (allocating? label) "IN_DIRECT" "IN_DIRECT_NO_HP") ";\n" (if start-used? "  start:;\n" "") function)))
   (define (emit-functions!)
@@ -196,12 +240,16 @@
     (set! current-stop (list "recursive"))
     (emit-quick (quick-ways body))
     (set! current-stop #f)
-    (let ((doubles (map car (filter cdr (map cons params (signature-params signature))))))
+    (let* ((doubles (map car (filter cdr (map cons params (signature-params signature)))))
+           (parts (cons "room" (append (if (allocating? label) '("hp") '()) (if closure? '("self") '())
+                                       (map (lambda (p double?) (if double? (atom-double-c p) (var-c p))) params (signature-params signature)))))
+           (call (if (direct-trampolinable? (list 'known label))
+                     (direct-macro (if (allocating? label) "DIRECT_CALL_HP" "DIRECT_CALL") (direct-name label) parts)
+                     (string-append (direct-name label) "(" (commas parts) ")"))))
       (emit "  recursive:\n")
       (if (pair? doubles) (emit "    if (" (string-join (map (lambda (p) (string-append "IS_FLONUM(" (var-c p) ")")) doubles) " && ") ")\n"))
       (emit "    TRY_DIRECT" (cond ((signature-result? signature) "_DOUBLE(") ((allocating? label) (if (boxing? label) "_HP_BOXING(" "_HP(")) ((boxing? label) "_BOXING(") (else "("))
-            (direct-name label) "(" (commas (cons "room" (append (if (allocating? label) '("hp") '()) (if closure? '("self") '())
-                                                                 (map (lambda (p double?) (if double? (atom-double-c p) (var-c p))) params (signature-params signature))))) "));\n"))
+            call ");\n"))
     (emit-jump start "self" (map var-c params))
     (emit "}\n")))
 

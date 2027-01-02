@@ -22,6 +22,12 @@ How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
 A program compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%, also with exact
 numbers and as R7RS programs. Calls between modules cost more ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
 
+`make install PREFIX=directory` copies the compiler there: `bin/tower`, `bin/tower-r7rs`, the compiler for Scheme by itself, and all else in
+`lib/tower`, with the loader for WebAssembly in `lib/tower/runtime/wasm/tower.js`. The directory can be moved or copied as a whole. It takes a C
+compiler and make, also from a copy of these sources inside of another project. The C libraries that executables are linked with are compiled
+there when first needed: in a directory that cannot be written, `TOWER_CACHE` says where. What needs this Makefile is not installed:
+recording and replaying, and the generational collector for programs that load code.
+
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 
 The build takes some 400 seconds of processor time, nearly all of them in gcc. It starts as many C
@@ -158,7 +164,7 @@ How Tower works:
 - [COMPILER-LIBRARY](docs/COMPILER-LIBRARY.md): the compiler for programs: linters, passes of your own, compilers for other languages
 - [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): frames, sharing, and the design of a second IR
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [UNIVERSAL-BACKEND](docs/UNIVERSAL-BACKEND.md): a design, one back end for all; [DIRECT](docs/DIRECT.md): fast calls
-- [HOST-JS](docs/HOST-JS.md): the design of an interface to JavaScript
+- [HOST-JS](docs/HOST-JS.md): calling JavaScript, from programs for WebAssembly
 - [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how programs compute with flonums, and what it costs; [EXPANDER](docs/EXPANDER.md): hygiene
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
 - [REPORT-2026-12-30](docs/REPORT-2026-12-30.md): Gerbil's HTTP server on Tower and on Gambit; [REPORT-2026-12-29](docs/REPORT-2026-12-29.md): the latest measurements against Chez, Gambit and Bigloo, and what changed; [REPORT-2026-12-27](docs/REPORT-2026-12-27.md) also has C
@@ -168,7 +174,10 @@ How Tower works:
 
 ## Requirements
 
-Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). gcc is also needed to
+Linux on x86-64, a C compiler with C2x: GCC 11 or later (`musttail` and `preserve_none` from 15), or clang 13 or later (`make CC=clang`); make, and awk (any).
+Programs that call often run slower with clang, and before 20 executables are also about three times as large. Where the compiler has no `musttail` (GCC 14 and
+older), the segments jump through a trampoline loop instead of a tail call: it builds, and it is correct, but call-heavy programs run 2 to 4 times slower
+(loops little); GCC 15 or clang 18 or later is recommended. `TOWER_NO_MUSTTAIL=1` builds that way anywhere, to test it. The C compiler (`CC`, else gcc) is also needed to
 *use* the system: `tower run`, `,compile` and host code call it. `,asm` also needs `objdump`.
 
 Executables need nothing of Tower where they run, and no gcc unless they compile code themselves: only glibc. How new it must be depends on

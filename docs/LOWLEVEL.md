@@ -7,7 +7,7 @@ loads and stores. It has the same syntax, the same macros and the same compiler.
 checks a type or fails. Parts of the runtime can be written in it once, instead of once for each host.
 
 This is a prototype. Strings (`lib/low.scm`), UTF-8, characters, tokens and short numbers in the buffers of ports for R7RS
-(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`), the shortest digits of flonums (`lib/r7rs/decimals.scm`), the inner loops of large integers
+(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`), the shortest digits of flonums (`lib/decimals.scm`), the inner loops of large integers
 (`lib/digit-loops.scm`, `lib/digit-transforms.scm`) and a small virtual machine (`examples/vm.scm`) use it.
 
 ## In one example
@@ -132,7 +132,7 @@ one.
 
 ## Abstractions are macros
 
-`lib/low.scm` has two, and they are ordinary macros:
+`for` in `lib/low.scm` and `define-layout` in `lib/layout.scm` are two, and they are ordinary macros:
 
 ```scheme
 (for (i from to [step]) body ...)

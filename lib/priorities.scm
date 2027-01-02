@@ -21,12 +21,12 @@
 
 ;; Somebody waits for m: its owner has at least their rank. It keeps a list of such mutexes.
 (define (%lend! m)
-  (let ((owner (mutex-owner m)))
+  (let ((owner (%owner m)))
     (if (thread? owner)
         (let* ((self (%self owner)) (lent (self-lent self)))
           (cond ((memq m lent) (%rerank! owner))
                 ((%record-word-cas! self %self:lent lent
-                   (cons m (filter (lambda (m) (eq? owner (mutex-owner m))) lent)))
+                   (cons m (filter (lambda (m) (eq? owner (%owner m))) lent)))
                  (%rerank! owner))      ; %rank! looks whether it still is the owner. The next one is told by `%hand-over!'
                 (else (%lend! m)))))))
 

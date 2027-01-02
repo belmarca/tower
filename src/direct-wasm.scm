@@ -307,6 +307,7 @@
     ((stop) (wasm-out! (wasm-stop-tree)))
     ((let) (match (check-of (caddr t)) ((_ tests blame a b) (wasm-emit-check! tests blame a b)) (_ #f))
            (wasm-emit-operation (cadr t) (without-tests (caddr t))) (wasm-emit-quick (cadddr t)))
+    ((do) (wasm-emit-quick (caddr t)))     ; a mark: %uninterrupted or %inlining
     ((if) (match (check-of (cadr t)) ((_ tests blame a b) (wasm-emit-check! tests blame a b)) (_ #f))
           (let ((c (wasm-emit-condition (without-tests (cadr t)))))
             (wasm-out! `(if ,c ,(wasm-collected (lambda () (wasm-emit-quick (caddr t)))) ,(wasm-collected (lambda () (wasm-emit-quick (cadddr t))))))))

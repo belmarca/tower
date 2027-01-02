@@ -41,19 +41,20 @@ word rt_divide(word a, word b)
 
 /* ---- Vectors and strings ------------------------------------------------------------ */
 
-/* Space for an object of n words besides its header: at hp, or in blocks of its own. */
+/* Space for an object of n words besides its header: at hp, or in blocks of its own. The tests are quiet (vm.h): these are primitives,
+** which quiet code may use, and other code has tests of its own in every loop. */
 #define ALLOCATE(object, name, args, header, n)                             \
     do {                                                                    \
         if ((n) + 1 < LARGE_WORDS) {                                        \
-            POLL_MORE(name, args, (n) + 1);                                 \
+            QUIET_POLL_MORE(name, args, (n) + 1);                                  \
             object = TAG_PTR(hp, TAG_OBJECT);                               \
             hp += (n) + 1;                                                  \
         } else {                                                            \
-            POLL(name, args);                                               \
+            QUIET_POLL(name, args);                                         \
             if (UNLIKELY(!room_for(&vm, (n) + 1))) {                        \
                 if (vm.denied) { vm.denied = 0; FAIL("memory", FIX((n) >> 17), FALSE); } \
                 vm.denied = 1;                                              \
-                POLL(name, args);           /* fails, so we will be back */ \
+                QUIET_POLL(name, args);     /* fails, so we will be back */ \
             }                                                               \
             vm.denied = 0;                                                  \
             object = TAG_PTR(allocate_large(&vm, (n) + 1), TAG_OBJECT);       \
@@ -287,6 +288,17 @@ SEGMENT(rt_string_gtsymbol)
 {
     if (!IS_STRING(a1)) FAIL("string->symbol", a1, FALSE);
     RETURN(intern((char *)STRING_BYTES(a1), STRING_LENGTH(a1), &vm));
+}
+
+/* (%interned-symbol s): the symbol with this name if there is one, else #f; none is made. */
+SEGMENT(rt_interned_symbol)
+{
+    if (!IS_STRING(a1)) FAIL("%interned-symbol", a1, FALSE);
+    word hash = hash_bytes(STRING_BYTES(a1), STRING_LENGTH(a1));
+    lock_symbols();
+    word s = symbol_slots ? *find_symbol(STRING_BYTES(a1), STRING_LENGTH(a1), hash) : 0;
+    pthread_mutex_unlock(&symbol_lock);
+    RETURN(s ? s : FALSE);
 }
 
 /* (%substring->symbol s start end): for the reader. */
@@ -583,5 +595,5 @@ int main(int argc, char **argv)
     word *sp = P->sp, *hp = P->hp;
     for (struct binding *b = __start_tower_bindings; b < __stop_tower_bindings; b++) SYMBOL_VALUE(b->symbol) = b->value;
     FRAME(0, rt_end);
-    f__main(sp, hp, FALSE, 0, 0, 0);
+    tower_run(f__main, sp, hp, FALSE, 0, 0, 0);
 }

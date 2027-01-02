@@ -33,6 +33,7 @@
 
 ;; accessor -> (operation . number of the field)
 (define step-accessors (make-table))
+(table-set! step-accessors '%state (cons step:read 1))     ; lib/threads.scm: the same field of a record of any type, without the check
 (define (register-accessors! form)       ; (define-record name field ...)
   (let ((name (symbol->string (cadr form))))
     (let loop ((l (cddr form)) (i 1))
@@ -45,7 +46,7 @@
 ;; The core form e, made from x: say where x is, then do it.
 (define (add-position e x)
   (let ((at (assq x source-lines)))
-    (if at (list 'begin (list 'set-global! '%at (list 'quote (string-append source-file ":" (number->string (cdr at))))) e) e)))
+    (if at (list 'begin (list 'set-global! '%at (list 'quote (string-append (mapped-path source-file) ":" (number->string (cdr at))))) e) e)))
 
 ;; e is the core form of the call x.
 (define (add-step e x)

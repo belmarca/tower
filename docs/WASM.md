@@ -25,7 +25,7 @@ Contents
 15. [The assembler and the binary format](#15-the-assembler-and-the-binary-format)
 16. [The system: WASI](#16-the-system-wasi)
 17. [The loader, `tower.js`](#17-the-loader-towerjs)
-18. [Leaving the program, and coming back](#18-leaving-the-program-and-coming-back)
+18. [Calling JavaScript, and promises](#18-calling-javascript-and-promises)
 19. [Browsers](#19-browsers)
 20. [`eval`, whole programs, and what gets lost](#20-eval-whole-programs-and-what-gets-lost)
 21. [Speed and size](#21-speed-and-size)
@@ -49,7 +49,8 @@ Break one of these and something fails far away from what you have changed.
 4. **Every call between segments is a tail call** (`return_call`, `return_call_indirect`). The engine's stack does not grow with the program's.
    Direct functions call each other with plain `call`, but [only so deep](#direct-functions), never what is not one, and they stop before anything collects or suspends. Besides them only leaf helpers of the runtime and low-level procedures are called with plain `call`, and they never collect, never suspend, and never call Scheme.
 5. **A frame starts with a return address, with tag `100`; nothing else on the stack has this tag.** That is how frames are told apart.
-6. **The program imports only `wasi_snapshot_preview1`.** So a module also runs where there is no JavaScript.
+6. **The program imports only `wasi_snapshot_preview1`**, unless it has `js` bodies. (A side module or a cold file imports from its program, too.) The older way to JavaScript, `%javascript`, is a second meaning of `path_readlink`, not a new import: such a module
+   still runs where there is no JavaScript.
 7. **The same words as in C.** If a representation changes, it changes in `runtime/c/word.h`, in `docs/VALUES.md` and here. A program must print the same with both targets; the tests compare them.
 8. **In `tower.js`, every address that comes from WebAssembly needs `>>> 0`.** An `i32` arrives as a signed number. Above 2 GB it is negative.
 9. **`memory.buffer` changes when memory grows.** Never keep a `DataView` or `Uint8Array` on it across anything that may run the program.
@@ -59,14 +60,17 @@ Break one of these and something fails far away from what you have changed.
 
 | | |
 |:--|:--|
-| `src/wasm.scm` | the assembler: from trees (S-expressions) to the bytes of a module. 250 lines, knows nothing about Scheme |
+| `src/wasm.scm` | the assembler: from trees (S-expressions) to the bytes of a module. 365 lines, knows nothing about Scheme |
 | `src/backend-wasm.scm` | the code generator: from the IR ([IR.md](IR.md)) to such trees |
 | `src/direct-wasm.scm` | the printer for [direct functions](#direct-functions); what they are, `src/direct.scm` decides for all back ends |
 | `src/wasm-runtime.scm` | the runtime, written as trees: start, memory, collector's frame, objects, symbols, continuations, threads, system calls, inspection |
+| `src/wasm-module.scm`, `src/wasm-cold.scm` | side modules (`--with-modules`, `--base`) and the second file of a program (`--cold`): [SIDE-MODULES.md](SIDE-MODULES.md) |
 | `lib/collector.scm` | the inner loop of the collector, in low-level Tower ([LOWLEVEL.md](LOWLEVEL.md)) |
 | `lib/threads.scm`, `lib/low.scm`, `lib/digit-loops.scm` | shared with C: channels and mutexes; hashing and symbol lookup; loops over digits of large integers |
-| `runtime/wasm/tower.js` | the loader: WASI, and a host for each engine |
+| `runtime/wasm/tower.js` | the loader: WASI, the bridge to JavaScript, a host for each engine, and what `prog.js` needs |
+| `src/host-js.scm`, `lib/js.scm` | `js` bodies of `define-host` (section 17) |
 | `tests/wasm/` | programs, `run.sh`, `page.js`, which runs a program in node as a page would, and `browser.py`, which makes a browser look like any other engine |
+| `lib/gambit/gambit-js.scm` | what a real user of `%javascript` looks like |
 
 Shared with the C target, and worth reading before you change anything: `src/live.scm` (what a call must save), `src/lower.scm`, `src/image.scm` (static data as an array of
 words), `src/blocks.scm` (the frames), `src/checks.scm` (what operations test), and `src/segments.scm`: `place-tests`, `segment-cost`, what closures say about their arguments.
@@ -99,7 +103,7 @@ it will be slow.
 needs, the more engines work. We need: tail calls, bulk memory (`memory.copy`, `memory.fill`), functions with two results (for direct functions), and nothing else beyond the first version.
 
 **WASI preview 1 for the system, but the loader is ours.** WASI is a small and frozen interface, and other systems know it. We do not rely on an engine's own
-implementation of it, as they differ, some engines have none, and we want more: `/proc/self/environ`, the real path of a file.
+implementation of it, as they differ, some engines have none, and we want more: `/proc/self/environ`, the real path of a file, promises.
 
 **`i32` addresses, `i64` values.** 4 GB at most. A pointer is an address with a tag in the low bits and zeros above, so `i32.wrap_i64` gives an address without any masking, and
 the tag is corrected by the constant offset of the load (see below). memory64 would remove the limit, and make every access slower in engines that use guard pages for 32 bits.
@@ -144,7 +148,9 @@ Only functions whose address is taken get a slot; direct calls name the function
          0   scratch space for system calls (16 iovec, 24 results, 32, 40 paths, 48 ...)
       1024   `roots': where $collect puts the values of globals
       2048   tables of the scheduler: woken, others, sleepers, waiters, subscriptions, each [address][bytes][first][count]
-      2128   `left': 1 if the program has only returned to let JavaScript go on
+      2128   `left': 1 if the program has only returned to let JavaScript go on, 2 if only for a breath (section 18)
+      2132   to 2175: the JavaScript bridge's
+      2176   table of side modules (docs/SIDE-MODULES.md), [address][bytes][first][count]; only with --with-modules
       4096   `more': arguments of calls that do not pass them as parameters; 8 MB of addresses, touched only as far as used
     wasm-base static data: words of the image, then all symbols, then descriptions for debuggers, then the code table
     data-end  the symbol table, spaces, and between them what never moves
@@ -266,7 +272,7 @@ The *general function* of a procedure (`wasm-general-function`) is made only if 
 
 ## 9. The garbage collector
 
-Copying, after Cheney (1970). `$collect` in `wasm-runtime.scm` moves the stack and decides about sizes; `%copy-reachable!` in `lib/collector.scm` is the loop, 27 lines.
+Copying, after Cheney (1970). `$collect` in `wasm-runtime.scm` moves the stack and decides about sizes; `%copy-reachable!` in `lib/collector.scm` is the loop, some 30 lines.
 
 1. Copy the stack, `memory.copy`, to the top of the other space. Words in it are found by their tag; no map of the frame is needed, as each word says what it is.
 2. Look at the roots: globals (`dynamic`, `thread`), which are stored to `roots` first, as the collector can only read memory; the stack; the static data; the scheduler's tables; the value of each symbol.
@@ -318,9 +324,9 @@ Green threads on one processor; [lib/threads.scm](../lib/threads.scm) is the sam
 - `leaving` counts reasons why this thread must not be switched away from right now: `%hold!` and `%let-go!`. A test that failed meanwhile is noted in bit 0 and made up for afterwards.
 - **Deadlock**: nobody is ready, nobody sleeps, nobody waits for a file: an error that says so, not a program that hangs.
 
-**Waiting for the world.** `poll_oneoff` with all files and the next time. In a JavaScript engine that is a problem: nothing else happens while WebAssembly runs. See [leaving the program](#18-leaving-the-program-and-coming-back).
+**Waiting for the world.** `poll_oneoff` with all files and the next time. In a JavaScript engine that is a problem: nothing else happens while WebAssembly runs. See [promises](#18-calling-javascript-and-promises).
 
-Real parallelism would need shared memory, atomics, workers, a collector that stops all of them, and pages with the right headers in browsers. We do not have it.
+Real parallelism would need shared memory, atomics, workers, a collector that stops all of them, and pages with the right headers in browsers. We do not have it, and Gerbil's library turned out to assume one processor anyway.
 
 ## 12. Numbers
 
@@ -361,13 +367,14 @@ Tail calls leave no trace. The evaluator leaves a note (`$note-caller`), one for
 
 Status 70 is ours for "ended by an error".
 
-**The `name` section** (section 0, "name") costs 6 to 8 percent of size, and gives real names in the engine's profiler and in its stack traces. Always write it.
+**The `name` section** (section 0, "name") costs 6 to 8 percent of size, and gives real names in the engine's profiler and in its stack traces. We write it, unless
+`--no-function-names` asks for a module to be sent to people: 2 of 16 MB for a Gerbil application. Our own backtraces do not use it.
 
 Programs are a quarter larger with descriptions, and not slower.
 
 ## 15. The assembler and the binary format
 
-`src/wasm.scm` takes trees with operands inside: `(i64.add (local.get 3) (l 1))`. Writing them is a walk: operands first, then the operation. That is all an assembler for a stack machine has to do; 250 lines suffice. What to know:
+`src/wasm.scm` takes trees with operands inside: `(i64.add (local.get 3) (l 1))`. Writing them is a walk: operands first, then the operation. That is all an assembler for a stack machine has to do; a few hundred lines suffice. What to know:
 
 - **Sections in order** 1 types, 2 imports, 3 functions, 4 table, 5 memory, 6 globals, 7 exports, 9 elements, 10 code, 11 data, and 0 for names at the end. A section is an id, its size, its content. So collect the content first.
 - **LEB128, two kinds.** Unsigned for indices, sizes and offsets. *Signed* for `i32.const` and `i64.const`: 64 as unsigned is one byte, as signed that is -64. The most frequent mistake in such an assembler; the engine only says that the module is invalid, or worse, it is valid.
@@ -407,13 +414,13 @@ One file without dependencies that works everywhere. Each engine has a *host*: a
 | | |
 |:--|:--|
 | node, deno | `process.getBuiltinModule("node:fs")`: works in scripts and modules, and deno has it, too |
-| gjs (SpiderMonkey) | GLib and Gio; prints only whole lines |
+| gjs (SpiderMonkey) | GLib and Gio; prints only whole lines; needs its main loop for promises |
 | jsc, the shell | whole files, no directories, no input, no environment, status always 3 for a failure |
 | browsers | files in memory, output to a function, never sleeps |
 
 What we learned here:
 
-- **Numbers from WebAssembly are signed.** `p >>> 0` before any use as an address. With less than 2 GB everything works without it; that is why it was wrong for so long, and twice. A program with more than 2 GB alive shows it: the compiler's own test does not get there.
+- **Numbers from WebAssembly are signed.** `p >>> 0` before any use as an address. With less than 2 GB everything works without it; that is why it was wrong for so long, and twice. There is a test for it now (`tests/wasm/javascript.scm`, at the end).
 - **Make views anew each time**: `memory.buffer` is detached when memory grows. A `DataView` is cheap.
 - **`i64` is `BigInt`** at the border. `setBigUint64` needs a `BigInt`, `Number(...)` to calculate.
 - **`TextDecoder` is not everywhere** (shells). `decodeURIComponent(escape(...))` is, and throws for bytes that are not UTF-8: fall back to the bytes.
@@ -423,21 +430,48 @@ What we learned here:
 - **To sleep without a turn of the event loop**: `Atomics.wait` on a private `SharedArrayBuffer`. Allowed in node and in workers, not on a page.
 - `process.exit` ends node at once, also in the middle of a pipe's output, unless output is written with `writeSync`. We do that.
 - After `exit` the code of the program must not go on: the host throws. So nothing in the loader may catch everything.
-- Of the engine's stack at most a quarter of a megabyte is used, by [direct functions](#direct-functions): a recursion a million deep and a loop of 100 million tail calls need no `--stack-size`.
+- Of the engine's stack at most a quarter of a megabyte is used, by [direct functions](#direct-functions): a recursion a million deep and a loop of 100 million tail calls need no `--stack-size`. (The tests of Gerbil's library are run with this option of node; Scheme does not need it.)
 
-## 18. Leaving the program, and coming back
+### `js` bodies
 
-While WebAssembly runs, the event loop of JavaScript stands still: a page shows nothing and hears nothing, and it cannot sleep. The usual remedies are rewriting the program so that its stack can be unwound (Asyncify), or a new
-feature of engines (JSPI, stack switching). *We need neither, since our stack is in memory*:
+`src/host-js.scm` turns `define-host` with a `js` body into checks and conversions in Scheme around a primitive `%js:N`, whose template is one `call` of an import. The imports come after those of WASI, from the module `js:HASH`, and the compiler
+writes `prog.js`, which exports `module` (that name) and as default a function: given `rt` (from the loader: read a string, check a result, keep an answer), it returns the imports, one wrapper per body. What we learned:
 
-1. If all threads wait, `$schedule` calls `poll_oneoff`. A loader that cannot sleep answers 6 (`EAGAIN`), which means: *leave*.
-2. The scheduler has no stack at this point, only `hp`, which it keeps in a global. It just `return`s: `_start` ends. In memory, `left` is 1, so the loader knows that this is not the end.
-3. The event loop turns. When the time is up, the loader calls `_resume`, which continues in `$schedule`.
+- **What goes across**: numbers as f64, the 64-bit ones as i64 (BigInt), `bool` and characters as i32, a string or bytes as address and length. A string or bytes comes back in three steps: the call returns a number, then `length`, then
+  `take` into a string of that size. Making the string may switch threads; the number keeps answers apart.
+- **An exception must not pass through WebAssembly.** The wrapper catches it, keeps it and sets the word at 2132 (`raised`). The program looks there right after the call, and takes the message **in the same segment** (`%js-error` as an argument of
+  `%js-failure`, whose result is raised). It first did so later, after a test for space: another thread then found the flag set, and raised the wrong error.
+- **A result nobody uses** would leave the call out: templates of imports are dropped, not skipped.
+- **Objects** are records whose address is a slot in the loader's table. Our table from slot to record, at `handles`, is one the collector does not look at; `$js-sweep` follows the forwarding words after copying, and tells the loader
+  what has died. The record for a result is allocated *before* the call, and `$js-adopt` stores it in the same segment: so no thread and no collection can come between, and no count of hand-outs is needed.
+- **A collection can be asked for** by failing the next test for space (`alarm`), with the global `crowded`. Setting `limit` to the largest number does not work: threaded code adds to it.
+- **A promise** is waited for as a file is: `wait-for-input` of `0x1000000 + number`, and `poll_oneoff` of the loader knows those. While one is pending the program must *leave* also in node, not sleep: nothing is settled while WebAssembly
+  runs. A settled promise cancels the timer of a program that has left for a sleeper. gjs needs a main loop for that (`host.loop`). The answer is fetched by a second import, `Nw`, which converts it as for any call.
+- None of this is in a program without `js` bodies: `$pause`, `$collect` and the globals are as before.
 
-Ten lines in the runtime, because of rules 2 and 4. If the program is busy, it leaves now and then as well (after 10 ms, when it polls), so that a page lives.
+## 18. Calling JavaScript, and promises
 
-`turns.needed`: only in browsers; elsewhere the loader sleeps in place, which is faster. `tests/wasm/page.js` runs a program in node as a page would, so that this is tested without a browser.
+`(%javascript request buffers)` for libraries ([BACKENDS.md](BACKENDS.md#webassembly)). A request is a string: code to compile, a function to call, arguments. The encoding has one letter for each kind of value; the loader decodes, calls, encodes the answer.
 
+**Copy, do not share.** Values are written as bytes and read again. An object of JavaScript stays there, in a `Map`, and Scheme has its number. This is slow for many small calls and simple, and the collector may move things as it likes. `buffers` is the exception: bytes in our memory, changed in place, valid only during the call. A short one, up to 1024 bytes, is a copy, written back after the call: programs keep addresses (std/os/socket.js does), and a view of our memory is soon something else.
+
+In node, a name with both kinds of address has the IPv4 one first, as with Gambit. Child processes (`lib/gambit/gambit-js.scm`) are node's `child_process` behind promises; `node:child_process` is only asked for when the first is wanted.
+
+**Two steps for an answer**: its size is not known before. The first call returns its number and size; then the program makes a string and fetches it. *Between the two another thread can run* and ask something itself. We had one place for "the last answer", and thread B got what was meant for A: about one run in four of one of Gerbil's network tests
+failed. Now answers have numbers. General rule: **no state in the host between two calls of the program**.
+
+**Promises.** While WebAssembly runs, JavaScript's event loop stands still: no promise is ever settled, no timer runs. The usual remedies are rewriting the program so that its stack can be unwound (Asyncify), or a new feature of engines (JSPI, stack switching). *We need neither, since our stack is in memory*:
+
+1. A call that returns a promise answers with a number; a thread waits for it as for a file (descriptor `2^24 + n`).
+2. If all threads wait, `$schedule` calls `poll_oneoff`. The loader answers 6 (`EAGAIN`), which means: *leave*.
+3. The scheduler has no stack at this point, only `hp`, which it keeps in a global. It just `return`s: `_start` ends. In memory, `left` is 1, so the loader knows that this is not the end.
+4. The event loop turns. When a promise is settled or a time is up, the loader calls `_resume`, which continues in `$schedule`.
+
+Ten lines in the runtime, because of rules 2 and 4. If the program is busy, it leaves now and then as well (a *breath*, after 8 ms: `wasm-breath`), or promises would starve and a page would not be painted.
+
+`turns.needed`: programs that never saw a promise sleep in place, which is faster. In browsers it is always set.
+
+- If nothing is left that could ever happen, node ends silently, as if all were well. `beforeExit` catches that and says "the program waits for JavaScript, which has nothing left to do".
 - `setTimeout(f, 0)` waits 1 to 4 ms. `setImmediate`, where there is one, does not.
 
 ## 19. Browsers
@@ -458,14 +492,14 @@ Ten lines in the runtime, because of rules 2 and 4. If the program is busy, it l
 
 With C, a program is linked with the library and has all of it. Here there is no linker: a program is compiled as a whole with only what it uses. **Whatever is found by name at run time must be kept explicitly**, and what is forgotten shows only in WebAssembly:
 
-- `eval` can ask for globals of the libraries that the program imports: `standard-globals` in `src/r7rs-compile.scm` lists them. It does not yet have the names that a library passes on under another name (`bit-count` of `(srfi 151)` is `exact:bit-count`), nor what comes from `(tower core)`: an unbound variable, also with `tower --whole` and C.
+- `eval` can ask for any global of the libraries that the program imports, also for names that these pass on from others (`standard-globals` in `src/r7rs-compile.scm`). `(srfi 151)` exports `exact:bit-count` as `bit-count`; its own definitions were kept, this one was not.
 - Procedures for operations that are otherwise inlined: `car` as a value.
 - `symbol-value` with a computed name: all symbols of the program go into the image.
 - Procedures that the runtime calls by name: the list in `src/compile.scm`.
 
-How to look for such things: take all names that should exist, ask each program for each of them, and compare the two lists.
+How to look for such things: take all names that should exist, ask each program for each of them, and compare the two lists. For Gerbil: 2047 names, one difference, and that was the bug.
 
-`eval` itself is the evaluator of the library, not a compiler to WebAssembly. Compiling at run time would be possible: write a module, and instantiate it with the same memory and table. That needs an exported table that can grow, and JavaScript to call.
+`eval` itself is the evaluator of the library, not a compiler to WebAssembly. Compiling at run time would be possible: write a module, and instantiate it with the same memory and table. That needs an exported table that can grow, and JavaScript.
 
 ## 21. Speed and size
 
@@ -489,7 +523,7 @@ one run each, good for the order of magnitude:
 - The smallest program has about 310 KB, the compiler 11 MB. (28 December: 330 KB, of which 210 were code, 96 data with descriptions, 22 names; with gzip 84 KB, and the compiler 2.1 MB.)
 - Engines compile lazily or in two stages; a program that runs for less than a second is mostly running slow code. Measure long enough.
 - An `i32.wrap_i64` costs nothing on x86-64. An indirect call costs a bounds check and a comparison of the signature.
-- Look at a profile before you believe anything: `node --cpu-prof`. In one test of 89 seconds, 18 were sleep in our loader.
+- Look at a profile before you believe anything: `node --cpu-prof`. In one test of 89 seconds, 18 were sleep in our loader, and 24 were scrypt, which is JavaScript of Gerbil's library and not ours at all.
 
 ## 22. Mistakes we made
 
@@ -498,10 +532,12 @@ Most can be made again.
 | What one sees | What it was |
 |:--|:--|
 | `RangeError: Offset is outside the bounds of the DataView`, only in large programs | a signed address: `>>> 0` was missing |
+| a test fails one time in four, with impossible values | two threads, one place for answers in the loader |
 | memory grows to several times what is alive | outgrown spaces were never used again |
 | everything takes three times as long, processor idle | 2 ms of sleep before each read of a file on the disk |
-| `unbound variable` from `eval`, only where a program is compiled as a whole | a name found only at run time was not kept |
+| `Unbound variable: bit-count`, only in WebAssembly | not kept for `eval` |
 | strings with bytes above 127 are too long | `integer->char` makes UTF-8 |
+| output is cut off in gjs | without a main loop it ends while promises wait |
 | `takes 2 arguments (a b), got 2` | not WebAssembly: a clause of a `case-lambda` that returned another one was lost (`src/clauses.scm`) |
 
 What the design makes likely, so think of it first:
@@ -514,7 +550,7 @@ What the design makes likely, so think of it first:
 
 And in the way of working:
 
-- **We believed a comparison that compared different things.** What we compared with was older than the sources. Check what a reference was made from, and make the script check it.
+- **We believed a comparison that compared different things.** Gambit's build of Gerbil was older than the sources. Check what a reference was made from, and make the script check it.
 - **A script of our own had hidden an error** by trying again what had failed. The real script then failed. Run what others will run.
 - **"It passes now"** after a change of timing says nothing. Say what the cause was, and show that the old code fails the new test.
 - **Tests at the limit of their time** look like races. Measure how long the case takes on its own; if it is 9.9 of 10 seconds, it is not a race.
@@ -526,8 +562,10 @@ And in the way of working:
     tests/wasm/run.sh                                       # node; a minute. Compares output and status with the C target, then: does the compiler make itself?
     tests/wasm/run.sh "deno run -A" gjs                     # other engines
     tests/wasm/run.sh "tests/wasm/browser.py chromium" "tests/wasm/browser.py -w firefox"        # -w: in a worker
-    make check-wasm                                         # the first of these; part of make check-long
+    make check-wasm                                         # the first of these, without what takes long; part of make check
+    make check-wasm.all                                     # all of it; part of make check-long
     LOADER=mine.js tests/wasm/run.sh                        # with another loader
+    ENGINE=node STD=1 GERBIL=../gerbil tests/gerbil/bootstrap.sh       # half an hour: Gerbil compiles itself and its library in WebAssembly
 
 What each finds:
 
@@ -535,7 +573,8 @@ What each finds:
 - **The same output as with C.** Not a file with expected output, which one would adapt.
 - **Direct functions that stop everywhere.** With `TOWER_STOPS=n` in the environment of the compiler, each nth test fails that can stop one. `run.sh` does that with `tests/compiler/direct.scm`, with `deep.scm` (recursion of eight shapes, a million deep, and errors, exits and continuations down
   there), and with programs of the fuzzer, whose modes `wasm`, `wasm-stops-n` and `r7rs-wasm-stops` need no C compiler: `tests/compiler/fuzz/fuzz.py --direct --modes wasm-stops-3` runs 1000 programs in a minute.
-- `collector.scm`, `threads.scm` (also as in a page), `memory.scm` (more memory than there is), `backtraces.scm`, `numbers.scm`, `host.scm`, `files.scm`.
+- `collector.scm`, `threads.scm` (also as in a page), `memory.scm` (more memory than there is), `backtraces.scm`, `javascript.scm` (bridge, promises, answers of several threads, addresses above 2 GB), `eval.scm`, `numbers.scm`, `host.scm`, `files.scm`.
+- **Gerbil**: 500 files of its compiler and 3853 of its library, byte for byte the same as natively; and the tests of its library, with sockets, TLS and SQLite of JavaScript ([GERBIL.md](GERBIL.md)). It found what no small test has found.
 
 Test in more than one engine. V8 and SpiderMonkey agree about WebAssembly itself; they differ in all that is around it.
 
@@ -552,7 +591,7 @@ not fit, a wrong count of arguments. `wasm-objdump -d` or `wasm2wat`, if you hav
 
 **Different from C.** Compile with both and compare the output of `--ir`: it is the same but for the collector. So the difference is in the back end or the runtime. Try `tests/lib` first, they are small.
 
-**It hangs.** Print in `poll_oneoff` what is asked for: number of files and clocks, and the time. Mostly a thread waits for a file or a time that never comes.
+**It hangs.** Print in `poll_oneoff` what is asked for: number of files and clocks, and the time. Mostly it waits for a promise of which nobody has told it.
 
 **It is slow.**
 
@@ -588,14 +627,14 @@ and, if it is new for C too, a line in `runtime-procedures` (`src/prims.scm`). I
 
 ## 26. What is missing, and ideas
 
-Missing, and said so at run time: other programs, signals, sockets, JavaScript (a design: [HOST-JS.md](HOST-JS.md)), C, modules loaded when a program runs, processors.
+Missing, and said so at run time: other programs, signals, sockets (but by way of JavaScript), C, processors. Modules can be loaded when a program runs, if it was built `--with-modules`: [SIDE-MODULES.md](SIDE-MODULES.md).
 
-Ideas, roughly by what they would bring. None has been tried.
+Ideas, roughly by what they would bring. None has been tried, but for a part of 4.
 
 1. **Leaves**: known procedures that cannot collect, capture or switch, called with a plain call from a segment. For C this exists (`src/leaves.scm`, docs/DIRECT.md).
 2. **Static data only as roots if they can change.** Each collection goes through all of them.
 3. **Generations**, with the write barrier that the C target has.
-4. **Smaller programs**: descriptions and names as an option, and a finer choice of what the library brings along.
+4. **Smaller programs**: a finer choice of what the library brings along. Descriptions and names are options already: `--small`, `--no-eval`, `--no-function-names`, `--short-backtraces`, `--backtraces` ([BACKENDS.md](BACKENDS.md#webassembly)), `--cold` ([SIDE-MODULES.md](SIDE-MODULES.md)).
 5. **Compile at run time**: `eval` to a new module on the same memory and table.
 6. **Several workers** with shared memory: the scheduler of the C target knows several processors. The collector would have to stop them.
 7. **SIMD** for copying and comparing strings: `memory.copy` does most of it already.
@@ -616,10 +655,21 @@ The order that worked, each step with a test that runs in an engine:
 10. **Threads**: capture is there already, so it is a queue and a clock.
 11. **Large integers, doubles as text**: in your own language, if it has 128-bit words or halves of 32 bits.
 12. **Backtraces.** Do this earlier than you think: each later step is easier with them.
-13. **Browsers**: leave the program when all threads wait.
+13. **JavaScript and promises**, browsers.
 
 And three pieces of advice, if there is room for only three:
 
-- **Put the stack in memory.** Continuations, threads, exact roots, deep recursion, backtraces and leaving the program are then a few lines each.
+- **Put the stack in memory.** Continuations, threads, exact roots, deep recursion, backtraces and promises are then a few lines each.
 - **Test for space before anything happens, and start again.** Then the collector has no enemies.
 - **Compare with something**: another target, another engine, yourself.
+
+**Procedures that JavaScript holds.** The program keeps a table of them at `procedures`, which the collector moves like any root and then tells the loader (`moved`), since the loader knows a procedure by its address.
+
+- *During a call*: a body with `calls-back` is started by a runtime procedure, not an import, as it must publish `sp` and `hp`; JavaScript then enters by the export `_back`, and `$back-end` returns. While `depth` is not 0 the runtime
+  refuses what would lose the frames under us: a thread switch, a wait, a jump below `base`, calling a full continuation from outside this callback (each carries the number of its callback).
+- *Later*: the loader queues the call and wakes the program, whose thread `%js-pump` waits for it as for a file.
+- *The end*: `then-exit` calls `%js-linger` before `exit` in programs with such parameters. An earlier attempt let `main` return and the loader decide; the implicit `(exit 0)` ended the program first.
+- A variable in `tower.js` must not be called `events`: `poll_oneoff` has a parameter of that name, and shadowed the queue of calls. It looked like a program that just ends.
+- *What we got wrong*, found by review and by `tests/wasm/js-events.scm`: a queued call must hold the function, or it is collected while it waits. `set!` of a library procedure inside the library does not reach the program's calls, which
+  are compiled to the procedure itself: the program assigns `host-release!`. A runtime operation that returns a word is dropped when nobody uses it: one with an effect must return nothing. And a thread that is alone in being ready must
+  still go through `$schedule` when the loader asks for a turn, or nothing that waits for JavaScript ever happens.

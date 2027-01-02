@@ -236,6 +236,19 @@
 (define (code-asm e) (let ((name (named-c e))) (if (and generational? (string=? name "f__main")) "f__main_generational" name)))     ; as in vm.h
 (define (assembler-data?) (not (or for-module? (divided?))))
 (define (data-word w) (if (assembler-data?) (word-asm w) (word-c w)))
+;; A C compiler needs half the memory for the data of a large program if it is written without casts, as bytes of the arrays (3.3 to 1.6 GB
+;; for Gerbil's). Where the data is not in assembler, we do that for programs for Gambit; what others get is as it was. See STATIC_CELLS in vm.h.
+(define static-cells? #f)
+(define (cells?) (and static-cells? (not (assembler-data?))))
+(define (data-word-c w)                  ; as an initializer of a `cell'
+  (if (eq? (car w) 'pointer)
+      (string-append (cadr (assq (array-name (cadddr w))
+                                 (if (= (caddr w) 1) '((data "D_PAIR(") (info "D_IPAIR("))
+                                     '((data "D_OBJECT(") (symbols "D_SYMBOL(") (names "D_NAME(") (info "D_INFO(")))))
+                     (number->string (array-piece (cadddr w))) ", " (number->string (cadr w)) ")")
+      (let ((c (word-c w)))
+        (if (member c '("FALSE" "TRUE" "NIL" "VOID" "EOFVAL" "UNBOUND" "CLAUSES")) (string-append "D_" c) (string-append "{" c "}")))))
+(define (static-word w) (if (cells?) (data-word-c w) (data-word w)))    ; of an array, or of a row
 
 (define (double-c d)
   (let ((high (flonum-high d)))
@@ -319,7 +332,8 @@
         (%car w "CAR($1)") (%cdr w "CDR($1)")
         (%set-car! n "STORE(CAR($1), $2)") (%set-cdr! n "STORE(CDR($1), $2)")
         (eq? t "$1 == $2") (pair? t "IS_PAIR($1)") (null? t "$1 == NIL") (%open? t "CDR($1) == vm.open_end")
-        (fixnum? t "IS_FIXNUM($1)") (flonum? t "IS_FLONUM($1)") (char? t "IS_CHAR($1)")
+        (fixnum? t "IS_FIXNUM($1)") (flonum? t "IS_FLONUM($1)") (char? t "IS_CHAR($1)") (%special? t "IS_SPECIAL($1)")
+        (%special w "MAKE_SPECIAL(UNFIX($1))") (%special-number w "FIX(SPECIAL_NUMBER($1))")
         (symbol? t "IS_SYMBOL($1)") (string? t "IS_STRING($1)") (vector? t "IS_VECTOR($1)")
         (procedure? t "IS_CLOSURE($1)") (record? t "IS_RECORD($1)")
         (%fxquotient w "FIX_QUOTIENT($1, $2)") (%fxremainder w "FIX_REMAINDER($1, $2)")
@@ -359,7 +373,10 @@
         (%string-length w "FIX(STRING_LENGTH($1))")
         (%byte-ref w "FIX(BYTE_AT($1, $2))")
         (%byte-set! n "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)")
-        (%vector-length w "FIX(COUNT_OF($1))")
+        (vector-length w "FIX(COUNT_OF($1))") (%vector-length w "FIX(COUNT_OF($1))")
+        (%vector-index? t "IS_VECTOR($1) && INDEX_OK($1, $2)")
+        (%bytes-index? t "IS_STRING($1) && IS_FIXNUM($2) && UNFIX($2) >= 0 && (word)UNFIX($2) < STRING_LENGTH($1)")
+        (vector-ref w "ELEMENT_AT($1, $2)")
         (%vector-ref w "ELEMENT_AT($1, $2)")
         (%vector-set! n "STORE(ELEMENT_AT($1, $2), $3)")
         (%byte w "FIX(BYTE_AT($1, $2))") (%set-byte! n "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)") (%element w "ELEMENT_AT($1, $2)") (%set-element! n "STORE(ELEMENT_AT($1, $2), $3)")
@@ -380,7 +397,7 @@
         (%record-ref-flonum d "RECORD_DOUBLE($1, UNFIX($2))")
         (%record-set-flonum! n "SET_RECORD_DOUBLE($1, UNFIX($2), #3)")
         (%record-cas! t "RECORD_CAS($1, UNFIX($2), $3, $4)") (%record-word-cas! t "RECORD_CAS($1, UNFIX($2), $3, $4)")
-        (%hold! n "HOLD()") (%let-go! n "LET_GO(HELD)") (%in-order! n "IN_ORDER()")
+        (%uninterrupted n "(void)0") (%hold! n "HOLD()") (%let-go! n "LET_GO(HELD)") (%in-order! n "IN_ORDER()")
         (%dynamic w "vm.dynamic") (%set-dynamic! n "vm.dynamic = $1") (%dynamic-binding w "DYNAMIC_BINDING($1)")
         (%note-caller! n "NOTE_CALLER($1)")
         (cell-ref w "CELL_VALUE($1)") (cell-set! n "STORE(CELL_VALUE($1), $2)")
@@ -404,6 +421,7 @@
         (load w "WORD_AT($1)") (store! n "WORD_AT($1) = $2") (store-value! n "WORD_AT($1) = $2")
         (load-byte w "BYTE_AT_ADDRESS($1)") (store-byte! n "BYTE_AT_ADDRESS($1) = $2")
         (load-double d "DOUBLE_AT($1)") (store-double! n "DOUBLE_AT($1) = #2")
+        (load-float d "(double)FLOAT_AT($1)") (store-float! n "FLOAT_AT($1) = (float)#2")
         (copy-bytes! n "memmove((void *)$1, (void *)$2, $3)")))
     (share-lines! t)
     t))
@@ -693,8 +711,8 @@
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
-  (define info (data-word (origin-data origin line)))
-  (set! debug-entries (cons (list (new-named name #f) info (data-word (info-constant! (map names-in-frame vars)))) debug-entries)))
+  (define info (static-word (origin-data origin line)))
+  (set! debug-entries (cons (list (new-named name #f) info (static-word (info-constant! (names-of-frame vars)))) debug-entries)))
 (define (fetch-captured! pack) (if pack (for-each (lambda (e) (emit-op (car e) (cdr e))) (pack-vars pack))))
 
 (define (new-segment suffix) (new-named (unique-name (string-append this-procedure "_" suffix)) #f))
@@ -769,6 +787,29 @@
 
 (define (iota1 n) (map (lambda (i) (+ i 1)) (iota n)))
 
+;; ---- Quiet code ------------------------------------------------------------------------------------
+
+;; Its tests look for space only (vm.h): see `quiet-body?' in cut.scm. We write it as other code and then rename the tests.
+(define quiet? #f)                       ; is what we are writing such code?
+(define quiet-tests '(("NO_INTERRUPT" . "NO_COLLECT") ("SPACE_FOR" . "QUIET_SPACE_FOR") ("POLL" . "QUIET_POLL") ("POLL_MORE" . "QUIET_POLL_MORE")
+                      ("POLL_POPPED" . "QUIET_POLL_POPPED") ("POLL_RETURN" . "QUIET_POLL_RETURN") ("POLL_RETURN_POPPED" . "QUIET_POLL_RETURN_POPPED")
+                      ("POLL_INTERRUPT_RETURN" . "QUIET_POLL_INTERRUPT_RETURN")))
+(define (with-quiet-tests c)             ; c, whose names of tests are replaced
+  (define n (string-length c))
+  (define (name-char? c) (or (char-alphabetic? c) (char-numeric? c) (char=? c #\_)))
+  (define (end i) (if (and (< i n) (name-char? (string-ref c i))) (end (+ i 1)) i))
+  (let loop ((i 0) (from 0) (done '()))
+    (cond ((= i n) (string-append* (reverse (cons (substring c from n) done))))
+          ((name-char? (string-ref c i))
+           (let* ((to (end i)) (new (assoc (substring c i to) quiet-tests)))
+             (if new (loop to to (cons (cdr new) (cons (substring c from i) done))) (loop to from done))))
+          (else (loop (+ i 1) from done)))))
+(define (emit-quietly quiet thunk)       ; thunk writes code that is quiet, or not
+  (if (and quiet (not quiet?))
+      (begin (set! quiet? #t)
+             (let ((c (emitted thunk))) (set! quiet? #f) (emit (with-quiet-tests c))))
+      (thunk)))
+
 ;; ---- A segment as C ---------------------------------------------------------------------------------
 
 ;; What must be where, and what is tested, src/cut.scm has decided. Here a segment becomes a C function: a goto is one of C, and what follows a join is there
@@ -815,6 +856,8 @@
   (set! written-segment s) (set! rare? (segment-rare? s))
   (set! frame-again? #f) (set! home-labels '()) (set! always-new '())
   (set! inline-labels (map (lambda (c) (cons (tail-copy-label c) 'copy)) (segment-copies s)))
+  (emit-quietly (segment-quiet s)
+   (lambda ()
   (emit "\nSEGMENT(" name ") {\n")
   (case kind
     ((resumed)
@@ -839,7 +882,7 @@
                (else (emit test) (if (segment-interrupts? s) (emit-interrupt-test))))
          (emit code)))))
   (emit "}\n")
-  (forget-labels!))
+  (forget-labels!))))
 
 ;; The segment's own code, then the copies that a goto reaches. vars: those that the segment has declared.
 (define (emit-with-copies vars copies emit-own)
@@ -852,7 +895,8 @@
     (for-each (lambda (c) (for-each (lambda (p) (if (not (memq p vars)) (emit "    " (declare-c p) ";\n"))) (tail-copy-params c))) (reverse copies))
     (emit (if (pair? copies) "    {\n" "") code (if (pair? copies) "    }\n" ""))
     (for-each emit texts)))
-(define (emit-copy c)
+(define (emit-copy c) (emit-quietly (label-quiet? (tail-copy-label c)) (lambda () (emit-copy-of c))))
+(define (emit-copy-of c)
   (let ((l (tail-copy-label c)) (params (tail-copy-params c)) (body (tail-copy-body c)))
     (emit "  " (label-c l) ":\n")
     (emit-poll (tail-copy-poll c))
@@ -958,6 +1002,8 @@
 
 ;; Loop l, whose parameters have their first values. poll and the others: see cut.scm and settle.scm.
 (define (emit-loop l params body poll home rounds plan)
+  (emit-quietly (label-quiet? l) (lambda () (emit-loop-of l params body poll home rounds plan))))
+(define (emit-loop-of l params body poll home rounds plan)
   (let* ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")) (plain? (or low-level? count-tests?))
          (new (if plain? '() (new-in-each-turn l params body))) (before always-new))
     (set! inline-labels (cons entry inline-labels))
@@ -1137,6 +1183,10 @@
 ;; ---- Procedures ----------------------------------------------------------------------------------------------
 
 (define include-source? #f)
+;; --short-backtraces: frames name their procedure, file and line, but no variables; so a backtrace shows none. Those names are lists of their own for
+;; each place a call returns to, the larger part of the descriptions.
+(define short-backtraces? #f)
+(define (names-of-frame vars) (if short-backtraces? '() (map names-in-frame vars)))
 
 (define (describe-procedure! info)
   (set! this-description (map (lambda (d) (info-constant! d))
@@ -1166,7 +1216,7 @@
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (tell-obstacles! proc)
        (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))
-         (define (describe! e) (set! debug-entries (cons (list e (data-word this-info) (if (assembler-data?) "5" "FALSE")) debug-entries)))
+         (define (describe! e) (set! debug-entries (cons (list e (static-word this-info) (if (assembler-data?) "5" (if (cells?) "D_FALSE" "FALSE"))) debug-entries)))
          (cond (clauses (describe! (named-procedure label))
                         (emit-choice name clauses))      ; nobody calls it directly: see `lower-call'
                (else
@@ -1371,7 +1421,7 @@
       (let ((word (vector-ref (array-words a) i)) (first? (= (remainder i 4) 0)))
         (if (assembler-data?)
             (emit (if first? "\n    \".quad " ",") (word-asm word) (if (or (= (remainder i 4) 3) (= i (- n 1))) "\\n\"" ""))
-            (emit (if first? "\n    " "") (word-c word) ", ")))
+            (emit (if first? "\n    " "") (if (cells?) (data-word-c word) (word-c word)) ", ")))
       (loop (+ i 1)))))
 
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
@@ -1412,7 +1462,7 @@
                             (with-needs (lambda () (emitted (lambda () (emit-low-definitions low)))))))
          (data (with-needs (lambda () (emitted (lambda () (emit-data linkage)))))))
     (define (prologue-c)                 ; what each part sees before vm.h, and what decides about the macros there
-      (string-append (host-prologue-c) (if generational? "#define GENERATIONAL 1\n" "") (if (divided?) "#define DIVIDED\n" "")))
+      (string-append (host-prologue-c) (if generational? "#define GENERATIONAL 1\n" "") (if (cells?) "#define STATIC_CELLS\n" "") (if (divided?) "#define DIVIDED\n" "")))
     (define (emit-hashed needed data pieces)
       (define (text) (emit-part needed data code pieces))
       (if for-module?
@@ -1426,6 +1476,7 @@
     (emit "/* PARTS=" part-count ". Generated by the compiler. The macros are explained in runtime/c/vm.h. */\n"
           (prologue-c) "#include \"vm.h\"\n" (if (host-code-used?) "#include \"hostcall.h\"\n\n" "\n"))
     (if (not for-module?) (for-each (lambda (i) (emit "PIECE_DATA(" (+ i 1) ");\n")) (iota (image-piece c-image))))
+    (if (and for-module? (cells?)) (emit "BYTES(data, 0);\n"))     ; elsewhere PIECE_DATA says so
     (if (= part-count 1)
         (emit-hashed (all-needed (append (car low-definitions) (car data) (append-map cadr (car parts)))) (string-append (cdr low-definitions) (cdr data)) (car parts))
         (let* ((none (map (lambda (p) "") parts)) (texts (cons (cdr data) (append none (list (cdr low-definitions)))))
@@ -1458,6 +1509,14 @@
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
   (emit "\n")
   (if for-module? (emit "#pragma GCC visibility push(hidden)\nPIECE_DATA(0);\n#pragma GCC visibility pop\n"))         ; they refer to each other
+  (if (and native-note native-object?)
+      (emit "__attribute__((used, section(\".tower_note\"))) static const char tower_object_note[] = {"
+            (string-append* (map (lambda (c) (string-append (number->string (char->integer c)) ",")) (string->list native-note)))
+            "0};\n"))
+  (if (and native-note (not native-object?) (pair? linkage))
+      (emit "__attribute__((used, visibility(\"default\"))) const char " (if native-module? "tower_module_note" "tower_host_note") "[] = {"
+            (string-append* (map (lambda (c) (string-append (number->string (char->integer c)) ",")) (string->list native-note)))
+            "0};\n"))
   (for-each emit-array (reverse (image-arrays c-image)))
   (if (not (divided?)) (emit-rows)
       (begin (emit "\nEVERYTHING(")

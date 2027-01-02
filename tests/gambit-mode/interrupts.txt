@@ -1,0 +1,6 @@
+;; What Gambit answers to interrupts.scm. Written by run.py --ask
+1 2000000
+2 20000
+3 400000
+4 400000
+5 had-its-turn

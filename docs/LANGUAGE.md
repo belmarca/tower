@@ -99,6 +99,7 @@ exactly the number of arguments shown, and are also first-class values.
     flonum-high flonum-low       the top/bottom 32 bits of a double, as fixnums
     make-flonum                  (high low) inverse
     char->integer integer->char
+    %special? %special %special-number    objects that are only themselves, one for each number from 0: #!optional and others of Gambit, see lib/output.scm. UNCHECKED
     string-length byte-ref byte-set!      (s i) (s i byte)
     vector-length vector-ref vector-set!
     f64vector? f64vector-length f64vector-ref f64vector-set!      vectors of raw doubles, for flonums only; (make-f64vector n x)

@@ -63,6 +63,7 @@
     (store-value! (word word) void store-value!)      ; of what may be a pointer into the heap: the generational collector must know of it
     (load-byte (word) word load-byte pure reads)      (store-byte! (word word) void store-byte!)
     (load-double (word) double load-double pure reads) (store-double! (word double) void store-double!)
+    (load-float (word) double load-float pure reads)   (store-float! (word double) void store-float!)    ; 4 bytes; a double outside
     (copy-bytes! (word word word) void copy-bytes!)))
 
 (define (kind-of-result type) (case type ((double) 'flo) ((void) 'none) ((test) 'bool) (else 'any)))
