@@ -82,6 +82,7 @@ Merged upstream: [#2](https://github.com/belmarca/tower/pull/2), [#3](https://gi
 | An uncaught record or `(gambit)` structure is printed with the name of its type | `lib/gambit/`, `lib/errors.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | Gambit mode in JavaScript: TCP ports (node's `net`, which Bun and Deno have too), the ports of child processes, process ids | `lib/gambit/gambit-js.scm`, `lib/gambit/gambit-more.scm`, `runtime/wasm/tower.js` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | C interface: `long long`, headers with include guards declared by several modules, Tower's own `_gambit#.scm` (ported from Gambit's, which keeps its notice) | `lib/gambit/gambit-c.scm`, `lib/gambit/_gambit#.scm`, `lib/gambit/_gambit-syntax#.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| Gambit mode: `namespace` as far as `std/ffi` needs it: a listed name can also be called with its prefix | `lib/gambit/gambit-syntax.sld`, `docs/R7RS.md` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | A small flonum printer in the core (`lib/decimals.scm`): Schubfach with a constant powers-of-ten table; printing fixnums and flonums in `--whole` R7RS programs without eval no longer keeps the exact/bignum tower | `lib/decimals.scm`, `lib/layout.scm`, `lib/numbers.scm`, `lib/output.scm`, `lib/r7rs/`, `tools/wide-powers.py`, `src/compile.scm` | [#18](https://github.com/belmarca/tower/pull/18), open |
 
 #1 shows the Gambit mode and what goes with it in one diff; what is left of it when the others are merged will be split, too.
