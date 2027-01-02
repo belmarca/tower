@@ -119,13 +119,27 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
                             (else (body (+ j 1) (if (char-whitespace? (string-ref s j)) last (string-ref s j))))))))
               ((word-char? (string-ref s i)) (let ((w (word-at s i))) (head (+ i (string-length w)) w)))
               (else (head (+ i 1) name)))))))
+(define-for-syntax directive              ; of a line `#word name', (word . name); or #f
+  (r7:lambda (line)
+    (let ((i (skip-blanks line 0)))
+      (and (< i (string-length line)) (char=? (string-ref line i) #\#)
+           (let* ((j (skip-blanks line (+ i 1))) (word (word-at line j)))
+             (cons word (word-at line (skip-blanks line (+ j (string-length word))))))))))
+(define-for-syntax include-guarded?       ; is all of the text between `#ifndef X' `#define X' and its end? Then it is the same in every module
+  (r7:lambda (text)
+    (let first ((l (lines text)) (guard #f))
+      (and (pair? l)
+           (let ((d (directive (car l))))
+             (cond ((not d) (first (cdr l) guard))
+                   (guard (and (string=? (car d) "define") (string=? (cdr d) guard)))
+                   (else (and (string=? (car d) "ifndef") (first (cdr l) (cdr d))))))))))
 (define-for-syntax note-names            ; what a c-declare defines that another module has, too, gets a name of its own
   (r7:lambda (text)
     (let loop ((l (lines text)) (rest text))
       (if (pair? l)
           (let ((line (car l)))
             (if (and (> (string-length line) 6) (string=? (substring line 0 6) "static") (not (word-char? (string-ref line 6))))
-                (let* ((name (and (not (contains? text "#ifndef ___GERBIL_FFI")) (static-function rest)))    ; with this guard they are the same everywhere
+                (let* ((name (and (not (contains? text "#ifndef ___GERBIL_FFI")) (not (include-guarded? text)) (static-function rest)))    ; with a guard they are the same everywhere
                        (there (and name (assoc name ffi-functions))))
                   (cond ((not name))
                         ((not there) (set! ffi-functions (cons (cons name ffi-module) ffi-functions)))

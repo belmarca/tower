@@ -31,6 +31,8 @@
 (show 3 (foreign? (tmp)))
 (show 4 (list (big 100000000000000000) (big 18446744073709551614) (small -100000000000000000)))
 (show 16 (list (biggest 100000000000000000) (biggest 18446744073709551614) (smaller -100000000000000000) (smaller -5) (smaller 7)))
+(c-declare "#ifndef TWICE_H\n#define TWICE_H\nstatic int twice(int x) { return 2 * x; }\n#endif\n")
+(show 17 (list (part-twice 4) ((c-lambda (int) int "___return(twice(___arg1) + 1);") 5)))
 (show 5 (list (count '("a" "bb")) (count '()) (length-of "abc") (length-of #f) (half 3.) (env "NO_SUCH_VARIABLE_HERE")))
 (show 6 (map (c-lambda (int int) int "___return(___arg1 * ___arg2);") '(2 3) '(4 5)))
 (c-declare "#ifndef ___GERBIL_FFI_MACROLOGY\n#define ___GERBIL_FFI_MACROLOGY\nstatic ___SCMOBJ ffi_free (void *ptr)\n{\n free (ptr);\n return ___FIX (___NO_ERR);\n}\n#endif\n")
