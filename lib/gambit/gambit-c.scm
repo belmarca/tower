@@ -140,10 +140,11 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
 (define-for-syntax ffi-same
   '((scheme-object . any) (int . int) (unsigned-int . unsigned) (long . long) (unsigned-long . unsigned-long) (size_t . size) (ssize_t . ssize) (int8 . int8) (unsigned-int8 . uint8)
     (int16 . int16) (unsigned-int16 . uint16) (int32 . int32) (unsigned-int32 . uint32) (double . double) (float . float) (bool . bool) (void . void)))
-(define-for-syntax ffi-wide '((int64 . "int64_t") (unsigned-int64 . "uint64_t") (unsigned-long . "unsigned long")))      ; may need more than the 61 bits of a fixnum: two halves
+(define-for-syntax ffi-wide '((int64 . "int64_t") (unsigned-int64 . "uint64_t") (unsigned-long . "unsigned long") (long-long . "long long") (unsigned-long-long . "unsigned long long")))      ; may need more than the 61 bits of a fixnum: two halves
 (define-for-syntax ffi-c
   '((pointer . "void *") (scheme-object . "word") (unsigned-int . "unsigned") (unsigned-long . "unsigned long") (int8 . "int8_t") (unsigned-int8 . "uint8_t") (int16 . "int16_t")
-    (unsigned-int16 . "uint16_t") (int32 . "int32_t") (unsigned-int32 . "uint32_t") (int64 . "int64_t") (unsigned-int64 . "uint64_t")))
+    (unsigned-int16 . "uint16_t") (int32 . "int32_t") (unsigned-int32 . "uint32_t") (int64 . "int64_t") (unsigned-int64 . "uint64_t") (long-long . "long long")
+    (unsigned-long-long . "unsigned long long")))
 (define-for-syntax string-type? (r7:lambda (t) (memq t '(char-string UTF-8-string nonnull-char-string nonnull-UTF-8-string))))
 (define-for-syntax list-type? (r7:lambda (t) (memq t '(nonnull-UTF-8-string-list nonnull-char-string-list))))
 (define-for-syntax host-type             ; of a parameter or result that needs nothing more
@@ -245,7 +246,7 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
                                                                    ") { " (returns code) " }")))
                                   #'(host-declare (c text)))))
                     (string-append c " r = " own "(" (arguments-of n (r7:lambda (i) (numbered "___arg" i))) "); *high = (int64_t)(("
-                                   (if (string=? c "int64_t") "int64_t" "uint64_t") ")r >> 32); *low = (uint32_t)r;"))
+                                   (if (member c '("int64_t" "long long")) "int64_t" "uint64_t") ")r >> 32); *low = (uint32_t)r;"))
                   (returns code)))
              (code (let ((all (string-append before code)))
                      (if (contains? all ";") all (string-append all ";"))))
