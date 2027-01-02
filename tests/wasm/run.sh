@@ -41,6 +41,13 @@ check() {                               # check program argument engine ...
     done
 }
 
+# Is what comes in what the file says?
+same() {
+    [ -f "$1" ] || { echo "$1: no expected output"; return 1; }
+    cat >"$tmp/said"
+    cmp -s "$tmp/said" "$1" || { diff "$1" "$tmp/said" | head -n 10 | cut -c 1-300; return 1; }
+}
+
 build/tower-compiler --library lib/ --run tests/wasm/operations.scm || : >"$tmp/failed"
 
 jobs=0
@@ -105,8 +112,53 @@ wait
 build/tower-compiler tests/wasm/memory.scm --library lib/ --wasm -o "$tmp/memory.wasm" || : >"$tmp/failed"
 for engine; do
     case $engine in *jsc) end=-- ;; *) end= ;; esac
-    if timeout 60 $engine "$loader" $end "$tmp/memory.wasm" 2>&1 | cmp -s - tests/wasm/memory.out; then echo "tests/wasm/memory.scm, $engine: ok"
+    if timeout 60 $engine "$loader" $end "$tmp/memory.wasm" 2>&1 | same tests/wasm/memory.out; then echo "tests/wasm/memory.scm, $engine: ok"
     else echo "tests/wasm/memory.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+done
+# Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
+for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-library; do
+    compiler=tower-compiler; case $test in js-r7rs|js-library) compiler=tower-r7rs ;; esac
+    build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
+    for engine; do
+        case $engine in *jsc|*browser.py*) continue ;; esac
+        if { timeout 60 $engine "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | same tests/wasm/$test.out; then echo "tests/wasm/$test.scm, $engine: ok"
+        else echo "tests/wasm/$test.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+        [ "$engine" = node ] || continue
+        if { timeout 60 node tests/wasm/page.js "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | same tests/wasm/$test.out; then echo "tests/wasm/$test.scm, as in a page: ok"
+        else echo "tests/wasm/$test.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
+    done
+done
+# Calls that wait while their functions are collected
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-compiler tests/wasm/js-events.scm --library lib/ --wasm -o "$tmp/events.wasm" && { timeout 60 node --expose-gc "$loader" "$tmp/events.wasm" 2>&1; echo "status $?"; } | same tests/wasm/js-events.out
+    then echo "tests/wasm/js-events.scm, node: ok"; else echo "tests/wasm/js-events.scm, node: FAILED"; : >"$tmp/failed"; fi
+done
+# A program that waits for what cannot come is no good end, also while JavaScript holds one of its procedures
+for engine; do
+    [ "$engine" = node ] || continue
+    build/tower-compiler tests/wasm/js-stuck.scm --library lib/ --wasm -o "$tmp/stuck.wasm" || { echo "tests/wasm/js-stuck.scm: does not compile"; : >"$tmp/failed"; continue; }
+    got=$(timeout 60 node "$loader" "$tmp/stuck.wasm" 2>&1; echo "status $?")
+    case $got in "waiting"*"which has nothing left to do"*"status 70") echo "tests/wasm/js-stuck.scm, node: ok" ;; *) echo "tests/wasm/js-stuck.scm, node: FAILED"; echo "$got"; : >"$tmp/failed" ;; esac
+done
+# cond-expand (compilation-target ...): one program, both targets
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-r7rs tests/wasm/cond-expand.scm --library lib/ --wasm -o "$tmp/ce.wasm" && { timeout 60 node "$loader" "$tmp/ce.wasm" 2>&1; echo "status $?"; } | same tests/wasm/cond-expand.out
+    then echo "tests/wasm/cond-expand.scm, WebAssembly: ok"; else echo "tests/wasm/cond-expand.scm, WebAssembly: FAILED"; : >"$tmp/failed"; fi
+    if bin/tower tests/wasm/cond-expand.scm -o "$tmp/ce" && { "$tmp/ce" 2>&1; echo "status $?"; } | same tests/wasm/cond-expand.c.out
+    then echo "tests/wasm/cond-expand.scm, C: ok"; else echo "tests/wasm/cond-expand.scm, C: FAILED"; : >"$tmp/failed"; fi
+    printf '(import (scheme base))\n(cond-expand (,#t 1))\n' >"$tmp/pure.scm"
+    case $(bin/tower --r7rs "$tmp/pure.scm" -o "$tmp/pure" 2>&1) in *"an extension of Tower"*) echo "cond-expand with a comma, --r7rs: refused: ok" ;; *) echo "cond-expand with a comma, --r7rs: FAILED"; : >"$tmp/failed" ;; esac
+done
+# Bodies of another program are refused; and a program without them has no .js
+for engine; do
+    [ "$engine" = node ] && [ -s "$tmp/js.js" ] && [ -s "$tmp/js-r7rs.js" ] || continue
+    cp "$tmp/js.js" "$tmp/right.js"; cp "$tmp/js-r7rs.js" "$tmp/js.js"
+    got=$(node "$loader" "$tmp/js.wasm" 2>&1; echo "status $?")
+    case $got in *"does not belong to this program"*"status 70") echo "js bodies of another program: ok" ;; *) echo "js bodies of another program: FAILED"; echo "$got"; : >"$tmp/failed" ;; esac
+    cp "$tmp/right.js" "$tmp/js.js"
+    if [ -e "$tmp/threads.wasm" ] && [ ! -e "$tmp/threads.js" ]; then echo "no .js without js bodies: ok"; else echo "no .js without js bodies: FAILED"; : >"$tmp/failed"; fi
 done
 # Direct functions (docs/DIRECT.md) that stop now and then: every nth test fails that can stop one. Programs of the fuzzer, too, compared with the seed
 for n in 1 3 7; do

@@ -158,7 +158,7 @@ How Tower works:
 - [COMPILER-LIBRARY](docs/COMPILER-LIBRARY.md): the compiler for programs: linters, passes of your own, compilers for other languages
 - [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): frames, sharing, and the design of a second IR
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [UNIVERSAL-BACKEND](docs/UNIVERSAL-BACKEND.md): a design, one back end for all; [DIRECT](docs/DIRECT.md): fast calls
-- [HOST-JS](docs/HOST-JS.md): the design of an interface to JavaScript
+- [HOST-JS](docs/HOST-JS.md): calling JavaScript, from programs for WebAssembly
 - [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how programs compute with flonums, and what it costs; [EXPANDER](docs/EXPANDER.md): hygiene
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
 - [REPORT-2026-12-30](docs/REPORT-2026-12-30.md): Gerbil's HTTP server on Tower and on Gambit; [REPORT-2026-12-29](docs/REPORT-2026-12-29.md): the latest measurements against Chez, Gambit and Bigloo, and what changed; [REPORT-2026-12-27](docs/REPORT-2026-12-27.md) also has C

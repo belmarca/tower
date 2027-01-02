@@ -1,0 +1,117 @@
+;;; js.scm -- what programs for WebAssembly do with the answers of js bodies. docs/HOST-JS.md; the compiler's part is
+;;; src/host-js.scm. Only the procedures that a program uses become a part of it.
+
+;; A string of the core, which is bytes: in R7RS programs that name means another thing.
+(define (%js-string? x) (string? x))
+
+;; A promise is waited for as a file is, by its number, far above those of files: the loader answers poll_oneoff. So other threads run, and in a page the
+;; page.
+(define (%js-await number)
+  (if (not (%js-settled? number))
+      (begin (wait-for-input (+ #x1000000 number)) (%js-await number))))
+
+;; Strings and bytes: JavaScript has kept them under a number, 0 for null. Threads may switch while we make room.
+(define (%js-answer number)
+  (if (eq? number 0)
+      #f
+      (let ((s (make-string (%js-length number) 0)))
+        (%js-take! number s)
+        s)))
+
+;; Objects of JavaScript are host values: their address is the number of their slot there, 0 once released. This is the type that is anything; see
+;; define-host-type for others.
+(define %type:js (%record #t 'js '(address) (lambda (it) (%js-release it))))
+(define (%js-any? x) (if (host-value? x) (not (host-released? x)) #f))
+(define (%js-object? x type) (if (%record? x type) (not (eq? (%record-word x 1) 0)) #f))
+
+;; What was thrown, where an error of a js body is: an object, or #f. Such a condition has one field more, which nothing else looks at and nothing prints.
+(define (js-error-object c)
+  (if (and (condition? c) (%js-carries? c)) (%record-word c 4) #f))
+
+;; where: #(procedure). slot: of what has just been thrown. It was taken at once: another thread's call may throw too. If it is what we have thrown
+;; in a callback, that error itself goes on. The body's procedure raises what we return, so that backtraces name it.
+(define (%js-failure where slot)
+  (let ((own (%js-own slot)))
+    (if (eq? own 0)
+        (let* ((object (%js-adopt slot (%record %type:js 0)))          ; #f for slot 0: a result of the wrong type, nothing was thrown
+               (message (%js-answer (%js-message slot)))
+               (name (vector-ref where 0))
+               (text (string-append (symbol-name name) ": " message)))
+          (if object (%record %type:condition name text '() object) (make-condition name text '())))
+        (cdr (assv own %js-thrown)))))
+
+;; ---------------------------------------------------------------- Procedures that JavaScript holds
+
+;; The loader calls them by number. During a call that is by the export _back, which runs %js-back; later, their events are taken by a thread of ours,
+;; which waits for them as for a file.
+(define %js-pumping #f)
+(define (%js-function procedure invoker signature)
+  (if (not %js-pumping) (%js-start))
+  (%js-forget-dropped)
+  (%js-procedure procedure invoker signature))
+(define (%js-forget-dropped) (if (not (eq? (%js-dropped) 0)) (%js-forget-dropped)))
+(define (%js-start)
+  (set! %js-pumping #t)
+  (%js-set-dispatcher! %js-back)
+  (if (not %js-release-hooked)
+      (let ((signal %signal-trap))
+        (set! %js-release-hooked #t)
+        ;; What the runtime refuses in callbacks says all in its text
+        (set! %signal-trap (lambda (op a b) (if (and (string? op) (string-prefix? "a " op)) (raise (make-condition 'declaration op '())) (signal op a b))))))
+  (set! %js-finished (new-channel 1))
+  (spawn %js-pump))
+(define %js-release-hooked #f)
+;; What host-release! is in a program that may give JavaScript a procedure. The program assigns it (see js-preparing in src/host-js.scm): what the
+;; library assigns itself, the compiler does not see, and calls of the program would go to the old one.
+(define (%js-releasing release)
+  (lambda (x) (if (procedure? x) (begin (%js-forget x) (if #f #f)) (release x))))
+
+;; The end of a program that may have given JavaScript a procedure: it goes on while JavaScript holds one, until (exit).
+(define %js-finished #f)
+(define (%js-linger)
+  (if %js-pumping
+      (begin (%js-flush)
+             (%js-lingers!)                  ; from here on, a JavaScript that has nothing left to do ends the program well
+             (channel-receive! %js-finished)
+             (%js-linger))))
+(define (%js-flush)                      ; what events print is seen when we wait for the next
+  (flush-output stdout)
+  (flush-output stderr)
+  (%flush-files flush-output))
+
+;; What errors in callbacks were, so that the call that they come out of raises the same: ((number . condition) ...), the latest first
+(define %js-thrown '())
+(define %js-throws 0)
+(define (%js-back id)
+  (let ((call (%js-frame))
+        (outer %js-callbacks))
+    (set! %js-callbacks (+ outer 1))
+    (try (lambda () (((%js-invoker id) (%js-held id) call)))
+         (lambda (c)
+           (set! %js-callbacks outer)
+           (set! %js-throws (+ %js-throws 1))
+           (set! %js-thrown (cons (cons %js-throws c) (if (> (length %js-thrown) 15) (list-head %js-thrown 15) %js-thrown)))
+           (%js-threw %js-throws (%js-text c))))
+    (set! %js-callbacks outer)))
+;; What JavaScript is told of an error. An error in making that text would be one outside of the callback.
+(define (%js-text c) (try (lambda () (condition->string c)) (lambda (e) "an error that cannot be printed")))
+
+;; Events, and promises to be given: each in a new thread. -1: JavaScript holds nothing of ours anymore.
+(define (%js-pump)
+  (%js-flush)
+  (wait-for-input #x2000000)
+  (let next ()
+    (let ((id (%js-event)))
+      (cond ((< id 0) (set! %js-pumping #f) (channel-send! %js-finished #t))
+            ((= id 0) (%js-pump))
+            (else
+             ;; Taken at once: host-release! by another thread would empty the table's entry
+             (let* ((invoker (%js-invoker id)) (procedure (%js-held id)) (call (%js-frame)))
+               (%js-run-event invoker procedure call))
+             (next))))))
+(define (%js-run-event invoker procedure call)
+  (let* ((failed (lambda (c) (if (not (%js-rejected call (%js-text c))) (raise c)))))
+    (try (lambda ()                       ; the arguments are converted here, the procedure runs in its thread
+           (let ((run (invoker procedure call)))
+             (spawn (lambda () (try run failed)))))
+         failed)))

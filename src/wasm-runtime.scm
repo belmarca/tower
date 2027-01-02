@@ -41,6 +41,9 @@
 (define wasm-sleepers 2080)                   ; when (a fixnum), thread; the first to wake is the last one
 (define wasm-waiters 2096)                    ; file descriptor * 2 + (1 if for output), a fixnum; thread
 (define wasm-subscriptions 2112)              ; for poll_oneoff
+(define wasm-raised 2132)                     ; 1 if the js body just called has thrown: src/host-js.scm
+(define wasm-handles 2144)                    ; objects of JavaScript: see `js-runtime-functions' there
+(define wasm-procedures 2160)                 ; those of ours that JavaScript holds: a table like those of the scheduler
 (define wasm-left 2128)                       ; 1 if the program has only returned to let JavaScript go on: see $schedule
 (define wasm-tables-with-values (list wasm-woken wasm-others wasm-sleepers wasm-waiters))
 (define (wasm-table-place t) `(i32.load 0 (i ,t))) (define (wasm-table-bytes t) `(i32.load 4 (i ,t))) (define (wasm-table-first t) `(i32.load 8 (i ,t))) (define (wasm-table-count-of t) `(i32.load 12 (i ,t)))
@@ -57,6 +60,8 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (floor i 0) (heap-end i 0) (ceiling i 0) (lacks i 0) (stopped-sp i 0) (stops i 0)         ; direct functions: src/direct-wasm.scm
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
+    ,@(if (null? js-functions) '()
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (lingers i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.
@@ -170,6 +175,7 @@
        (return))
      (_resume () "" () (i32.store 0 (i ,wasm-left) (i 0)) (return_call $schedule (global.get kept)))
      (segment $end () (return))
+     ,@(if (null? js-functions) '() (js-entry-functions))
      ($fatal ((from i) (bytes i)) "" ()
        (i32.store 0 (i 16) from) (i32.store 0 (i 20) bytes)
        (drop (call fd_write (i 2) (i 16) (i 1) (i 24)))
@@ -193,6 +199,7 @@
      ;; For `start-over' in %read and %write, which passes -1 - this number: file descriptor * 2 + (1 if for output).
      ($wait-for-file ((sp i) (hp i) (file i)) "" ()
        (if (i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving)) ((call $poll (l 2000000)) ,(wasm-return-word '(l #x35))))
+       ,@(if (null? js-functions) '() (js-no-waiting '(l 5)))
        (call $save-thread sp)
        ,(wasm-set-field '(global.get thread) wasm-thread-waits-field (wasm-fix '(i64.extend_i32_u (i32.shr_u file (i 1)))))
        (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) ,(wasm-fix '(i64.extend_i32_u file)) (global.get thread))
@@ -200,8 +207,10 @@
      ;; A test has failed. On top of the stack is a frame that starts again what needs so many bytes. Returns into it, with that much space.
      ($pause ((sp i) (hp i) (bytes i)) "" ((f L) (now L))
        (if (i32.lt_s bytes (i 0)) ((return_call $wait-for-file sp hp (i32.sub (i -1) bytes))))
-       (if ,(wasm-no-room? `(i32.add bytes (i ,wasm-ticks))) ((return_call $collect sp hp bytes)))
+       (if ,(if (null? js-functions) (wasm-no-room? `(i32.add bytes (i ,wasm-ticks))) `(i32.or ,(wasm-no-room? `(i32.add bytes (i ,wasm-ticks))) (global.get crowded))) ((return_call $collect sp hp bytes)))
        (global.set limit (i ,wasm-reserve)) (global.set alarms (i 0))
+       ;; While a procedure of ours runs for JavaScript, no thread switches
+       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
        (if (global.get leaving) ((global.set leaving (i32.or (global.get leaving) (i 1))) ,(wasm-return-word '(l #x35))))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
        (global.set alarms (i 1))
@@ -217,12 +226,14 @@
        (set now (i64.sub now (global.get since)))
        (if (i64.ge_s now (l ,wasm-short-slice))
            ((call $look-around)
-            (if (call $gives-way? now)
+            ;; A thread that is alone in being ready, too: only $schedule lets JavaScript have its turn
+            (if (i32.or (global.get wish) (call $gives-way? now))
                 ((call $save-thread sp)
                  (call $add (i ,wasm-others) (global.get thread))
                  (return_call $schedule hp)))))
        ,(wasm-return-word '(l #x35)))
      ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old i) (old-size i) (failed i) (end i) (free L) (from L) (from-end L))
+       ,@(if (null? js-functions) '() '((global.set crowded (i 0))))
        (set n (i32.sub (global.get high) sp))
        (set old-size (global.get size))
        (set old (select (global.get space) (global.get spare) (i32.lt_u (global.get space) (global.get spare))))      ; the lower one
@@ -250,10 +261,12 @@
               `((l ,(+ wasm-roots (* 8 (length wasm-root-globals)))) (i64.extend_i32_u end) (i64.extend_i32_u (global.get symbols))))
        ,@(map (lambda (t) `(if ,(wasm-table-bytes t)            ; an end of 0 has a meaning of its own
                                ((set free (call %copy-reachable! (i64.extend_i32_u ,(wasm-table-place t)) (i64.extend_i32_u (i32.add ,(wasm-table-place t) ,(wasm-table-bytes t))) free from from-end)))))
-              wasm-tables-with-values)
+              (if (null? js-functions) wasm-tables-with-values (cons wasm-procedures wasm-tables-with-values)))
        (set free (call %copy-symbol-values! (i64.extend_i32_u (global.get table)) (i64.extend_i32_u (global.get slots)) free from from-end))
        (set free (call %copy-reachable! (i64.extend_i32_u (global.get spare)) (l 0) free from from-end))      ; and what these point to
        ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ wasm-roots (* 8 i)) (i 0)))) wasm-root-globals (iota (length wasm-root-globals)))
+       ,@(if (null? js-functions) '() `((call $js-sweep from from-end)
+                                        (if ,(wasm-table-bytes wasm-procedures) ((call ,(js-op "moved") ,(wasm-table-place wasm-procedures) ,(wasm-table-bytes wasm-procedures))))))
        (set hp (i32.wrap_i64 free))
        (set alive (i32.add n (i32.sub hp (global.get spare))))
        (set from (i64.extend_i32_u (choose i new (choose i (i32.eq new old) old (i32.add new (global.get size))) (global.get space))))
@@ -648,6 +661,7 @@
        (if (i32.eq (global.get leaving) (i 1)) ((global.set leaving (i 0)) ,wasm-alarm))
        (return))
      ;; Tables. First: at least so many bytes more, all zero, and the entries in order from 0 on.
+     ,@(js-runtime-functions)
      ($enlarge ((t i) (more i)) "" ((old i) (bytes i) (new i) (first i))
        (set old (i32.load 0 t)) (set bytes (i32.load 4 t)) (set first (i32.shl (i32.load 8 t) (i 3)))
        (set new (call $place (i32.add (i32.shl bytes (i 1)) more)))
@@ -881,6 +895,7 @@
      (procedure (%suspend f) ()                            ; f must not be interrupted before it has shown the thread to others
        ,(wasm-space-for '(i 0))
        ,(wasm-unless-ok (wasm-closure-word? 'f) (wasm-trap 'call 'f '(l 5)))
+       ,@(if (null? js-functions) '() (js-no-waiting))
        (call $save-thread sp)
        (set sp (i32.sub (global.get high) (i 24)))
        (global.set leaving (i 256))
@@ -894,13 +909,14 @@
      (procedure (%yield) ()
        ,(wasm-space-for '(i 0))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
+       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
        (call $look-around)
        (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))) (,(wasm-return-word '(l #x35))))
        (call $save-thread sp)
        (call $add (i ,wasm-others) (global.get thread))
        (return_call $schedule hp))
      (procedure (%poke t) () (if (i64.eq t (global.get thread)) (,wasm-alarm)) ,(wasm-return-word '(l #x35)))
-     (procedure (%schedule) () (return_call $schedule hp))
+     (procedure (%schedule) () ,@(if (null? js-functions) '() (js-no-waiting)) (return_call $schedule hp))
      (segment $schedule-again () (return_call $schedule hp))          ; what a new thread returns to
      ($schedule ((hp i)) "" ((sp i) (t L) (resume L) (what L))         ; forget the stack, run another thread
        (set sp (global.get high))
@@ -985,13 +1001,15 @@
             (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
        (set to (call $cut sp self))
        (if (i32.eqz to) (,(wasm-trap 'exit-over 'self '(l 5))))
+       ,@(if (null? js-functions) '() (js-staying 'to))
        (set sp to)
        (global.set dynamic ,(wasm-field-of 'self 2))
        ,(wasm-return-word 'x))
      (procedure (%call-at k f) ((to i))
-       (if (i64.eq ,(wasm-field-of 'k 1) (entry $continue)) ((set to (call $install ,(wasm-field-of 'k 2))))
+       (if (i64.eq ,(wasm-field-of 'k 1) (entry $continue)) (,@(if (null? js-functions) '() (js-no-continuing)) (set to (call $install ,(wasm-field-of 'k 2))))
            ((set to (call $cut sp k))
             (if (i32.eqz to) (,(wasm-trap 'exit-over 'k '(l 5))))
+            ,@(if (null? js-functions) '() (js-staying 'to))
             (global.set dynamic ,(wasm-field-of 'k 2))))
        (global.set argc (i 0))
        (return_call $call-other to hp f))

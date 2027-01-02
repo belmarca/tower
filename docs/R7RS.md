@@ -276,6 +276,31 @@ have only `syntax-rules`, and pay nothing.
 - The variables of the program itself have no values yet when a transformer runs: use `define-for-syntax`.
 - Transformers are run by the evaluator of the REPL, not compiled. There are no syntax objects at run time, except in `eval`: a procedure of the program that uses `syntax`, or one of these procedures but `gensym`, fails with a message when it is called. In a library that is imported `for-syntax`, it works.
 
+## (tower syntax): cond-expand for one target
+
+A requirement of `cond-expand`, in a program or in `define-library`, can be `,expression`, as in Gerbil. It is computed while the program is
+expanded, one phase up, and the clause holds if the value is not `#f`. Clauses are tried in order; after the first that holds nothing is
+computed, and what is not chosen is never looked at.
+
+```scheme
+(cond-expand
+  (,(compilation-target? js) (define (where) "a JavaScript engine"))
+  (,(compilation-target? C) (define (where) "C"))
+  (else (syntax-error "unknown compilation target")))
+```
+
+Any expression will do, also inside `and`, `or` and `not`, with the helpers of `define-for-syntax` and `begin-for-syntax`.
+`(compilation-target? name)` needs no import, unless the program defines that name itself for syntax. Compiling to C, the target is `C`; to
+WebAssembly, both `js`, as js code works there, and `wasm`. `(current-compilation-target)` is `C` or `js`. In `eval` they tell where it runs.
+
+Gambit's `(compilation-target t ...)` is there too, for its sources: true if one of the names is a target of the compiled code. A list,
+`(compilation-target (C))` or `(compilation-target (_))` for any, asks whether the code is interpreted: by `eval`, or while expanding.
+`(features)` does not name targets. With `--r7rs` both forms are errors.
+
+## (tower js)
+
+JavaScript that is known only when the program runs, for programs compiled to WebAssembly: `js-global js-ref js-set! js-call js-function js-procedure js-await`. See [HOST-JS.md](HOST-JS.md#tower-js).
+
 ## SRFIs
 
     (import (scheme base) (scheme write) (srfi 1) (srfi 69))

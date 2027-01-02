@@ -14,6 +14,7 @@
 
 ;; ---- Functions ------------------------------------------------------------------------------------------
 
+(define wasm? #f)                        ; --wasm: this is the back end
 (define wasm-entries (make-table))       ; label of a procedure -> function, with the arguments as parameters
 (define wasm-general (make-table))       ; the same, for calls with the arguments in `more'
 (define wasm-named (make-table))         ; name -> function: of the runtime, and low-level procedures
@@ -448,7 +449,11 @@
   (define words (make-vector n #f)) (define doubles (make-vector n #f))
   (define (operand v i make) (or (vector-ref v i) (begin (vector-set! v i (make (list-ref args i))) (vector-ref v i))))
   (define (fill-in x)
-    (cond ((pair? x) (if (memq (car x) '(l i d)) x (map fill-in x)))
+    (cond ((pair? x) (case (car x)
+                       ((l i d) x)
+                       (($n) (operand words (cadr x) wasm-word-of))          ; any operand, by its number: see host-js.scm
+                       ((%n) (operand doubles (cadr x) wasm-double-of))
+                       (else (map fill-in x))))
           ((symbol? x)
            (case x
              (($1) (operand words 0 wasm-word-of)) (($2) (operand words 1 wasm-word-of)) (($3) (operand words 2 wasm-word-of))
@@ -535,7 +540,9 @@
                 (else (if x (wasm-store-result! x (if (eq? (low-procedure-result p) 'double) 'd 'w) call) (wasm-out! (list 'drop call))))))))
          ((memq op wasm-wide-operations) (let ((value (wasm-wide-operation op (map wasm-word-of args)))) (if x (wasm-set-local! (wasm-local-of x) value))))
          ((table-ref wasm-templates op #f) =>
-          (lambda (e) (let ((tree (wasm-template-tree op args))) (if (eq? (car e) 'n) (wasm-out! tree) (wasm-store-result! x (car e) tree)))))
+          (lambda (e) (let ((tree (wasm-template-tree op args))) (cond ((eq? (car e) 'n) (wasm-out! tree))
+                                                                 ((and (not x) (js-import-place op)) (wasm-out! (list 'drop tree)))     ; the call must be made
+                                                                 (else (wasm-store-result! x (car e) tree))))))
          ((memq op '(+ - * / %negate)) (wasm-emit-arithmetic x op (car args) (cadr args)))
          ((assq op '((%fx+ + . +) (%fx- - . -) (%fx* * . *) (%fxnegate * . %negate))) =>
           (lambda (e)
@@ -803,9 +810,11 @@
               (table-set! wasm-rest-labels (cadr p) (cadddr p))
               (table-set! wasm-parameter-counts (cadr p) (length (caddr p))))
             procs)
-  (wasm-reset-assembler! wasm-system-calls (wasm-runtime-globals 0 0 0 0 0 0))
+  (set! wasm-import-place js-import-place)
+  (wasm-reset-assembler! (append wasm-system-calls (js-imports)) (wasm-runtime-globals 0 0 0 0 0 0))
   (wasm-add-operations!)
   (wasm-define-templates!)
+  (wasm-add-templates! (js-templates))
   (set! wasm-runtime (wasm-make-runtime))
   (set! wasm-function-named wasm-runtime-function)
   (table-set! wasm-asm-special 'procedure (lambda (x) (error "not a value:" x)))
@@ -822,7 +831,8 @@
   (for-each wasm-write-direct! wasm-directs)
   (for-each (lambda (d) (if (eq? (direct-version (wasm-direct-label d)) 'entry) (wasm-write-direct-entry! d))) wasm-directs)
   (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
-  (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume)))
+  (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
+        (back (and (pair? js-signatures) (wasm-runtime-function '_back))))
     (let loop ()
       (when (pair? wasm-todo)
         (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop))))
@@ -849,4 +859,7 @@
         (let loop ((i 0)) (when (< i (array-size wasm-info)) (put-tree! (wasm-word-tree (vector-ref (array-words wasm-info) i))) (loop (+ i 1))))
         (let* ((table (+ wasm-info-place (* 8 (array-size wasm-info)))) (functions (wasm-code-table data)))
           (set! wasm-globals (append (wasm-runtime-globals (+ table (* 8 functions)) end n wasm-info-place table functions) (reverse wasm-pauses)))))
-      (wasm-write port wasm-base data (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)) (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))))))
+      (wasm-write port wasm-base data (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)) (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
+                                                                        ;; for the loader: has the program come to its end? see %js-linger
+                                                                        (if (pair? js-functions) (list (list "lingers" 3 (wasm-global-index 'lingers))) '())
+                                                                        (if back (list (list "_back" 0 (wasm-function-index back))) '()))))))

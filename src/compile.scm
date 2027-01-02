@@ -194,6 +194,7 @@
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
                           (if (target-is? 'collector 'library) (expand-part "collector.scm") '())
+                          (if wasm? (expand-part "js.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
@@ -317,7 +318,7 @@
     (table-for-each (lambda (full name) (if (eq? (table-ref imports full #f) full) (table-set! new full (if (memq name shared) (symbol-append 'lib: name) name))))
                     library-variables)
     (replace-globals program new)))
-(define (then-exit program) (append program (list '(call (global exit) '0))))
+(define (then-exit program) (append (js-preparing) program (js-lingering) (list '(call (global exit) '0))))
 
 ;; The library alone, for executables made of modules that are linked to it.
 (define (compile-library exact?) (compile-library-items (expand-library exact?)))

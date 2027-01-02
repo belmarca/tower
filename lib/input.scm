@@ -44,7 +44,7 @@
 
 ;;; ---------------------------------------------------------------- Buffering
 
-(define (%wait-to-read port) (if (and (%thread) (input-port-fd port)) (%wait-for (input-port-fd port) #f #f)))
+(define (%wait-to-read port) (if (and (%js-may-suspend?) (input-port-fd port)) (%wait-for (input-port-fd port) #f #f)))
 
 ;; Read more bytes after those in the buffer, keeping what is unread. Return #f
 ;; at the end of the file.

@@ -75,6 +75,7 @@
 (define wasm-functions '())              ; the last one first
 (define wasm-function-count 0)
 (define wasm-imports '())                ; ((name . signature) ...)
+(define (wasm-import-place name) #f)    ; (module . field) of an import that is not of WASI: set by backend-wasm.scm
 (define wasm-types (make-table))         ; signature -> index
 (define wasm-type-list '())
 (define wasm-slots '())                  ; functions in the table, the last one first
@@ -223,7 +224,8 @@
   (section 1 (lambda (b) (many b (reverse wasm-type-list) (lambda (s) (put-type! b s)))))
   (section 2 (lambda (b)
                (wasm-put-unsigned! b (length wasm-imports))
-               (for-each (lambda (e t) (wasm-put-name! b "wasi_snapshot_preview1") (wasm-put-name! b (symbol->string (car e))) (wasm-put-byte! b 0) (wasm-put-unsigned! b t))
+               (for-each (lambda (e t) (let ((place (or (wasm-import-place (car e)) (cons "wasi_snapshot_preview1" (symbol->string (car e))))))
+                               (wasm-put-name! b (car place)) (wasm-put-name! b (cdr place))) (wasm-put-byte! b 0) (wasm-put-unsigned! b t))
                          wasm-imports import-types)))
   (section 3 (lambda (b) (many b types (lambda (t) (wasm-put-unsigned! b t)))))
   (section 4 (lambda (b) (wasm-put-byte! b 1) (wasm-put-byte! b #x70) (wasm-put-byte! b 0) (wasm-put-unsigned! b wasm-slot-count)))
