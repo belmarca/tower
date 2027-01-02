@@ -80,3 +80,7 @@
 (show 20 (list (nsf) ns#nsv (ns#nsc nsv)))
 ;; std/ffi hashes with the unchecked wrapping operations.
 (show 21 (list (##fxwrap+ 1 2) (##fxwrap* 3 4) (##fxwrap- 10 3) (##fxwrapquotient 9 2) (##fxwraparithmetic-shift 1 4) (##fxwrap* 1152921504606846975 331804471)))
+;; Gerbil's REPL sets these when it starts.
+(##help-hook-set! (lambda (x) x))
+(##repl-path-normalize-hook-set! (lambda (x) x))
+(show 22 'hooks)

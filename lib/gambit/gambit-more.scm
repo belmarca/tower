@@ -281,6 +281,9 @@
 (define (|##locat-end-position| x) (vector-ref x 2))
 (define (|##path->container| path) path)
 (define-record-type will (new-will testator action) will? (testator will-testator set-testator!) (action will-action))   ; Never executed by itself: it keeps its testator
+;; Hooks of Gambit's REPL, which Gerbil's REPL sets when it starts. Ours has none that would call them.
+(define (|##help-hook-set!| hook) (|##void|))
+(define (|##repl-path-normalize-hook-set!| hook) (|##void|))
 (define (make-will testator action) (new-will testator action))
 (define (will-execute! w) (let ((x (will-testator w))) (if x (begin (set-testator! w #f) ((will-action w) x))) (|##void|)))
 (define-same (|##will?| will?) (|##will-testator| will-testator) (|##make-will| make-will) (|##will-execute!| will-execute!))
