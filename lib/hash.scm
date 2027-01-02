@@ -10,6 +10,9 @@
 ;;; lists of those. Strings and lists are compared by content and must not be
 ;;; mutated while in a table. Other objects have no identity that survives a
 ;;; garbage collection which could be hashed, so they are an error.
+;;;
+;;; No other thread of the same processor gets into a look-up or a change (declare (not interrupts-enabled)), unless it has to call
+;;; `equal?', for keys that are strings or lists and not eq?. Threads of several processors need a mutex.
 
 (define-record hash-table
   entries    ; vector; its length, a power of 2, is also that of index
@@ -24,6 +27,7 @@
 ;;; ---------------------------------------------------------------- Hashing
 
 (define (%hash k)
+  (declare (not interrupts-enabled))
   (cond ((symbol? k) (symbol-hash k))
         ((fixnum? k) (%mix k))
         ((string? k) (string-hash k))
@@ -33,6 +37,7 @@
         ((null? k) 1)
         ((eq? k #t) 2)
         ((eq? k #f) 3)
+        ((%special? k) (%mix (%special-number k)))
         (else (%hash-other k))))
 (define (%hash-other k) (%trap 'hash k #f)) ; for exact numbers: see lib/exact.scm
 
@@ -48,6 +53,7 @@
 ;; The position of key k, of hash h, in the entries, or -1. Probing is linear;
 ;; it ends, as at least half of the index is empty.
 (define (%table-find t k h)
+  (declare (not interrupts-enabled))
   (let ((entries (hash-table-entries t)) (index (hash-table-index t)))
     (let ((mask (- (vector-length index) 1)))
       (if (%word? k)
@@ -63,14 +69,18 @@
                     (else (loop (bitwise-and (+ i 1) mask))))))))))
 
 (define (table-ref t k default)
+  (declare (not interrupts-enabled))
   (let ((at (%table-find t k (%hash k))))
     (if (< at 0) default (vector-ref (hash-table-entries t) (+ at 1)))))
 
-(define (table-has? t k) (>= (%table-find t k (%hash k)) 0))
+(define (table-has? t k)
+  (declare (not interrupts-enabled))
+  (>= (%table-find t k (%hash k)) 0))
 
 ;;; ---------------------------------------------------------------- Update
 
 (define (table-set! t k v)
+  (declare (not interrupts-enabled))
   (let ((h (%hash k)))
     (let ((at (%table-find t k h)))
       (if (>= at 0)
@@ -85,6 +95,7 @@
 
 ;; Add a key known to be absent, when there is room.
 (define (%table-add! t k v h)
+  (declare (not interrupts-enabled))
   (let ((at (hash-table-used t)) (index (hash-table-index t)) (entries (hash-table-entries t)))
     (let ((mask (- (vector-length index) 1)))
       (let loop ((i (bitwise-and h mask)))
@@ -99,6 +110,7 @@
 ;; The entry becomes a hole, still reachable from the index so that probing
 ;; goes past it.
 (define (table-delete! t k)
+  (declare (not interrupts-enabled))
   (let ((at (%table-find t k (%hash k))) (entries (hash-table-entries t)))
     (when (>= at 0)
       (vector-set! entries at (void))
@@ -108,6 +120,7 @@
 ;; Entries are full: squeeze out the holes, and double the size unless that has
 ;; freed half of it.
 (define (%table-rebuild! t)
+  (declare (not interrupts-enabled))
   (let ((old (hash-table-entries t)) (size (vector-length (hash-table-entries t))))
     (let ((size (if (> (* 4 (hash-table-count t)) size) (* 2 size) size)))
       (set-hash-table-entries! t (make-vector size #f))
@@ -117,6 +130,7 @@
       (%entries-for-each (lambda (k v) (%table-add! t k v (%hash k))) old (vector-length old)))))
 
 (define (table-clear! t)
+  (declare (not interrupts-enabled))
   (let ((new (make-table)))
     (set-hash-table-entries! t (hash-table-entries new))
     (set-hash-table-index! t (hash-table-index new))
@@ -126,6 +140,7 @@
 ;;; ---------------------------------------------------------------- Iteration, in insertion order
 
 (define (%entries-for-each f entries used)
+  (declare (not interrupts-enabled))
   (let loop ((at 0))
     (when (< at used)
       (let ((k (vector-ref entries at)))

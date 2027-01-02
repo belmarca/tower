@@ -162,12 +162,20 @@ So `eval` costs nothing there, while an executable with it takes some 10 s more 
 The program tells `eval` what it consists of (`what-we-contain`): what its libraries export, the forms that define their macros and its own, and
 the names of its globals, all of which it keeps (`kept-names`). No body is expanded again, unless a transformer calls procedures of a library.
 
+**`--no-eval`.** For a program that mentions `eval` but never needs it, as Gerbil's runtime does: it gets `lib/r7rs/no-eval.scm` in place of the
+evaluator, so no front end, no source texts, and no names of what nothing calls. `environment` and `interaction-environment` still return something;
+`eval` and `load` raise an error that says why. Macros are expanded by the compiler as ever. In code, `(cond-expand (no-eval ...))`.
+What the program does not mention is left out, its own definitions too. `--keep file`, with one name on each line, names what must stay all the same, and can be found by name
+when the program runs: full names, as `main:x` for the program's `x`. A name that is not there stops the build.
+In WebAssembly, a global variable that the program assigns and never names otherwise then has no name when it runs, which makes a large
+program 5% smaller after brotli (not with `--with-modules` or `--cold`, where files meet by name). `--keep` names those that must be found.
+
 **Threads.** The library `(tower threads)` gives programs the threads of the core: see
 below. All else in the run-time library is made for several threads: output of one
 call to `write` stays together, and `eval` expands for one thread at a time.
 
 **Constants** containing strings or cycles are made when the program
-starts; others are static data.
+starts, in WebAssembly and in Gambit mode by calls and not by reading them as text, so a program that reads nothing needs no reader; others are static data.
 
 ## Messages about mistakes
 
@@ -276,6 +284,31 @@ have only `syntax-rules`, and pay nothing.
 - The variables of the program itself have no values yet when a transformer runs: use `define-for-syntax`.
 - Transformers are run by the evaluator of the REPL, not compiled. There are no syntax objects at run time, except in `eval`: a procedure of the program that uses `syntax`, or one of these procedures but `gensym`, fails with a message when it is called. In a library that is imported `for-syntax`, it works.
 
+## (tower syntax): cond-expand for one target
+
+A requirement of `cond-expand`, in a program or in `define-library`, can be `,expression`, as in Gerbil. It is computed while the program is
+expanded, one phase up, and the clause holds if the value is not `#f`. Clauses are tried in order; after the first that holds nothing is
+computed, and what is not chosen is never looked at.
+
+```scheme
+(cond-expand
+  (,(compilation-target? js) (define (where) "a JavaScript engine"))
+  (,(compilation-target? C) (define (where) "C"))
+  (else (syntax-error "unknown compilation target")))
+```
+
+Any expression will do, also inside `and`, `or` and `not`, with the helpers of `define-for-syntax` and `begin-for-syntax`.
+`(compilation-target? name)` needs no import, unless the program defines that name itself for syntax. Compiling to C, the target is `C`; to
+WebAssembly, both `js`, as js code works there, and `wasm`. `(current-compilation-target)` is `C` or `js`. In `eval` they tell where it runs.
+
+Gambit's `(compilation-target t ...)` is there too, for its sources: true if one of the names is a target of the compiled code. A list,
+`(compilation-target (C))` or `(compilation-target (_))` for any, asks whether the code is interpreted: by `eval`, or while expanding.
+`(features)` does not name targets. With `--r7rs` both forms are errors.
+
+## (tower js)
+
+JavaScript that is known only when the program runs, for programs compiled to WebAssembly: `js-global js-ref js-set! js-call js-function js-procedure js-await`. See [HOST-JS.md](HOST-JS.md#tower-js).
+
 ## SRFIs
 
     (import (scheme base) (scheme write) (srfi 1) (srfi 69))
@@ -377,6 +410,28 @@ It exports `define-host`, `define-host-constant`, `define-host-type`, `define-ho
   But the names of host types, the declarations, and the names of `define-for-host` in C, are those of the whole program.
 - The C compiler runs when the program is compiled. So the forms are at the top level of programs and libraries or in bodies, at the REPL and
   in `tower run`, but not in what `eval` and `load` get, nor in `begin-for-syntax`.
+
+## Programs written for Gambit
+
+`tower --gambit prog.scm` reads the program, and what it includes, as Gambit reads them; library files are read as usual. Only reading is
+Gambit's: `##car` is a symbol like any other, and its macros and lambda lists are not there.
+
+- A token that ends in `:` is a keyword, also `|a b|:`; `|a:|` is a symbol. Keywords are not symbols: `%keyword?`, `%string->keyword` and
+  `%keyword->string` of `(tower core)`. `write` shows them as `a:`.
+- `#!eof`, `#!void`, `#!optional`, `#!rest`, `#!key`, `#!unbound` and the other special objects are data.
+- Gambit's names of characters and escapes in strings, `#<<END` strings, `#f64(...)` and the other vectors of numbers, and `[a b]` as `(|[...]| a b)`.
+- Not there: boxes, `{...}`, and `read` at run time reads R7RS.
+
+A program without imports imports `(gambit)` and `(gambit-syntax)` with R7RS: ours, in `lib/gambit/`, which `--gambit` finds by itself, unless the
+program comes with libraries of these names;
+so the Scheme that Gerbil writes for Gambit is compiled as it is, one `include` per file. In every program read this way:
+
+- A definition of an imported name makes a new variable for the whole program, which has the imported value until then. A name defined twice is assigned
+  the second time.
+- A procedure that is defined once is there from the beginning, so that it can be used before its definition.
+- In a file that says `(declare (not safe))`, `for-each` is `##for-each`, which ends at anything that is not a pair. Other declarations of safety change nothing.
+- `c-declare`, `c-lambda`, `c-define-type`, `c-initialize` and `##c-code` of `(gambit-syntax)` are Gambit's interface to C, see *C in Gerbil programs* in docs/GERBIL.md.
+  A file that has them is a module of its own: its static functions and macros do not clash with those of others.
 
 ## (tower specialize)
 

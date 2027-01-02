@@ -66,6 +66,7 @@
                  "(" (commas (cons "word room" (append (if (allocating? label) '("word *hp") '()) params))) ")"))
 (define start-used? #f)                  ; does it call itself last? Then there is a label, `start`
 (define direct-params '())
+(define direct-quiet? #f)                ; is what we write code under (declare (not interrupts-enabled))? See cut.scm
 
 ;; The function that is the rest of the one that we write, if it has one; `again' then starts with the head.
 (define direct-rest #f)
@@ -94,7 +95,8 @@
          ((%stack-left) (emit "    if (!STACK_LEFT) " (stop-c) ";\n"))
          ((%heap-left) (emit "    if (!HEAP_LEFT(" (cadr s) ")) " (stop-c) ";\n"))
          ((%no-interrupt)                ; not between two rounds of a tiny loop
-          (if (not (and (eq? (car (caddr t)) 'goto) (next-round? (cadr (caddr t))))) (emit "    if (!NO_INTERRUPT) " (stopping-c (cadr s)) ";\n")))
+          (if (not (and (eq? (car (caddr t)) 'goto) (next-round? (cadr (caddr t)))))
+              (emit "    if (!" (if direct-quiet? "NO_COLLECT" "NO_INTERRUPT") ") " (stopping-c (cadr s)) ";\n")))
          (else (emit-that #f s (lambda () (emit-op #f s)))))
        (emit-direct (caddr t))))
     ((return)
@@ -140,12 +142,14 @@
     ((loop)
      (match t
        ((_ l params inits body rounds)
-        (let ((entry (cons l #f)))
+        (let ((entry (cons l #f)) (outer direct-quiet?))
+          (set! direct-quiet? (label-quiet? l))
           (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) params inits)
           (set! inline-labels (cons entry inline-labels))
           (emit "  " (label-c l) ":;\n")
           (emit-rounds l rounds (lambda () (emit-direct body)))
-          (set! inline-labels (delete-entry entry inline-labels))))))
+          (set! inline-labels (delete-entry entry inline-labels))
+          (set! direct-quiet? outer)))))
     ((goto)
      (let ((l (cadr t)))
        (when (not (comes-next? l (cddr t)))
@@ -157,6 +161,7 @@
   (case (car t)
     ((stop) (emit "    " (stop-c) ";\n"))
     ((let) (emit-op (cadr t) (caddr t)) (emit-quick (cadddr t)))
+    ((do) (emit-quick (caddr t)))        ; a mark: %uninterrupted or %inlining
     ((if) (emit-arm (condition-c (cadr t)) (lambda () (emit-quick (caddr t)))) (emit-quick (cadddr t)))
     (else (emit "    RETURN(" (atom-c (cadr t)) ");\n"))))
 
@@ -171,6 +176,7 @@
   (define (declared vars) (append (if closure? '("word self") '()) (map declare-c vars)))
   (define (emit-body form)
     (set! direct-params params) (set! start-used? #f)
+    (set! direct-quiet? (and (segment? segment) (segment-quiet segment)))
     (let ((function (emitted (lambda () (emit-direct form)))))
       (emit "    " (if (allocating? label) "IN_DIRECT" "IN_DIRECT_NO_HP") ";\n" (if start-used? "  start:;\n" "") function)))
   (define (emit-functions!)

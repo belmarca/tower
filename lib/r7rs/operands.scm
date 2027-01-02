@@ -16,7 +16,7 @@
      "not a port" "not an input port" "not an output port"
      "not an open textual input port" "not an open binary input port"
      "not an open textual output port" "not an open binary output port"
-     "not a port from open-output-string" "not a port from open-output-bytevector" "this string is constant"))
+     "not a port from open-output-string" "not a port from open-output-bytevector" "this string is constant" "not a keyword"))
 ;; Instead of those in lib/errors.scm: see `r7rs-library' in src/r7rs-compile.scm. (A set! here would be lost: a program
 ;; gets only the definitions of the library.)
 (define %operand-texts (%texts))
@@ -48,4 +48,4 @@
             (,end (if (and (pair? ,range) (pair? (cdr ,range))) (cadr ,range) ,size)))
        (if (and (fixnum? ,start) (fixnum? ,end) (<= 0 ,start ,end ,size))
            (begin ,@(cddr f))
-           (%trap-in ,who ,start ,end)))))
+           (begin (set! %range-size ,size) (%trap-in ,who ,start ,end))))))       ; the size: for who wants to know which of the two it was

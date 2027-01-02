@@ -127,7 +127,7 @@
   (let* ((name (unique-name (string-append "c_" (c-name (host-function-name f))))) (direct? (direct-call? f))
          (types (cons (host-function-result f) (map cdr (host-function-params f)))))
     (set-host-function-target! f
-      (make-c-function name (string-append name "_id")
+      (make-c-function name (unique-name (string-append name "_id"))
                        (if direct? #f (unique-name (string-append "h_" (c-name (host-function-name f)))))
                        (not (every neutral? types))))))
 (define (c-of f) (host-function-target f))
@@ -314,8 +314,9 @@
                       functions)
             (for-each (lambda (t) (if (host-type-release t) (emit "void " (release-name t) "(void *);\n"))) types)
             (emit "\n#if !defined(PART) || PART == 0\n")
-            (if (any (lambda (f) (any (lambda (t) (eq? t 'any)) (cons (host-function-result f) (map cdr (host-function-params f)))))
-                     functions)
+            (if (or (or native-module? (pair? module-objects))        ; it has the declarations of the libraries, but not all that they are for
+                    (any (lambda (f) (any (lambda (t) (eq? t 'any)) (cons (host-function-result f) (map cdr (host-function-params f)))))
+                         functions))
                 (emit "#include \"word.h\"\n"))
             (for-each (lambda (d) (emit (line-directive d) (host-code-text d) "\n")) (reverse host-declarations))
             (emit generated-line)
@@ -494,7 +495,7 @@
 
 (define (emit-host-segment f)
   (let* ((segment (c-function-segment (c-of f))) (params (host-function-params f)) (n (length params))
-         (flags (host-function-flags f)) (guarded? (pair? flags)) (calls-back? (memq 'calls-back flags))
+         (flags (host-function-flags f)) (guarded? (blocks-or-calls-back? flags)) (calls-back? (memq 'calls-back flags))
          (indices (iota n)) (types (map cdr params)) (result (host-function-result f)) (base (type-base result))
          (call (string-append "call_" segment)))
     (define (numbered prefix) (lambda (i) (string-append prefix (number->string i))))

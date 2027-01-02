@@ -118,7 +118,8 @@ if WORDS:
 
     # Values, and memory. What a load or a store does, the cases above have used; here are places, bytes, and what must stay as it is.
     covered.update({("eq?", ("value", "value")), ("value->word", ("value",)), ("word->value", ("word",)), ("load", ("word",)), ("store!", two), ("store-value!", two), ("load-byte", ("word",)),
-                    ("store-byte!", two), ("load-double", ("word",)), ("store-double!", ("word", "double")), ("copy-bytes!", ("word", "word", "word"))})
+                    ("store-byte!", two), ("load-double", ("word",)), ("store-double!", ("word", "double")), ("copy-bytes!", ("word", "word", "word")),
+                    ("load-float", ("word",)), ("store-float!", ("word", "double"))})      # four-byte floats: lib/gambit, tests/gerbil
     definitions += ["(define-primitive (low-eq? (a value) (b value)) value (eq? a b))", "(define-primitive (low-same (v value)) value (word->value (value->word v)))",
                     "(define-primitive (low-byte (s value) (i value)) value (word->fixnum (load-byte (+ (string-object-bytes s) (fixnum->word i)))))",
                     "(define-primitive (low-set-byte! (s value) (i value) (n value)) void (store-byte! (+ (string-object-bytes s) (fixnum->word i)) (fixnum->word n)))",

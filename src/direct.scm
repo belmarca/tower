@@ -30,13 +30,14 @@
 ;; `(%heap-left n)' has tested for it, maybe before an effect.
 (define (can-fail? x s)
   (if (or (not (pair? s)) (eq? (car s) 'quote)) (and (not (and x (flonum-var? x))) (> (boxes (list s)) 0))
-      (and (not (memq (car s) '(proc free self %global closure-set! cell-ref)))
+      (and (not (memq (car s) '(proc free self %global closure-set! cell-ref %uninterrupted %inlining)))
            (or (> (operation-cost x s) (words-of s)) (pair? (operation-check (car s))) (eq? (car s) 'global) (and (op-flag? (car s) 'fails) #t)))))
 (define (may-stop? x s) (or (can-fail? x s) (> (words-of s) 0)))
 (define (effect? s)
   (and (pair? s)
        (or (and (memq (car s) '(set-global! cell-set!)) #t)
-           (let ((p (primitive (car s)))) (and p (not (primitive-flag? p 'pure)) (not (primitive-flag? p 'fails)))))))
+           (let ((p (and (not (memq (car s) '(%uninterrupted %inlining))) (primitive (car s)))))     ; those are marks: see declare.scm
+             (and p (not (primitive-flag? p 'pure)) (not (primitive-flag? p 'fails)))))))
 (define (effect-now? t) (case (car t) ((let) (effect? (caddr t))) ((do if) (effect? (cadr t))) (else #f)))
 (define (box-for? params args) (pair? (filter (lambda (m) (and (not (as-double? (car m))) (> (boxes (cdr m)) 0))) (map list params args))))      ; is a flonum passed as a word?
 (define (contains-effect? t) (some-part? effect-now? t))
@@ -603,9 +604,12 @@
       ((return) #t)
       ((let) (and (simple? (caddr t)) (quick? (cadddr t))))
       ((if) (or (quick? (caddr t)) (quick? (cadddr t))))
+      ((do) (and (mark? (cadr t)) (quick? (caddr t))))
       (else #f)))
+  (define (mark? s) (and (memq (car s) '(%uninterrupted %inlining)) #t))      ; see declare.scm
   (define (simple? s) (and (not (effect? s)) (= (words-of s) 0)))
   (cond ((not (quick? t)) '(stop))
         ((eq? (car t) 'let) (list 'let (cadr t) (caddr t) (quick-ways (cadddr t))))
         ((eq? (car t) 'if) (list 'if (cadr t) (quick-ways (caddr t)) (quick-ways (cadddr t))))
+        ((eq? (car t) 'do) (list 'do (cadr t) (quick-ways (caddr t))))
         (else t)))

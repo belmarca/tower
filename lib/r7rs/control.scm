@@ -129,8 +129,11 @@
 
 (define %hidden-prefixes '("main:" "r7:" "exact:")) ; for the names of variables: see src/r7rs-compile.scm
 
-;; What happens to an exception that nobody handles.
+;; What happens to an exception that nobody handles. A program for Gambit may say what, with its primordial exception handler: it is asked
+;; first, once (%set-uncaught-first!, lib/errors.scm); if it returns, we report the exception ourselves.
 (define (r7:uncaught x)
+  (let ((first %uncaught-first))
+    (if first (begin (set! %uncaught-first #f) (first x))))
   (set! %uncaught (lambda (x) (%exit 70)))    ; if reporting fails too
   (let ((frames (%whole-stack x (%without-control (call/cc error-frames)))))
     (%end-with-error (lambda () (r7:report x) (show-frames frames stderr)))))

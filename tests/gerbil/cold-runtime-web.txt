@@ -1,0 +1,1413 @@
+-%2/pi
+-%abandon!
+-%abandon-all!
+-%abbreviation
+-%add-ratios
+-%admit-sender
+-%all-pairs?
+-%angle
+-%any-exact
+-%any-exact?
+-%any-inexact
+-%any-inexact?
+-%any-infinite?
+-%any-nan?
+-%any-substring
+-%append-texts
+-%arity-message
+-%arity-message/at-least
+-%arity-message/covers?
+-%arity-message/lambda
+-%arity-message/required
+-%arity-message/takes
+-%ascii-downcase
+-%atan-table
+-%big
+-%big*+
+-%big*10^
+-%big+
+-%big-bits
+-%big-compare
+-%big-divide
+-%big-divide/loop
+-%big-divide/top
+-%big-shift
+-%big-submul
+-%brief
+-%build-literal/lambda 1/2 data.scm
+-%build-literal/lambda 2/2 data.scm
+-%build-literal/pop-into
+-%cars
+-%cdrs
+-%chain
+-%change-open-ports!
+-%char-size
+-%chars-order
+-%check-operand
+-%choose
+-%circular
+-%clean-up
+-%cleaning-up?
+-%combine
+-%complete!
+-%complex->string
+-%complex->string/signed
+-%complex->string/text
+-%conversion-powers
+-%convert-ascii
+-%convert-case
+-%convert-case/lambda
+-%debug-wanted!
+-%decimal->flonum
+-%description-of-closure
+-%difference!
+-%digit
+-%disguised
+-%divide!
+-%divide-by
+-%divide-by-inverse!
+-%divide-exactly
+-%divide-part!
+-%divide-simply!
+-%division/lambda 1/2 exact.scm
+-%division/lambda 2/2 exact.scm
+-%drop-newline!
+-%end-now
+-%end-with-error
+-%end-with-error/attempt
+-%end-with-error/lambda 1/7 errors.scm
+-%end-with-error/lambda 2/7 errors.scm
+-%end-with-error/lambda 3/7 errors.scm
+-%end-with-error/lambda 4/7 errors.scm
+-%end-with-error/lambda 5/7 errors.scm
+-%end-with-error/lambda 6/7 errors.scm
+-%end-with-error/lambda 7/7 errors.scm
+-%enter-mutex!
+-%enter-senders!
+-%enter-winds!
+-%equal-further
+-%equal-leaves?
+-%equal-steps
+-%equal?
+-%escape
+-%exact->flonum
+-%exact-and
+-%exact-log
+-%exact-log/times
+-%exact-negative?
+-%exact-or
+-%exact-positive?
+-%exact-zero?
+-%exact/
+-%exact<=
+-%exact=
+-%exact>
+-%exact>=
+-%exception->string
+-%exception->string/lambda
+-%exit-status
+-%exp-sum
+-%exp-table
+-%f64vector->list
+-%fail-thread
+-%failure-title
+-%file-condition
+-%find-chunk-width
+-%find-cycles
+-%find-keyword
+-%find-keyword/lambda 1/2 data.scm
+-%find-keyword/lambda 2/2 data.scm
+-%find-labels
+-%find-labels/walk
+-%find-roots
+-%fixnum->string
+-%fixnum->string/digits
+-%fixnum-bits
+-%flonum
+-%flonum->string
+-%flonum-integer-power
+-%flonum-integer-power-by-log
+-%flonum-into!
+-%flonum-power
+-%fold-text
+-%folded-expansions
+-%forget-port!
+-%forget-port!/lambda
+-%format-decimal
+-%frame-from?
+-%frames->string
+-%frames->string/lambda 1/2 errors.scm
+-%frames->string/lambda 2/2 errors.scm
+-%frames-of
+-%frames-of/frames
+-%frames-of/inlined
+-%from-now
+-%generate-digits
+-%go-to
+-%go-to/lambda
+-%guarded/lambda 1/3 control.scm
+-%guarded/lambda 2/3 control.scm
+-%guarded/lambda 3/3 control.scm
+-%hand-over!
+-%hash-other
+-%host-condition
+-%host-condition/condition
+-%host-condition/lambda
+-%host-condition/text
+-%hypotenuse
+-%identity-place
+-%if-possible
+-%if-possible/lambda
+-%imag-part-of
+-%inexact-root
+-%input
+-%integer->string
+-%integer-bits
+-%integer-divide
+-%integer-floor-divide
+-%integer-gcd
+-%integer-length
+-%integer-power
+-%integer-shift
+-%integer-sqrt
+-%integers
+-%interrupt!
+-%interrupt!/ask
+-%interrupt!/interruption
+-%invert
+-%js-back
+-%js-back-idle
+-%js-back-idle/lambda
+-%js-back-on-top
+-%js-back-on-top/lambda 1/2 js.scm
+-%js-back-on-top/lambda 2/2 js.scm
+-%js-failure
+-%js-full-text-later
+-%js-full-text-later/lambda 1/3 js.scm
+-%js-full-text-later/lambda 2/3 js.scm
+-%js-full-text-later/lambda 3/3 js.scm
+-%js-releasing/lambda
+-%js-run-event/failed
+-%js-short-datum
+-%js-short-fixnum
+-%js-short-text
+-%js-start/lambda
+-%js-text
+-%js-text-chars
+-%js-text/lambda 1/2 js.scm
+-%js-text/lambda 2/2 js.scm
+-%late
+-%leave
+-%leave-channel!
+-%leave-mutex!
+-%leave-room!
+-%leave-thread!
+-%leave-winds!
+-%leave-winds!/common
+-%leave-winds!/drop
+-%leave-winds!/leave
+-%leave-winds!/tail?
+-%leave/lambda
+-%library-form
+-%lock-later!
+-%lock-later!/lambda
+-%lock-or-enter!
+-%log-of-parts
+-%log-table
+-%low-bits
+-%magnitude
+-%magnitude-of
+-%main/%other-mutex?
+-%main/%other-room?
+-%main/%signal-trap
+-%main/%uncaught
+-%main/(gambit)##default-user-interrupt-handler
+-%main/(gambit)check-file
+-%main/(gambit)list->elements
+-%main/(gambit)number-vector-elements
+-%main/(gambit)wide-set!
+-%main/_%check%_ 1/2 hash~0.scm
+-%main/_%check%_ 2/2 hash~0.scm
+-%main/__tmp 2/2 system~0.scm
+-%main/__tmp 3/6 hash~0.scm
+-%main/__tmp 4/6 hash~0.scm
+-%main/__tmp 5/6 hash~0.scm
+-%main/__tmp 6/6 hash~0.scm
+-%main/datum-parsing-exception-kind
+-%main/datum-parsing-exception-parameters
+-%main/datum-parsing-exception-readenv
+-%main/datum-parsing-exception?
+-%main/display-exception
+-%main/divide-by-zero-exception-arguments
+-%main/divide-by-zero-exception-procedure
+-%main/divide-by-zero-exception?
+-%main/error
+-%main/error-exception-message
+-%main/error-exception-parameters
+-%main/error-exception?
+-%main/error-object?
+-%main/expression-parsing-exception-kind
+-%main/expression-parsing-exception-parameters
+-%main/expression-parsing-exception-source
+-%main/expression-parsing-exception?
+-%main/file-exists-exception-arguments
+-%main/file-exists-exception-procedure
+-%main/file-exists-exception?
+-%main/fixnum-overflow-exception-arguments
+-%main/fixnum-overflow-exception-procedure
+-%main/fixnum-overflow-exception?
+-%main/heap-overflow-exception?
+-%main/host-release!
+-%main/join-timeout-exception-arguments
+-%main/join-timeout-exception-procedure
+-%main/join-timeout-exception?
+-%main/lambda 1/1 69.sld
+-%main/lambda 1/1 gambit-io.scm
+-%main/lambda 1/1 js.scm
+-%main/lambda 1/2 c3~0.scm
+-%main/lambda 1/2 errors.scm
+-%main/lambda 1/3 error~0.scm
+-%main/lambda 1/4 loader~0.scm
+-%main/lambda 2/2 c3~0.scm
+-%main/lambda 2/2 errors.scm
+-%main/lambda 2/3 error~0.scm
+-%main/lambda 2/4 loader~0.scm
+-%main/lambda 2/5 mop~0.scm
+-%main/lambda 3/3 error~0.scm
+-%main/lambda 3/4 loader~0.scm
+-%main/lambda 3/5 mop~0.scm
+-%main/lambda 4/4 hash~0.scm
+-%main/lambda 4/4 loader~0.scm
+-%main/lambda 5/5 mop~0.scm
+-%main/named
+-%main/no-such-file-or-directory-exception-arguments
+-%main/no-such-file-or-directory-exception-procedure
+-%main/no-such-file-or-directory-exception?
+-%main/nonprocedure-operator-exception-arguments
+-%main/nonprocedure-operator-exception-operator
+-%main/nonprocedure-operator-exception?
+-%main/os-exception-arguments
+-%main/os-exception-code
+-%main/os-exception-message
+-%main/os-exception-procedure
+-%main/os-exception?
+-%main/raise
+-%main/raise-continuable
+-%main/range-exception-arg-id
+-%main/range-exception-arguments
+-%main/range-exception-procedure
+-%main/range-exception?
+-%main/terminated-thread-exception-arguments
+-%main/terminated-thread-exception-procedure
+-%main/terminated-thread-exception?
+-%main/type-exception-arg-id
+-%main/type-exception-arguments
+-%main/type-exception-procedure
+-%main/type-exception-type-id
+-%main/type-exception?
+-%main/unbound-global-exception-variable
+-%main/unbound-global-exception?
+-%main/unbound-os-environment-variable-exception-arguments
+-%main/unbound-os-environment-variable-exception-procedure
+-%main/unbound-os-environment-variable-exception?
+-%main/uncaught-exception-arguments
+-%main/uncaught-exception-procedure
+-%main/uncaught-exception-reason
+-%main/uncaught-exception?
+-%main/with-exception-handler
+-%main/worker 1/1 error~0.scm
+-%main/worker 1/2 c3~0.scm
+-%main/worker 1/4 loader~0.scm
+-%main/worker 2/2 c3~0.scm
+-%main/worker 2/2 hash~0.scm
+-%main/worker 2/4 loader~0.scm
+-%main/worker 3/4 loader~0.scm
+-%main/worker 4/4 loader~0.scm
+-%main/wrong-number-of-arguments-exception-arguments
+-%main/wrong-number-of-arguments-exception-procedure
+-%main/wrong-number-of-arguments-exception?
+-%make-roots
+-%make-roots/fill!
+-%make-wide-power
+-%max-of-two
+-%min-of-two
+-%multiply-by-transform!
+-%multiply-in-pieces!
+-%multiply-karatsuba!
+-%multiply-ratios
+-%multiply-with!
+-%name->string
+-%name->string/lambda
+-%nearest-flonum
+-%negate-digits!
+-%new-thread/failed
+-%newline-slowly
+-%notify-all!
+-%number-syntax?
+-%number-vector-kind
+-%odd?
+-%of-kind?
+-%on-complex
+-%on-error/lambda 2/3 errors.scm
+-%on-error/lambda 3/3 errors.scm
+-%on-others
+-%on-parts
+-%open-file
+-%open-input-port
+-%operand-rule
+-%operand-rule/among
+-%order
+-%origin
+-%origin/lambda
+-%other->string
+-%own!
+-%parameters-first
+-%parameters-first/loop
+-%parse-decimal
+-%parse-decimal/exponent
+-%parse-exact-decimal
+-%parse-flonum
+-%parse-integer
+-%parse-integer/digits?
+-%parse-number
+-%parse-parts
+-%parse-parts/imaginary
+-%parse-parts/prefix-end
+-%parse-ratio
+-%parse-short
+-%partners?/partner?
+-%peek
+-%peek-char
+-%plain-name?
+-%plain-symbol?
+-%polar
+-%positive->string
+-%power-of-positive
+-%prepare-divisor
+-%print
+-%print-datum
+-%print-datum/labelled?
+-%print-datum/lambda 1/2 write.scm
+-%print-datum/lambda 2/2 write.scm
+-%print-datum/print
+-%print-datum/print-keyword
+-%print-datum/print-label
+-%print-datum/print-pair
+-%print-datum/print-record
+-%print-datum/put
+-%print-datum/separated
+-%print-fixnum
+-%print-fixnum/digits
+-%print-list
+-%print-record
+-%print-vector
+-%print-whole-record
+-%print-whole-record/lambda
+-%put-alone!
+-%put-byte
+-%put-char
+-%put-chunk!
+-%put-integer!
+-%put-text
+-%queue-without
+-%queue-without/others
+-%quotient-part
+-%raise-late!
+-%ratio->flonum
+-%real-part-of
+-%real-syntax?
+-%record-fields
+-%record-name
+-%rectangular
+-%reduce
+-%reduce-large
+-%reduce-pair
+-%reduce-pair/digit
+-%reduce-pair/first-bits
+-%reduced-product
+-%refill-index!
+-%release!
+-%remainders
+-%remainders/load!
+-%remainders/multiply!
+-%remainders/transformed
+-%report-deadlock
+-%report-deadlock/lambda
+-%report-error
+-%report-error/lambda
+-%report-thread-error
+-%same-class?
+-%same-class?/root
+-%same-number?
+-%saved-variables
+-%saved-variables/loop
+-%second-operand?
+-%self
+-%send!
+-%send!/lambda
+-%short-form
+-%shortened
+-%shortened/elements
+-%shortest-digits
+-%shortest-digits/up
+-%show-frame
+-%show-thread
+-%sincos-table
+-%skip!
+-%starts-with-at?
+-%steps-left
+-%string->keyword/lambda 2/2 data.scm
+-%string-at?
+-%string-escape
+-%text->integer
+-%text->integer/by-hand
+-%text->integer/chunk
+-%text->integer/chunk-before
+-%text->integer/convert
+-%text-copy!
+-%threads-ready
+-%to-folded
+-%to-integer
+-%to-lower
+-%trailing-zeros
+-%transform!
+-%transform-back!
+-%trap
+-%trap-irritants
+-%trap-message
+-%trigonometric
+-%try-send
+-%try-short
+-%unicode-group
+-%unlock!
+-%unregister!
+-%unsigned-syntax?
+-%unsigned-syntax?/after-digits
+-%utf8-put!
+-%utf8-ref
+-%utf8-size
+-%vector->list
+-%wait
+-%wait-no-longer
+-%wait-no-longer/lambda 1/2 threads.scm
+-%wait-no-longer/lambda 2/2 threads.scm
+-%wait/lambda
+-%waits-for-what
+-%wake-early!
+-%wake-early!/leave!
+-%what-is-wrong
+-%when-not-busy!
+-%wide-power
+-%wide-substring
+-%widen
+-%without-control
+-%without-prefix
+-%without-threads
+-%worth-showing?
+-%write-char-literal
+-%write-char-slowly
+-%write-character
+-%write-labelled
+-%write-name
+-%write-quoted
+-%write-string-literal
+-%write-symbol
+-(gambit)##continuation-graft
+-(gambit)##continuation-graft/lambda
+-(gambit)##default-display-exception
+-(gambit)##default-display-exception/lambda
+-(gambit)##default-display-exception/say
+-(gambit)##direct-structure-ref
+-(gambit)##direct-structure-set!
+-(gambit)##eq?
+-(gambit)##equal?
+-(gambit)##eqv?
+-(gambit)##make-delay-promise/lambda
+-(gambit)##parameterize1
+-(gambit)##primordial-exception-handler
+-(gambit)##primordial-exception-handler-hook-set!/lambda
+-(gambit)##process-statistics
+-(gambit)##raise-datum-parsing-exception
+-(gambit)##read-datum-or-label
+-(gambit)##read-datum-or-label-or-none
+-(gambit)##read-line:clause5
+-(gambit)##read-sharp-bang
+-(gambit)##repl-exception-handler-hook
+-(gambit)##string-contains
+-(gambit)##string=?
+-(gambit)##string=?-hash
+-(gambit)##structure
+-(gambit)##structure-set!
+-(gambit)##structure:clause1
+-(gambit)##structure:clause10
+-(gambit)##structure:clause2
+-(gambit)##structure:clause3
+-(gambit)##structure:clause4
+-(gambit)##structure:clause5
+-(gambit)##structure:clause6
+-(gambit)##structure:clause7
+-(gambit)##structure:clause8
+-(gambit)##structure:clause9
+-(gambit)##symbol-hash
+-(gambit)##thread-end-with-uncaught-exception!
+-(gambit)##type-cast
+-(gambit)##type-name
+-(gambit)##vector->list
+-(gambit)__raise-contract-violation
+-(gambit)a-port
+-(gambit)all-bits-set?
+-(gambit)all-fields
+-(gambit)any-bits-set?
+-(gambit)argument-text
+-(gambit)ascii-line!
+-(gambit)assoc
+-(gambit)assoc:clause1
+-(gambit)assoc:clause2
+-(gambit)at
+-(gambit)between
+-(gambit)bitwise-merge
+-(gambit)brackets
+-(gambit)byte-at
+-(gambit)byte-port?
+-(gambit)bytes->number-vector
+-(gambit)bytes->number-vector/fill
+-(gambit)bytes->number-vector/integer
+-(gambit)bytes->number-vector/lambda 1/2 gambit-js.scm
+-(gambit)bytes->number-vector/lambda 2/2 gambit-js.scm
+-(gambit)check-limit
+-(gambit)check-system
+-(gambit)checked*
+-(gambit)checked-
+-(gambit)close-from-process!
+-(gambit)close-port
+-(gambit)close-raw-device!
+-(gambit)close-to-process!
+-(gambit)close-to-process!/lambda 1/4 gambit-more.scm
+-(gambit)close-to-process!/lambda 2/4 gambit-more.scm
+-(gambit)close-to-process!/lambda 3/4 gambit-more.scm
+-(gambit)close-to-process!/lambda 4/4 gambit-more.scm
+-(gambit)common-length
+-(gambit)condition-variable-broadcast!
+-(gambit)condition-variable-name
+-(gambit)condition-variable?
+-(gambit)cons*
+-(gambit)content-hash
+-(gambit)content-hash/mix
+-(gambit)content-hash/of
+-(gambit)copy-bit-field
+-(gambit)copy-bit-field/natural
+-(gambit)cpu-time
+-(gambit)current-thread-group
+-(gambit)datum-parsing-exception-kind
+-(gambit)datum-parsing-exception-parameters
+-(gambit)datum-parsing-exception-readenv
+-(gambit)datum-parsing-exception?
+-(gambit)decimal
+-(gambit)decode
+-(gambit)diagnosis
+-(gambit)diagnosis/lambda 1/2 gambit-control.scm
+-(gambit)diagnosis/lambda 2/2 gambit-control.scm
+-(gambit)display-continuation-backtrace
+-(gambit)display-exception
+-(gambit)divide-by-zero-exception-arguments
+-(gambit)divide-by-zero-exception-procedure
+-(gambit)divide-by-zero-exception?
+-(gambit)dot-index
+-(gambit)elements->list
+-(gambit)eq?-hash
+-(gambit)eqv?-hash
+-(gambit)error-exception-message
+-(gambit)error-exception-parameters
+-(gambit)error-exception?
+-(gambit)error-of-library
+-(gambit)exact-root
+-(gambit)exception-field
+-(gambit)exception-kind?
+-(gambit)expression-parsing-exception-kind
+-(gambit)expression-parsing-exception-parameters
+-(gambit)expression-parsing-exception-source
+-(gambit)expression-parsing-exception?
+-(gambit)expt
+-(gambit)f32vector-append
+-(gambit)f32vector-concatenate
+-(gambit)f32vector-copy
+-(gambit)f32vector-copy!
+-(gambit)f32vector-fill!
+-(gambit)f32vector-set
+-(gambit)f32vector-shrink!
+-(gambit)f32vector-swap!
+-(gambit)f64-bytes
+-(gambit)f64vector-append
+-(gambit)f64vector-concatenate
+-(gambit)f64vector-copy
+-(gambit)f64vector-copy!
+-(gambit)f64vector-fill!
+-(gambit)f64vector-set
+-(gambit)f64vector-shrink!
+-(gambit)f64vector-swap!
+-(gambit)file-exists-exception-arguments
+-(gambit)file-exists-exception-procedure
+-(gambit)file-exists-exception?
+-(gambit)file-info
+-(gambit)file-info-last-modification-time
+-(gambit)file-info-type
+-(gambit)file-info/get
+-(gambit)fixnum-overflow-exception-arguments
+-(gambit)fixnum-overflow-exception-procedure
+-(gambit)fixnum-overflow-exception?
+-(gambit)force-output
+-(gambit)foreign-tags
+-(gambit)gambit-diagnosis
+-(gambit)gambit-diagnosis/refuse
+-(gambit)gambit-diagnosis/whole?
+-(gambit)get-output-u8vector
+-(gambit)grab!
+-(gambit)heap-overflow-exception?
+-(gambit)host-problem?
+-(gambit)hv-append
+-(gambit)hv-check
+-(gambit)hv-concatenate
+-(gambit)hv-copy
+-(gambit)hv-copy!
+-(gambit)hv-copy!/lambda
+-(gambit)hv-copy/lambda
+-(gambit)hv-element
+-(gambit)hv-element/within
+-(gambit)hv-fill!
+-(gambit)hv-fill!/lambda
+-(gambit)hv-fill-range!
+-(gambit)hv-is?
+-(gambit)hv-join
+-(gambit)hv-length
+-(gambit)hv-make
+-(gambit)hv-move!
+-(gambit)hv-part
+-(gambit)hv-range
+-(gambit)hv-ref
+-(gambit)hv-ref!
+-(gambit)hv-set
+-(gambit)hv-shrink!
+-(gambit)hv-sub
+-(gambit)hv-sub-fill!
+-(gambit)hv-sub-fill!/lambda
+-(gambit)hv-sub-move!
+-(gambit)hv-sub-move!/lambda
+-(gambit)hv-sub/lambda
+-(gambit)hv-swap!
+-(gambit)hv-type
+-(gambit)hv-within
+-(gambit)integer-length
+-(gambit)integer-nth-root
+-(gambit)join-timeout-exception-arguments
+-(gambit)join-timeout-exception-procedure
+-(gambit)join-timeout-exception?
+-(gambit)js-adapter/lambda 4/5 gambit-js.scm
+-(gambit)js-adapter/lambda 5/5 gambit-js.scm
+-(gambit)js-box-error
+-(gambit)js-box-failed
+-(gambit)js-code
+-(gambit)js-field
+-(gambit)js-file-details
+-(gambit)js-file-details/lambda 1/4 gambit-js.scm
+-(gambit)js-file-details/lambda 2/4 gambit-js.scm
+-(gambit)js-file-details/lambda 3/4 gambit-js.scm
+-(gambit)js-file-details/lambda 4/4 gambit-js.scm
+-(gambit)js-inline-expression
+-(gambit)js-message
+-(gambit)js-message/error-text
+-(gambit)js-process
+-(gambit)js-request/numbers
+-(gambit)js-send-request
+-(gambit)js-send-request/lambda 1/2 gambit-js.scm
+-(gambit)js-send-request/lambda 2/2 gambit-js.scm
+-(gambit)js-written
+-(gambit)leave!
+-(gambit)limit-of
+-(gambit)load
+-(gambit)lock!
+-(gambit)lock-later!
+-(gambit)lock-later!/enter
+-(gambit)lock-later!/give!
+-(gambit)lock-later!/lambda 1/3 threads.scm
+-(gambit)lock-later!/lambda 2/3 threads.scm
+-(gambit)lock-later!/lambda 3/3 threads.scm
+-(gambit)lock-slow!
+-(gambit)macro-character-port-output-width
+-(gambit)macro-character-port-output-width/lambda
+-(gambit)macro-readenv-filepos
+-(gambit)macro-readenv-filepos-set!
+-(gambit)macro-readenv-port
+-(gambit)macro-readenv-readtable
+-(gambit)macro-readenv-script-line-set!
+-(gambit)macro-thread-end-condvar
+-(gambit)make-elements
+-(gambit)make-gambit-exception
+-(gambit)member
+-(gambit)member:clause1
+-(gambit)member:clause2
+-(gambit)mutex-lock!
+-(gambit)mutex-lock!:clause1
+-(gambit)mutex-lock!:clause2
+-(gambit)mutex-name
+-(gambit)mutex-state
+-(gambit)mutex-unlock!
+-(gambit)mutex-unlock!:clause1
+-(gambit)mutex-unlock!:clause2
+-(gambit)mutex?
+-(gambit)n:##fxior:clause1
+-(gambit)n:##fxior:clause3
+-(gambit)n:##fxior:clause4
+-(gambit)needs-bars?
+-(gambit)next-decoded!
+-(gambit)next-decoded!/lambda
+-(gambit)next-of!
+-(gambit)no-such-file
+-(gambit)no-such-file-or-directory-exception-arguments
+-(gambit)no-such-file-or-directory-exception-procedure
+-(gambit)no-such-file-or-directory-exception?
+-(gambit)nonprocedure-operator-exception-arguments
+-(gambit)nonprocedure-operator-exception-operator
+-(gambit)nonprocedure-operator-exception?
+-(gambit)number
+-(gambit)number-vector-begins
+-(gambit)number-vector-bytes
+-(gambit)object->serial-number
+-(gambit)one-object/lambda
+-(gambit)os-exception-arguments
+-(gambit)os-exception-code
+-(gambit)os-exception-message
+-(gambit)os-exception-procedure
+-(gambit)os-exception?
+-(gambit)os:file-stat
+-(gambit)os:real-path
+-(gambit)out-of-range
+-(gambit)own-holder!
+-(gambit)path-directory
+-(gambit)path-extension
+-(gambit)path-normalize
+-(gambit)path-normalize/absolute
+-(gambit)path-normalize/real
+-(gambit)path-strip-directory
+-(gambit)peek-char:clause1
+-(gambit)peek-source
+-(gambit)peek-source/lambda 1/2 gambit-read.scm
+-(gambit)peek-source/lambda 2/2 gambit-read.scm
+-(gambit)plain-name
+-(gambit)port-instance-of?
+-(gambit)port-kind
+-(gambit)port-of
+-(gambit)process-times
+-(gambit)public-field
+-(gambit)put-labelled
+-(gambit)put-labelled/body
+-(gambit)put-labelled/labelled?
+-(gambit)put-labelled/walk
+-(gambit)put-structure
+-(gambit)put/lambda 1/5 gambit-io.scm
+-(gambit)put/lambda 2/5 gambit-io.scm
+-(gambit)put/lambda 3/5 gambit-io.scm
+-(gambit)put/lambda 4/5 gambit-io.scm
+-(gambit)put/lambda 5/5 gambit-io.scm
+-(gambit)put/put-list
+-(gambit)put/serial
+-(gambit)queue-of
+-(gambit)r7:expt
+-(gambit)range-exception-arg-id
+-(gambit)range-exception-arguments
+-(gambit)range-exception-procedure
+-(gambit)range-exception?
+-(gambit)read-bytevector
+-(gambit)read-bytevector!
+-(gambit)read-char:clause1
+-(gambit)read-line-from
+-(gambit)read-subu8vector
+-(gambit)read-text
+-(gambit)read-text/digits
+-(gambit)read-token
+-(gambit)read-token-by-character
+-(gambit)readenv-wrapper
+-(gambit)real-time
+-(gambit)s16vector-append
+-(gambit)s16vector-concatenate
+-(gambit)s16vector-copy
+-(gambit)s16vector-copy!
+-(gambit)s16vector-fill!
+-(gambit)s16vector-set
+-(gambit)s16vector-shrink!
+-(gambit)s16vector-swap!
+-(gambit)s32vector-append
+-(gambit)s32vector-concatenate
+-(gambit)s32vector-copy
+-(gambit)s32vector-copy!
+-(gambit)s32vector-fill!
+-(gambit)s32vector-set
+-(gambit)s32vector-shrink!
+-(gambit)s32vector-swap!
+-(gambit)s64vector-append
+-(gambit)s64vector-concatenate
+-(gambit)s64vector-copy
+-(gambit)s64vector-copy!
+-(gambit)s64vector-fill!
+-(gambit)s64vector-set
+-(gambit)s64vector-shrink!
+-(gambit)s64vector-swap!
+-(gambit)s8vector-append
+-(gambit)s8vector-concatenate
+-(gambit)s8vector-copy
+-(gambit)s8vector-copy!
+-(gambit)s8vector-fill!
+-(gambit)s8vector-set
+-(gambit)s8vector-shrink!
+-(gambit)s8vector-swap!
+-(gambit)same-graph?
+-(gambit)same-graph?/root
+-(gambit)same-graph?/same-fields?
+-(gambit)same-graph?/same?
+-(gambit)same-graph?/seen?
+-(gambit)same-numbers?
+-(gambit)send-to-process
+-(gambit)set-readenv-fold!
+-(gambit)set-thread-condvar!
+-(gambit)shared-object?
+-(gambit)shrink!
+-(gambit)single
+-(gambit)string-prefix-by/lambda
+-(gambit)string-suffix-by/lambda 1/3 gambit-more.scm
+-(gambit)string-suffix-by/lambda 2/3 gambit-more.scm
+-(gambit)string-suffix-by/lambda 3/3 gambit-more.scm
+-(gambit)string-swap!
+-(gambit)subf32vector
+-(gambit)subf32vector-fill!
+-(gambit)subf32vector-move!
+-(gambit)subf64vector
+-(gambit)subf64vector-fill!
+-(gambit)subf64vector-move!
+-(gambit)subs16vector
+-(gambit)subs16vector-fill!
+-(gambit)subs16vector-move!
+-(gambit)subs32vector
+-(gambit)subs32vector-fill!
+-(gambit)subs32vector-move!
+-(gambit)subs64vector
+-(gambit)subs64vector-fill!
+-(gambit)subs64vector-move!
+-(gambit)subs8vector
+-(gambit)subs8vector-fill!
+-(gambit)subs8vector-move!
+-(gambit)subu16vector
+-(gambit)subu16vector-fill!
+-(gambit)subu16vector-move!
+-(gambit)subu32vector
+-(gambit)subu32vector-fill!
+-(gambit)subu32vector-move!
+-(gambit)subu64vector
+-(gambit)subu64vector-fill!
+-(gambit)subu64vector-move!
+-(gambit)table->list
+-(gambit)table-by/lambda
+-(gambit)table-copy
+-(gambit)table-length
+-(gambit)table-options
+-(gambit)table-plain
+-(gambit)table-ref
+-(gambit)table-ref:clause2
+-(gambit)terminated-thread-exception-arguments
+-(gambit)terminated-thread-exception-procedure
+-(gambit)terminated-thread-exception?
+-(gambit)text-run!
+-(gambit)thread-condvar
+-(gambit)thread-group-name
+-(gambit)thread-leave
+-(gambit)thread-name
+-(gambit)thread-running
+-(gambit)thread-state-is/lambda
+-(gambit)time->seconds
+-(gambit)time-seconds
+-(gambit)translated
+-(gambit)type-exception-arg-id
+-(gambit)type-exception-arguments
+-(gambit)type-exception-procedure
+-(gambit)type-exception-type-id
+-(gambit)type-exception?
+-(gambit)type-text
+-(gambit)u16vector-append
+-(gambit)u16vector-concatenate
+-(gambit)u16vector-copy
+-(gambit)u16vector-copy!
+-(gambit)u16vector-fill!
+-(gambit)u16vector-set
+-(gambit)u16vector-shrink!
+-(gambit)u16vector-swap!
+-(gambit)u32vector-append
+-(gambit)u32vector-concatenate
+-(gambit)u32vector-copy
+-(gambit)u32vector-copy!
+-(gambit)u32vector-fill!
+-(gambit)u32vector-set
+-(gambit)u32vector-shrink!
+-(gambit)u32vector-swap!
+-(gambit)u64vector-append
+-(gambit)u64vector-concatenate
+-(gambit)u64vector-copy
+-(gambit)u64vector-copy!
+-(gambit)u64vector-fill!
+-(gambit)u64vector-set
+-(gambit)u64vector-shrink!
+-(gambit)u64vector-swap!
+-(gambit)u8vector-set
+-(gambit)u8vector-shrink!
+-(gambit)unbound-global-exception-variable
+-(gambit)unbound-global-exception?
+-(gambit)unbound-os-environment-variable-exception-arguments
+-(gambit)unbound-os-environment-variable-exception-procedure
+-(gambit)unbound-os-environment-variable-exception?
+-(gambit)uncaught-exception-arguments
+-(gambit)uncaught-exception-procedure
+-(gambit)uncaught-exception-reason
+-(gambit)uncaught-exception?
+-(gambit)uninterned-keyword?
+-(gambit)unlock-slow!
+-(gambit)until-of
+-(gambit)values
+-(gambit)values:clause1
+-(gambit)values:clause2
+-(gambit)values:clause3
+-(gambit)values:clause4
+-(gambit)vector-inc!
+-(gambit)vector-set
+-(gambit)void
+-(gambit)wait-in!
+-(gambit)wait-in!/enter
+-(gambit)wide-ref
+-(gambit)with-exception-catcher/lambda 2/2 gambit-kernel.scm
+-(gambit)with-returns
+-(gambit)word-run!
+-(gambit)wrapped
+-(gambit)write
+-(gambit)write-char
+-(gambit)write-char:clause1
+-(gambit)write-char:clause2
+-(gambit)write-name
+-(gambit)write-name/lambda
+-(gambit)write-subu8vector
+-(gambit)write-text
+-(gambit)write-text/part
+-(gambit)wrong-number-of-arguments-exception-arguments
+-(gambit)wrong-number-of-arguments-exception-procedure
+-(gambit)wrong-number-of-arguments-exception?
+-(gambit)wrong-one
+-(gambit)wrong-one/lambda
+-(srfi 1)car+cdr
+-(srfi 1)check-end
+-(srfi 1)drop
+-(srfi 1)partition
+-(srfi 1)split-at
+-(srfi 1)split-at!
+-(srfi 1)take
+-(srfi 151)bitwise-and
+-(srfi 151)bitwise-and:clause1
+-(srfi 151)bitwise-and:clause2
+-(srfi 151)bitwise-and:clause3
+-(srfi 151)bitwise-ior
+-(srfi 151)bitwise-ior:clause1
+-(srfi 151)bitwise-ior:clause2
+-(srfi 151)bitwise-ior:clause3
+-(srfi 160 f64)list->f64vector
+-(srfi 69)code-function
+-(srfi 69)code-function/lambda
+-(srfi 69)find-moved
+-(srfi 69)find-moving
+-(srfi 69)hash-by-identity
+-(srfi 69)hash-nodes
+-(srfi 69)hash-table->alist
+-(srfi 69)hash-table-copy
+-(srfi 69)hash-table-walk
+-(srfi 69)number-code
+-(srfi 69)renew-index!
+-(srfi 69)string-ci-code
+-(srfi 69)string-ci-hash
+-(srfi 69)string-hash
+-(srfi 69)wide-hash
+-any
+-append:clause1
+-assv
+-atan
+-car
+-cdr
+-channel-send!
+-close-output-port
+-condition->string
+-eqv?
+-error-frames
+-exact:+
+-exact:+:clause1
+-exact:+:clause2
+-exact:<=:clause2
+-exact:=
+-exact:=:clause1
+-exact:=:clause2
+-exact:=:clause3
+-exact:arithmetic-shift
+-exact:atan
+-exact:denominator
+-exact:exact-integer-sqrt
+-exact:exact?
+-exact:expt
+-exact:finite?
+-exact:floor-quotient
+-exact:floor-remainder
+-exact:inexact
+-exact:infinite?
+-exact:log
+-exact:max
+-exact:max:clause1
+-exact:max:clause2
+-exact:nan?
+-exact:number->string
+-exact:numerator
+-exact:remainder
+-exact:round
+-exact:sin
+-exact:sqrt
+-exact:truncate
+-exp
+-expt
+-expt/power
+-f64vector-set!
+-filter
+-flonum?
+-fold-left
+-for-each:clause3
+-identity-set!
+-list->string
+-log
+-main:&raw-table-count
+-main:Error:::init!
+-main:Error:::init!/lambda
+-main:Error:::init!::specialize
+-main:Error:::init!::specialize/lambda 1/2 error~0.scm
+-main:Error:::init!::specialize/lambda 2/2 error~0.scm
+-main:Error::display-exception
+-main:Error::display-exception/__tmp
+-main:Error::display-exception/lambda
+-main:Error::display-exception::specialize
+-main:Error::display-exception::specialize/__tmp
+-main:Error::display-exception::specialize/lambda 1/2 error~0.scm
+-main:Error::display-exception::specialize/lambda 2/2 error~0.scm
+-main:RuntimeException::display-exception
+-main:RuntimeException::display-exception::specialize
+-main:RuntimeException::display-exception::specialize/lambda
+-main:_%locked-hash-table::Table::template::clear!%_
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::clear!%_/lambda 3/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::copy%_
+-main:_%locked-hash-table::Table::template::copy%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::copy%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::copy%_/lambda 3/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::delete!%_
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::delete!%_/lambda 3/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::for-each%_
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::for-each%_/lambda 3/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::length%_
+-main:_%locked-hash-table::Table::template::length%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::length%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::length%_/lambda 3/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::new%_
+-main:_%locked-hash-table::Table::template::new%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::new%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::new%_/lambda 3/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::set!%_
+-main:_%locked-hash-table::Table::template::set!%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::set!%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::set!%_/lambda 3/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::update!%_
+-main:_%locked-hash-table::Table::template::update!%_/lambda 1/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::update!%_/lambda 2/3 hash~0.scm
+-main:_%locked-hash-table::Table::template::update!%_/lambda 3/3 hash~0.scm
+-main:____string-index/char
+-main:___class-instance-init!
+-main:___constructor-init!
+-main:__call-method
+-main:__cast-to
+-main:__class-instance-init!
+-main:__eq-table-set!
+-main:__eq-table-update!
+-main:__eqv-table-set!
+-main:__eqv-table-update!
+-main:__file-newer?
+-main:__find-library-module
+-main:__find-library-module/_%find-compiled-file%_
+-main:__foldl1
+-main:__gc-table-immediate
+-main:__immediate-table-set!
+-main:__immediate-table-update!
+-main:__interrupt-handler
+-main:__interrupt-handler/lambda
+-main:__load-module-from-file__%
+-main:__load-module-from-path__%
+-main:__load-module-from-path__%/__tmp 1/2 loader~0.scm
+-main:__load-module-from-path__%/__tmp 2/2 loader~0.scm
+-main:__load-module-from-path__%/lambda 1/1 error~0.scm
+-main:__load-module-from-path__%/lambda 1/3 gambit-control.scm
+-main:__load-module-from-path__%/lambda 2/3 gambit-control.scm
+-main:__load-module-from-path__%/lambda 3/3 gambit-control.scm
+-main:__locked-table-ref
+-main:__locked-table-ref/lambda 1/3 hash~0.scm
+-main:__locked-table-ref/lambda 2/3 hash~0.scm
+-main:__locked-table-ref/lambda 3/3 hash~0.scm
+-main:__make-atomic-promise/_%thunk%_
+-main:__make-atomic-promise/lambda 1/3 control~0.scm
+-main:__make-atomic-promise/lambda 2/3 control~0.scm
+-main:__make-atomic-promise/lambda 3/3 control~0.scm
+-main:__make-class-predicate/lambda 1/3 mop~0.scm
+-main:__make-class-predicate/lambda 2/3 mop~0.scm
+-main:__make-class-predicate/lambda 3/3 mop~0.scm
+-main:__make-instance
+-main:__metaclass-instance-init!
+-main:__mixin-find-method
+-main:__new-instance
+-main:__raise-contract-violation-error
+-main:__raise-contract-violation-error__%
+-main:__raw-table-update!
+-main:__read-sharp-bang
+-main:__read-sharp-template
+-main:__read-sharp-template/_%code->char%_
+-main:__read-sharp-template/_%digit%_
+-main:__read-sharp-template/_%fail%_
+-main:__read-sharp-template/_%read-datum%_
+-main:__read-sharp-template/_%read-escape%_
+-main:__read-sharp-template/_%read-hex%_
+-main:__read-sharp-template/_%read-hex-semicolon%_
+-main:__read-sharp-template/_%read-number%_
+-main:__read-sharp-template/_%read-parts%_
+-main:__read-sharp-template/_%text%_
+-main:__reload-module-from-file__%
+-main:__resolve-class-initializer
+-main:__specialize-class
+-main:__string-index__%
+-main:__string-split
+-main:__string-table-set!
+-main:__string-table-update!
+-main:__subclass?
+-main:__symbolic-table-update!
+-main:__with-catch/_%handler%_
+-main:__with-exception-handler/lambda
+-main:as-string__0
+-main:as-string__0/lambda
+-main:c4-linearize*__%/_%err%_ 1/2 c3~0.scm
+-main:c4-linearize*__%/_%err%_ 2/2 c3~0.scm
+-main:c4-linearize*__%/_%get-names%_
+-main:c4-linearize*__%/_%merge-suffix%_
+-main:c4-linearize*__%/_%super-suffix?%_
+-main:c4-linearize*__%/lambda 3/12 c3~0.scm
+-main:c4-linearize*__%/lambda 4/12 c3~0.scm
+-main:c4-linearize*__%/lambda 5/12 c3~0.scm
+-main:c4-linearize*__%/lambda 6/12 c3~0.scm
+-main:c4-linearize*__%/lambda 7/12 c3~0.scm
+-main:c4-linearize*__%/lambda 8/12 c3~0.scm
+-main:c4-linearize__%/lambda
+-main:call-method
+-main:cast
+-main:class-instance-init!
+-main:class-instance?
+-main:class-slot-offset
+-main:display-exception__%
+-main:eq-hash
+-main:eq-table-delete!
+-main:eq-table-ref
+-main:eq-table-set!
+-main:eq-table-update!
+-main:eqv-hash
+-main:eqv-hash/_%combine%_
+-main:eqv-hash/_%hash%_
+-main:eqv-table-delete!
+-main:eqv-table-ref
+-main:eqv-table-set!
+-main:eqv-table-update!
+-main:gambit-table-clear!
+-main:gambit-table-for-each
+-main:gambit-table-update!
+-main:gc-table-clear!
+-main:gc-table-copy
+-main:gc-table-copy/lambda
+-main:gc-table-delete!
+-main:gc-table-for-each
+-main:gc-table-length
+-main:gc-table-new
+-main:gc-table-new:clause1
+-main:gc-table-new:clause2
+-main:gc-table-new__%
+-main:gc-table-update!
+-main:gerbil-exception-handler-hook
+-main:gerbil-runtime-init!/lambda 1/2 init~0.scm
+-main:immediate-hash
+-main:immediate-table-delete!
+-main:immediate-table-ref
+-main:immediate-table-set!
+-main:immediate-table-update!
+-main:keyword-dispatch
+-main:load-module-from-file__%
+-main:load-scheme
+-main:load-scheme/__tmp
+-main:locked-table-ref
+-main:make-class-cached-slot-accessor/lambda
+-main:make-class-cached-slot-mutator/lambda
+-main:make-class-cached-slot-unchecked-accessor/lambda
+-main:make-class-cached-slot-unchecked-mutator/lambda
+-main:make-class-type-descriptor/_%put-all-new-slots!%_
+-main:make-eq-hash-table
+-main:make-eqv-hash-table
+-main:make-final-slot-accessor/lambda
+-main:make-final-slot-mutator/lambda
+-main:make-generic-hash-table:clause1
+-main:make-immediate-hash-table
+-main:make-instance
+-main:make-string-hash-table
+-main:make-struct-slot-accessor/lambda
+-main:make-struct-slot-mutator/lambda
+-main:make-struct-slot-unchecked-accessor/lambda
+-main:make-struct-slot-unchecked-mutator/lambda
+-main:make-struct-subclass-slot-accessor
+-main:make-struct-subclass-slot-accessor/lambda
+-main:make-struct-subclass-slot-mutator
+-main:make-struct-subclass-slot-mutator/lambda
+-main:make-symbol-hash-table
+-main:not-an-instance__%
+-main:object?
+-main:raise-cast-error
+-main:raw-table-clear!
+-main:raw-table-copy
+-main:raw-table-delete!
+-main:raw-table-for-each
+-main:raw-table-new
+-main:raw-table-new:clause1
+-main:raw-table-new:clause2
+-main:raw-table-new__%
+-main:raw-table-update!
+-main:reload-module-from-file__%
+-main:stack-overflow-exception?
+-main:string-hash
+-main:string-table-delete!
+-main:string-table-ref
+-main:string-table-set!
+-main:string-table-update!
+-main:symbolic-table-delete!
+-main:symbolic-table-update!
+-main:table-new
+-main:table-new:clause1
+-main:table-new:clause2
+-main:table-new__%
+-main:try-create-prototype
+-main:unchecked-slot-set!
+-main:wrap-runtime-exception
+-main:wrap-runtime-exception/lambda
+-make-%number-vector
+-make-identities
+-member
+-memv
+-number->string
+-procedure->string
+-procedure-name
+-r7:+
+-r7:+:clause1
+-r7:+:clause2
+-r7:+:clause3
+-r7:=
+-r7:=:clause1
+-r7:=:clause2
+-r7:=:clause3
+-r7:angle
+-r7:apply:clause2
+-r7:assv
+-r7:char-ci=?
+-r7:char-foldcase
+-r7:char-whitespace?
+-r7:char<=?
+-r7:char=?
+-r7:char>=?
+-r7:close-port
+-r7:denominator
+-r7:dynamic-wind
+-r7:equal?
+-r7:eqv?
+-r7:error
+-r7:error-object-message
+-r7:error-object?
+-r7:exact-integer-sqrt
+-r7:exit
+-r7:exp
+-r7:expt
+-r7:expt/power
+-r7:file-exists?
+-r7:floor/
+-r7:flush-output-port
+-r7:force
+-r7:imag-part
+-r7:inexact
+-r7:inexact?
+-r7:infinite?
+-r7:load
+-r7:log
+-r7:make-string
+-r7:max
+-r7:max:clause1
+-r7:max:clause2
+-r7:max:clause3
+-r7:member
+-r7:nan?
+-r7:number->string
+-r7:number->string:clause2
+-r7:number?
+-r7:numerator
+-r7:peek-char:clause2
+-r7:raise
+-r7:raise-continuable
+-r7:read-bytevector!
+-r7:read-char:clause2
+-r7:real-part
+-r7:string->number
+-r7:string-append
+-r7:string-append:clause3
+-r7:string-ci=?
+-r7:string-ci=?/fold
+-r7:string-copy:clause1
+-r7:string-for-each:clause1
+-r7:string-set!
+-r7:string=?
+-r7:string=?:clause1
+-r7:string=?:clause2
+-r7:truncate/
+-r7:uncaught
+-r7:uncaught/lambda 1/2 control.scm
+-r7:uncaught/lambda 2/2 control.scm
+-r7:values
+-r7:vector-copy
+-r7:vector-copy!
+-r7:vector-fill!
+-r7:with-exception-handler
+-r7:write-bytevector
+-r7:write-char:clause2
+-r7:write:clause2
+-raise
+-read-char
+-round
+-show-frames
+-show-threads
+-spawn/lambda
+-string->list
+-string-append*
+-string-join
+-string-search
+-thread-frames
+-try/lambda 2/3 errors.scm
+-try/lambda 3/3 errors.scm
+-vector-copy!
+-vector-set!
+-with-output-to-string
+-write-limited
+-write-string

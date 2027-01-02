@@ -51,6 +51,16 @@
       (cond ((stays-open? e) (set-global-open?! g #t))
             ((or (constant? e) (and (pair? e) (eq? (car e) 'global))) (set-global-sets! g (+ (global-sets g) 1)))))))
 
+;; A program that modules are loaded into, and such a module: whoever is loaded later may assign what is defined here, so no value
+;; of it may be in the code. Calls of its procedures look at the variable, and other variables count as assigned.
+(define shared-globals? #f)
+(define block-declared? #f)               ; (declare (block)) in the file: as Gambit, its own definitions are its own, unless it assigns them
+(define (share-global! item)
+  (when (eq? (car item) 'define)
+    (let ((g (global-info (cadr item))) (e (caddr item)))
+      (cond ((stays-open? e) (set-global-open?! g #t))
+            ((not (lambda-form? e)) (set-global-sets! g (+ (global-sets g) 1)))))))
+
 ;; A constant that may be duplicated: no identity to preserve, no space used.
 (define (small-constant? x)
   (and (constant? x)
@@ -172,6 +182,15 @@
 (define inline-limit 20)
 (define leaf-limit 40)                   ; for procedures that only compute
 (define specialize-limit 80)
+;; --small: a version of its own only for a call in what is run over and over, a procedure that calls itself.
+(define specialize-only-in-loops? #f)
+(define specialize-always '())           ; these are worth it outside of loops, too
+(define loop-nesting 0)                  ; how many procedures that call themselves we are inside of
+(define (simplifying-loop recursive? thunk)
+  (if recursive? (set! loop-nesting (+ loop-nesting 1)))
+  (let ((result (thunk)))
+    (if recursive? (set! loop-nesting (- loop-nesting 1)))
+    result))
 (define specialize-depth 0)              ; how many specialized calls we are inside of
 
 ;; During this pass (var-value v) is #f, or an atom to replace v by, or
@@ -249,7 +268,7 @@
 (define (simplify-procedures l)
   (let loop ((l l) (kept '()))
     (if (null? l) (reverse kept)
-        (let ((v (caar l)) (e (simplify (cadar l))))
+        (let* ((v (caar l)) (e (simplifying-loop (mentions? (cadar l) (list v)) (lambda () (simplify (cadar l))))))
           (if (and (only-called? v e) (small? e #f) (not (any (lambda (x) (mentions? x (list v))) (cons e (map cadr kept)))))
               (begin (set-var-value! v (cons 'copy e)) (loop (cdr l) kept))
               (begin (note-procedure! v e) (loop (cdr l) (cons (list v e) kept))))))))
@@ -302,7 +321,13 @@
               (else (loop (cdr l) (or calls-later? (calls? (cadar l))) (cons (car l) outside) body))))))
 
 (define (only-called? v e)               ; is it a procedure, and all that we do with it is to call it?
-  (and (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0) (eqv-fixnum? (var-refs v) (var-info v))))
+  (and (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0) (eqv-fixnum? (var-refs v) (var-info v))
+       (not (uninterrupted? e))))        ; inside of another, it would lose its declaration, or give it away
+(define (uninterrupted? e)               ; a procedure under (declare (not interrupts-enabled)): see declare.scm
+  (let ((body (list-ref e 4)))
+    (and (inlining? body)
+         (let ((rest (caddr body)))
+           (and (pair? rest) (eq? (car rest) 'begin) (equal? (cadr rest) '(prim %uninterrupted)))))))
 (define (single-call? v e)
   (and (only-called? v e) (= (var-refs v) 1)))
 (define (eqv-fixnum? a b) (and (fixnum? a) (= a b)))
@@ -540,12 +565,26 @@
 ;; inside of the caller is known, too: then the version calls that directly.
 (define (worth-specializing? e name args)
   (and (< specialize-depth 4)
+       (or (not specialize-only-in-loops?) (> loop-nesting 0) (memq name specialize-always)
+           (any (lambda (b) (and (small-argument? (cdr b)) (applied-in-loop? e (car b)))) (map cons (caddr e) args)))
        (or (not (list-ref e 3)) (equal? (last args) ''()))      ; (map f l), not (map f l m)
        (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
        (within? e specialize-limit (lambda (x) (self? x name)))))
 (define (known-procedure? x)
   (or (lambda-form? x) (and (record? x) (eq? (var-info x) 'procedure)) (and (pair? x) (eq? (car x) 'global) (known-global? (global-info (cadr x))))))
 
+;; --small has one kind of version outside of loops: of a procedure that calls in a loop of its own what it is given, if that is so
+;; small that it becomes part of the loop. Without these some loops with flonums ran three times as long.
+(define small-argument-limit 30)        ; measured: with 15 spectral-norm was as slow as without them
+(define (small-argument? x)
+  (define (small-value? e) (within-budget? e small-argument-limit (lambda (y) #f)))
+  (cond ((lambda-form? x) (small-value? x))
+        ((and (pair? x) (eq? (car x) 'global)) (and (known-global? (global-info (cadr x))) (small-value? (global-value (global-info (cadr x))))))
+        (else #f)))
+(define (applied-in-loop? e p)
+  (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'letrec)
+                              (core-any? (lambda (y) (and (pair? y) (eq? (car y) 'call) (or (eq? (cadr y) p) (memq p (cddr y))))) x)))
+             e))
 ;; Does e call its variable p, or give it to a global procedure that will?
 (define (applies? e p)
   (define seen '())                      ; ((variable . depth) ...): it was looked for from there on, in vain so far
@@ -617,9 +656,12 @@
               (if (and (pair? x) (eq? (car x) 'call) (self? (cadr x) name))
                   (cons 'call (cons loop (select (cddr x) params)))
                   x)))
+          (define (marked-as-before x)   ; the procedure around the loop has the same declarations
+            (if (uninterrupted? e) (list 'begin (cadr body) (list 'begin '(prim %uninterrupted) x)) x))
           (list 'lambda (cadr e) outer #f
-                (list 'letrec (list (list loop (list 'lambda shown varying #f (redirect body) (list-ref e 5))))
-                      (cons 'call (cons loop (select outer params))))
+                (marked-as-before
+                 (list 'letrec (list (list loop (list 'lambda shown varying #f (redirect body) (list-ref e 5))))
+                       (cons 'call (cons loop (select outer params)))))
                 (list-ref e 5))))))
 
 ;; A copy with fresh variables, without counts.
@@ -691,10 +733,17 @@
       (begin
         (set-global-state! g 'busy)
         (if (split? (global-value g)) (count! (global-value g))
-            (let ((e (simplify-top (global-value g))))
+            (let ((e (simplify-global-value g)))
               (set-global-value! g (if (and (lambda-form? e) (not (global-open? g))) (loopify (global-name g) e) e))))
         (set-global-state! g 'done))))
 
+;; What it is inside of does not count: it is simplified when it is first seen, wherever that is.
+(define (simplify-global-value g)
+  (let ((outer loop-nesting) (x (global-value g)))
+    (set! loop-nesting (if (core-any? (lambda (y) (self? y (global-name g))) x) 1 0))
+    (let ((result (simplify-top x)))
+      (set! loop-nesting outer)
+      result)))
 (define (simplify-top x)
   (count! x)
   (simplify x))
@@ -744,6 +793,7 @@
          (literals (literals-among program optional))
          (program (if (null? optional) program (without-unused program (remove (lambda (n) (memq n literals)) optional) roots)))
          (_ (if open-calls? (for-each keep-open! program)))
+         (_ (if (and shared-globals? (not block-declared?)) (for-each share-global! program)))
          (program (texts-together (without-literals (begin (find-early-reads! program) (map simplify-item program)) literals roots) texts))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.
@@ -800,9 +850,13 @@
     (for-each (lambda (n) (table-set! names n #t)) optional)
     (append-map (lambda (i)
                   (match i
-                    (('define name ('call ('global (? (lambda (f) (memq f '(utf8->text %read-literal))))) ('quote _))) (if (table-ref names name #f) (list name) '()))
+                    (('define name ('call ('global (? literal-code-function?)) . rest)) (if (table-ref names name #f) (list name) '()))
+                    (('define name ('quote #f)) (if (table-ref names name #f) (list name) '()))     ; a box of Gambit's, made at its first use
                     (_ '())))
                 program)))
+;; What the code of a literal calls to make it: src/r7rs-compile.scm.
+(define (literal-code-function? f)
+  (memq f '(utf8->text %read-literal %literal-text %literal-keyword %build-literal %literal-texts! %literal-keywords!)))
 (define (without-literals program literals roots)
   (if (null? literals) program
       (let ((unused (make-table)))
@@ -914,6 +968,7 @@
     (define (visit-value x)              ; what runs until x has its value, which is that of a definition
       (match x
         (('lambda . _) #f)
+        (('global name) (read! name))    ; another name of it: whoever mentions that one gets to it
         (('if test then other) (visit test) (visit-value then) (visit-value other))
         (((or 'let 'letrec) bindings body) (for-each (lambda (b) (visit (cadr b))) bindings) (visit-value body))
         (('begin . l) (for-each visit (list-head l (- (length l) 1))) (visit-value (last l)))

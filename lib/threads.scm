@@ -80,7 +80,7 @@
          (handlers (letrec ((failed (lambda (c) (%fail-thread c leave report)))) (list failed)))     ; a name for %without-threads
          (dynamic (cons (cons 'handlers handlers) (%dynamic))))
     (set-cdr! handlers handlers)        ; see %fail-thread
-    (if (pair? name) (begin (%register! parent) (%register! t)))
+    (if (and (pair? name) (car name)) (begin (%register! parent) (%register! t)))     ; with #f it would never be taken out again
     (letrec ((start (lambda ()          ; has a name for %without-threads
                       (%set-dynamic! dynamic)
                       (set-thread-pending! t #f) ; now it can handle interruptions
@@ -237,6 +237,10 @@
 ;; room to write to it; or until so many seconds have passed: then the result is #f.
 ;; Rarely, it is #t in vain: be prepared to wait again. For host code; ports do this
 ;; by themselves. Best called after an operation that does not wait has failed: if something is there already, this takes longer than to try.
+;; Before input and output, where there are threads, we wait for the file, so that the others run. Not while a procedure of ours runs for
+;; JavaScript (lib/js.scm), which cannot wait: then we try, and it is an error only if the file is not ready.
+(define %js-callbacks 0)
+(define (%js-may-suspend?) (and (%thread) (eq? %js-callbacks 0)))
 (define (wait-for-input fd . seconds) (%wait-for fd 0 (if (pair? seconds) (%from-now (car seconds)) #f)))
 (define (wait-for-output fd . seconds) (%wait-for fd 1 (if (pair? seconds) (%from-now (car seconds)) #f)))
 ;; write?: #f or #t; or 0 or 1, if that was just tried in vain.
@@ -290,10 +294,10 @@
   (let* ((x (thread-waits-for t)) (x (if (timed? x) (timed-what x) x)))
     (define (named what x) (string-append what (if (thread-name x) (%name->string (thread-name x)) "without a name")))
     (cond ((thread? x) (named "the end of thread " x))
-          ((mutex? x) (let ((owner (mutex-owner x))) (if (thread? owner) (named "a mutex held by thread " owner) "a mutex")))
+          ((or (mutex? x) (%other-mutex? x)) (let ((owner (%owner x))) (if (thread? owner) (named "a mutex held by thread " owner) "a mutex")))
           ((channel? x) "a channel")
           ((choice? x) "one of several channels")
-          ((waiting-room? x) "a notification")
+          ((or (waiting-room? x) (%other-room? x)) "a notification")
           ((fixnum? x) (string-append "file descriptor " (number->string x)))
           (else "some time to pass"))))
 
@@ -330,9 +334,17 @@
   state)        ; #f: free; a thread: locked by it; (thread . queue): and these wait
 
 (define (new-mutex) (make-mutex #f))
+;; The procedures whose names start with % take any record whose field 1 is such a state, or for a waiting room such a queue: a library may
+;; have locks of another shape. It says which they are, so that they can be interrupted while they wait: see `%wake-early!'.
+(define (%state m) (%record-word m 1))      ; a word, never a raw double; and not a field of a type that the compiler knows: raw fields stay possible
+(define (%other-mutex? x) #f)
+(define (%other-room? x) #f)
+(define (%adopt! mutex? room?) (set! %other-mutex? mutex?) (set! %other-room? room?))
 ;; Who holds it? What was locked before there were threads (#t) belongs to the main thread.
-(define (mutex-owner m)
-  (let* ((state (mutex-state m)) (owner (if (pair? state) (car state) state)))
+(define (mutex-owner m) (%holder (mutex-state m)))
+(define (%owner m) (%holder (%state m)))
+(define (%holder state)
+  (let ((owner (if (pair? state) (car state) state)))
     (if (eq? owner #t) (or %main-thread #t) owner)))
 (define (%mine? m) (eq? (mutex-owner m) (or (%thread) #t)))
 ;; For those who clean up after an error, and cannot know how far we had got.
@@ -341,7 +353,7 @@
 
 ;; Let `me' wait for m; what `enter' of %wait does. #f if m is free by now.
 (define (%enter-mutex! m me)
-  (let ((state (mutex-state m)))
+  (let ((state (%state m)))
     (cond ((or (not state) (eq? state 'abandoned)) #f)
           ((%record-word-cas! m 1 state (if (pair? state) (cons (car state) (%queue-add (cdr state) me)) (cons state (%queue-add %no-queue me))))
            (if %ranking ((%ranking-ref 1) m))
@@ -374,7 +386,7 @@
     (if (not (and state (not (pair? state)) (%record-word-cas! m 1 state #f)))     ; as a rule, nobody waits
         (if (not (%unlock! m)) (error "mutex-unlock!: not locked")))))
 (define (%unlock! m)                    ; #f if it is not locked
-  (let ((state (mutex-state m)))
+  (let ((state (%state m)))
     (cond ((not state) #f)
           ((pair? state) (or (%hand-over! m state #f) (%unlock! m)))
           ((%record-word-cas! m 1 state #f))
@@ -400,7 +412,7 @@
     (cond ((or (%ending? l) (eq? (thread-waiting t) #t)) #f)
           ((and (pair? l) (eq? (car l) m)) #t)
           ((%record-word-cas! self %self:owned l
-             (cons m (if (eq? t (%thread)) (filter (lambda (x) (and (not (eq? x m)) (eq? t (mutex-owner x)))) l) l)))
+             (cons m (if (eq? t (%thread)) (filter (lambda (x) (and (not (eq? x m)) (eq? t (%owner x)))) l) l)))
            (%in-order!)
            (not (eq? (thread-waiting t) #t)))    ; it ends just now: either it looks at the list after this, or we see it
           (else (%own! t m)))))
@@ -417,7 +429,7 @@
           (else (%abandon-all! t)))))
 (define (%ending? l) (or (eq? l #t) (and (pair? l) (eq? (car l) 'ending))))
 (define (%abandon! t m)                 ; if t owns it
-  (let ((state (mutex-state m)))
+  (let ((state (%state m)))
     (if (eq? t (if (pair? state) (car state) state))
         (or (if (pair? state) (%hand-over! m state #t) (%record-word-cas! m 1 state 'abandoned))
             (%abandon! t m)))))
@@ -479,23 +491,25 @@
     (%lock! m)
     (not late?)))
 
-(define (notify-one! room)
-  (let ((state (waiting-room-queue room)))
+(define (notify-one! room) (if (not (waiting-room? room)) (waiting-room-queue room)) (%notify-one! room))     ; that fails
+(define (%notify-one! room)
+  (let ((state (%state room)))
     (if (not (%queue-empty? state))
         (let ((q (%threads-ready state)))
           (%hold!)
           (if (%record-word-cas! room 1 state (%queue-rest q))
               (begin (%ready! (%queue-first q)) (%let-go!))
-              (begin (%let-go!) (notify-one! room)))))))
+              (begin (%let-go!) (%notify-one! room)))))))
 
-(define (notify-all! room)
-  (let ((state (waiting-room-queue room)))
+(define (notify-all! room) (if (not (waiting-room? room)) (waiting-room-queue room)) (%notify-all! room))
+(define (%notify-all! room)
+  (let ((state (%state room)))
     (%hold!)
     (if (%record-word-cas! room 1 state %no-queue)
         (begin (for-each %ready! (car state))
                (for-each %ready! (reverse (cdr state)))
                (%let-go!))
-        (begin (%let-go!) (notify-all! room)))))
+        (begin (%let-go!) (%notify-all! room)))))
 
 ;;; ---------------------------------------------------------------- Channels
 

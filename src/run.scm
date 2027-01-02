@@ -16,10 +16,22 @@
 ;; defines is hidden from others, except for its description, `struct module'.
 ;; -O3 is for the program and its modules only. With a library compiled so, executables are a third larger instead of 4%, for little more
 ;; speed (docs/PERFORMANCE.md, "Other options for GCC"). -ftrack-macro-expansion=0: for the tables of a large program, 1.9 GB instead of 3.2.
+;; -fseparate-named-sections (clang): a table of its own for each, so that the linker drops what is not used (vm.h, IN_TABLE).
 (define (compiler-command) (command-with (setting "CC" "gcc") (setting "OPT" "-O3") (setting "CFLAGS" "")))
 (define (command-with cc opt cflags)
   (string-append cc " -std=gnu23 " opt " " cflags (if (string-search cflags "-fsanitize") "" " -DFRAMES_FOR_GDB")
-                 " -w -ftrack-macro-expansion=0 -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
+                 " -w" (known-option cc "-ftrack-macro-expansion=0") (known-option cc "-fseparate-named-sections") " -fno-math-errno -fPIC -fno-plt -fvisibility=hidden"
+                 ;; not for a native module: only `vm' is initial-exec there (runtime/c/vm.h), the rest keeps the default model
+                 (if native-module? "" " -ftls-model=initial-exec") " -DFOR_MODULE"))
+;; An option of GCC that another compiler may not have: " option" if this one knows it, else "". Asked once for each.
+(define known-options '())
+(define (known-option cc option)
+  (let* ((name (string-append cc " -Werror " option))
+         (known (assoc name known-options)))
+    (if known (cdr known)
+        (let ((answer (if (= 0 (%run-command (string-append name " -E -x c /dev/null >/dev/null 2>&1"))) (string-append " " option) "")))
+          (set! known-options (cons (cons name answer) known-options))
+          answer))))
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
 (define (include-option) (string-append " -I " (quoted (runtime-directory)) " "))
 
@@ -107,11 +119,13 @@
                     (load-shared (string-append directory "module.so"))))))
     (set! loaded-units (append (map unit-version units) loaded-units))
     result))
+(define (relative-relocations)             ; as bin/tower has it
+  (if (file-exists? (string-append library-directory "../build/no-relr")) "" " -Wl,-z,pack-relative-relocs"))
 (define (shared-object program units directory name shell kept)       ; name.c, name.o and name.so; for the rest see compile-object
   (define file (string-append directory name))
   (define (so-from source)
-    (string-append (compiler-command) " -shared -Wl,-z,pack-relative-relocs " (quoted (string-append file source)) (object-files (map unit-path units))
-                   " -o " (quoted (string-append file ".so")) (link-options units)))
+    (string-append (compiler-command) " -shared" (relative-relocations) " " (quoted (string-append file source)) (object-files (map unit-path units))
+                   " -o " (quoted (string-append file ".so")) (link-options units) (if native-module? (string-append " " (setting "LDFLAGS" "") " -lm") "")))
   (write-c program (string-append file ".c") (map unit-name units))
   (if count-tests?
       (set! native-code-hash
@@ -129,6 +143,18 @@
 (define (load-shared file)
   (let ((result (%load-module file)))
     (if (symbol? result) (error "cannot load native code:" result) result)))
+
+;; The shared object of a module for a program built --with-modules (--loadable-module).
+(define (write-loadable-module program output)
+  (with-temporary-directory
+   (lambda (directory)
+     (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (begin (need-c-compiler!) (error "cannot compile the module"))))
+     (if native-object?
+         (begin (write-c program (string-append directory "module.c") object-name)
+                (compile-object directory "module" shell #f))
+         (shared-object program '() directory "module" shell #f))
+     ;; over an older file of this name only when whole, and as a new file: a process may have loaded that one
+     (shell "cp " (quoted (string-append directory (if native-object? "module.o" "module.so"))) " " (quoted (string-append output ".new")) " && mv " (quoted (string-append output ".new")) " " (quoted output)))))
 
 ;; ---- Compiled modules ---------------------------------------------------------------------------------
 
@@ -168,7 +194,7 @@
   (define (installed word)
     (if (string-index word #\/) (time-of word)
         (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
-  (map installed (string-split (setting "CC" "gcc") #\space)))
+  (list (read-file (string-append library-directory "../build/version")) (cons compiler-language (append (if always-safe? (list (quote safe)) (list)) (if no-eval? (list (quote no-eval)) (list)) names-to-keep (if short-backtraces? (list (quote short-backtraces)) (list)) (if small-code? (list (quote small)) (list)))) (if generational? 'generational 'copying) (map installed (string-split (setting "CC" "gcc") #\space))))
 (define (made-from sources object)
   (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))
@@ -455,13 +481,13 @@
       (link-kept (car l) (map (lambda (m) (path-from (directory-of path) (car m))) (cdr l))))
     (set! main-directory (directory-of path))
     (set! for-executable? #t)
-    (let ((l (and (not spec-explain?) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
+    (let ((l (and (not spec-explain?) (null? module-objects) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
       (if l (link-cached l)
           (let ((program (begin (if (not spec-explain?) (compile-modules-ahead! path)) (compile path compile-program report))) (units (used-units)))
             (define (make directory file shell) (main-object shell program units (exact?) directory file (parts-directory path ".main")))
             (if spec-explain?            ; what is there says nothing about modules; the C compiler has nothing to do for this
                 (for-each (lambda (u) (if (not (compiled? (unit-path u) '() "--explain")) (exit 65))) units))
-            (if (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell)))))
+            (if (and (null? module-objects) (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell))))))
                 (link-kept (exact?) (map unit-path units))
                 (or-exit report (lambda () (make-executable shell program units (exact?) (car arguments) (parts-directory path ".main"))))))))))
 
@@ -486,10 +512,12 @@
   (shell (library-archive exact?) "cp \"$library.leaves\" " (quoted leaves))
   (set! library-functions (car (read-from-string (read-file leaves))))
   (shell "rm " (quoted leaves))
-  (write-c program (string-append directory file ".c") (map unit-name units))
+  (write-c program (string-append directory file ".c") (append (map unit-name units) object-names))
   (compile-object directory file shell kept #t))
 (define (link-executable shell object exact? modules options output)
-  (shell (library-archive exact?) (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
+  (shell (library-archive exact?) (compiler-command) " " (quoted object) (object-files modules)
+         (string-append* (map (lambda (o) (string-append " " (quoted o))) module-objects))
+         (if wasm-with-modules? " -Wl,--whole-archive \"$library\" -Wl,--no-whole-archive" " \"$library\"") " $LINK" options
          " -lpthread -lm -o " (quoted output) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted output)))
 (define (make-executable shell program units exact? output kept)
   (with-temporary-directory

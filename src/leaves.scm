@@ -283,6 +283,7 @@
              (if (and (or (not x) (flonum-var? x)) (returns-double? leaf-signatures f)) (set-var-info! r #t))
              (if loop? (set! left-in-loops left) (set! left-to-repeat left))
              (set! leaf-fallbacks (cons f leaf-fallbacks))
+             (if loop? (set! loop-fallbacks (cons f loop-fallbacks)))
              (set! leaf-joins (cons j leaf-joins))
              (list 'join j (if x (list x) '()) rest
                    (list 'let r (cons (if (or (leaf-facts-effect? leaf) (leaf-facts-loops? leaf)) '%leaf! '%leaf) (cons (cadr f) (append (cddr f) args)))
@@ -291,6 +292,7 @@
                                (cons 'goto (cons j (if x (list r) '()))))))))))
     (else t)))
 (define leaf-fallbacks '())              ; what the calls made when a leaf has stopped call, in this procedure: found by identity
+(define loop-fallbacks '())              ; those of leaf-fallbacks that are in a loop
 (define leaf-joins '())                  ; and the labels where both ways meet
 (define (leaf-fallback? f) (and (memq f leaf-fallbacks) #t))
 ;; Such a call that is made only for an error, an interrupt or slow arithmetic: the leaf has no other way to stop.

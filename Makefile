@@ -3,14 +3,30 @@
 # make check      prove it, and run the tests for every day; make check-long: all others
 # make bench      measure against C, write bench/RESULTS.md
 # make fresh      forget the last good compiler: the seed makes the first one, which takes longer
+# make install    copy the compiler into PREFIX (/usr/local): PREFIX/bin/tower, tower-r7rs, and PREFIX/lib/tower
 # make clean
 #
 # The bootstrap: our interpreter written in C (seed/) runs the compiler, from source, on itself. That gives stage1.c. A native compiler, made from
 # such C, compiles the compiler again, giving stage2.c, which must be the same. docs/COMPILE-TIME.md, "The development loop", has a picture.
 
 CC      = gcc
-CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
+# An option of GCC that another compiler may not have: only if this one knows it
+known   = $(shell $(CC) -Werror $(1) -E -x c /dev/null >/dev/null 2>&1 && echo $(1))
+CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter $(call known,-Wno-maybe-musttail-local-addr)
+# Segments jump to each other with `musttail': say so at once if the compiler has none
+ifneq ($(shell printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | $(CC) -std=gnu23 -Werror -S -x c - -o /dev/null >/dev/null 2>&1 && echo yes),yes)
+$(error $(CC) cannot compile Tower: it needs GCC 15, clang 18 or Apple clang 21 or later)
+endif
+# clang works from 18 on; without these (before 20) executables are three times as large and calls slower
+ifneq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
+ifeq ($(call known,-fseparate-named-sections),)
+$(warning $(CC) builds Tower, but clang 20 or later is recommended: older ones make executables three times as large)
+endif
+endif
 unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
+# Tests and compilers write a lot, and /tmp is often memory.
+export TMPDIR ?= $(CURDIR)/build/tmp
+$(shell mkdir -p "$(TMPDIR)")
 RUNTIME = heap control scheduler poll module system files inspect host r7rs replay
 
 COMPILER = $(filter-out src/r7rs% src/scopes.scm src/patterns.scm src/phases.scm, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
@@ -66,7 +82,7 @@ build/tower-r7rs: build/r7rs.c build/runtime.a bin/tower
 build/version: build/stage2.c $(R7RS) lib/regexp.scm $(wildcard runtime/c/*)
 	cat build/stage2.c $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 	@# for people: the version, and the commit, with + if there are changes that are not in it
-	@{ cat VERSION; git rev-parse --short HEAD 2>/dev/null && { git diff-index --quiet HEAD -- || echo +; }; } | \
+	@{ cat VERSION; [ -e .git ] && git rev-parse --short HEAD 2>/dev/null && { git diff-index --quiet HEAD -- || echo +; }; } | \
 	    awk 'NR == 1 { s = $$0 } NR == 2 { s = s " " $$0 } NR == 3 { s = s $$0 } END { print s }' > build/about
 
 # The libraries that executables are linked with, for the core language and for Scheme, so that the first of them does not have to
@@ -107,6 +123,22 @@ fresh:
 	rm -rf build/good build/stage2.c build/r7rs.c
 	$(MAKE) prove
 
+# The installed copy is laid out as the source tree is, so that bin/tower and the compiler find their parts from where they are: the
+# whole prefix can be moved. PREFIX/bin has two small scripts for that. Installing over an older copy replaces its files. What needs
+# this Makefile is not installed: recording and replaying, and the compilers for the generational collector.
+PREFIX ?= /usr/local
+TOWERDIR ?= $(PREFIX)/lib/tower
+install: all
+	mkdir -p "$(DESTDIR)$(PREFIX)/bin" $(patsubst %,"$(DESTDIR)$(TOWERDIR)/%",bin build lib runtime src)
+	cp -p bin/tower "$(DESTDIR)$(TOWERDIR)/bin"
+	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a "$(DESTDIR)$(TOWERDIR)/build"
+	cp -R lib/. "$(DESTDIR)$(TOWERDIR)/lib"
+	cp -R runtime/c runtime/wasm runtime/js "$(DESTDIR)$(TOWERDIR)/runtime"
+	# lib/ includes some of the compiler's files: eval and the front end
+	cp src/*.scm src/cfg.html "$(DESTDIR)$(TOWERDIR)/src"
+	cp COPYRIGHT LICENSE-* VERSION "$(DESTDIR)$(TOWERDIR)"
+	tools/install-commands "$(DESTDIR)$(PREFIX)/bin" "$$(realpath -m --relative-to="$(PREFIX)/bin" "$(TOWERDIR)")"
+
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
 # Two of them may do so at the same time: so each works on files of its own.
 define make-replay
@@ -128,6 +160,9 @@ define make-archive
 endef
 build/runtime.a: $(RUNTIME:%=build/%.o)
 	$(make-archive)
+	@# The GNU ld of some systems, as binutils 2.42 on ARM64, does not pack relative relocations, and says so at every link: then we do not ask for it
+	@if LC_ALL=C $(CC) -Wl,-z,pack-relative-relocs -shared -x c /dev/null -o build/relr.so 2>&1 | grep -q 'pack-relative-relocs ignored'; \
+	    then : >build/no-relr; else rm -f build/no-relr; fi; rm -f build/relr.so
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
@@ -165,7 +200,7 @@ build:
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
 CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm check-extensions check-targets
-MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-stand-in
+MORE = check-install check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-stand-in
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler debug modules numbers generational smp targets
@@ -212,6 +247,9 @@ check-long: $(LONG) build/proved
 check-library: all             # the library's own tests, compiled
 	@tests/part lib all
 
+check-install: all             # make install from a copy of the sources; the installed compiler after its prefix has been moved
+	@tests/part install all
+
 check-programs: all            # the benchmark programs give the same results as in C
 	bench/run.py --check --timeout 600 -i c-O2,tower-c
 	bench/control/run.py --check
@@ -225,7 +263,7 @@ check-seed: build/seed
 # check-debug: backtraces, descriptions of values, the REPL
 
 check-stand-in: all             # what takes the place of Gambit for Gerbil, by itself: no Gerbil is needed
-	tests/gerbil/stand-in.sh
+	tests/gerbil/same/same.py
 
 check-cfg: all                  # control-flow graphs, as DOT and as a page
 	@tests/part cfg all
@@ -308,7 +346,34 @@ check-gsc: all
 check-gerbil: all
 	@tests/part gerbil all
 
+# Our stand-in for Gambit answers some 4400 questions as Gambit does, whose answers are kept, except for the differences in tests/gerbil/same/known.txt. Half a minute.
+check-gambit-same: all
+	tests/gerbil/same/same.py
+
+# Tower's --gambit reads and treats special objects and lambda lists as Gambit does: tests/gambit-mode/run.py, the questions in its .scm files. Several seconds.
+check-gambit-mode: all
+	tests/gambit-mode/run.py
+	@if command -v node >/dev/null; then tests/gambit-mode/run.py --wasm; else echo "Gambit mode in WebAssembly: not tested, there is no node"; fi
+
+# The compiler as WebAssembly, many programs in one process (runtime/wasm/compiler.mjs): the same files as from the native one. Minutes, 3 GB.
+check-compiler-wasm: all
+	@if command -v node >/dev/null; then bin/tower --wasm --core --strict src/r7rs-main.scm -o build/compiler.wasm && node tests/wasm/compiler.mjs build/compiler.wasm; \
+	else echo "The compiler in WebAssembly: not tested, there is no node"; fi
+
+# No procedure of our stand-in for Gambit crashes or hangs with wrong arguments: a million calls, but for what tests/gerbil/wrong/wrong.py names. Some minutes.
+check-gambit-wrong: all
+	tests/gerbil/wrong/wrong.py
+
+# What Gerbil counts on when TOWER_CORES lets its threads run on several processors: tests/gerbil/smp/smp.py. Under a minute.
+check-gambit-smp: all
+	tests/gerbil/smp/smp.py
+
+# The list of what is cold in a Gerbil program for WebAssembly (tests/gerbil/cold-runtime.txt), anew. GERBIL=directory of its sources.
+gerbil-cold-list: all
+	tests/gerbil/cold-list.sh
+
 # Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
+# STD=1: its library, too; TESTS=1: and the tests of the library; ENGINE=node: all this in WebAssembly as well. An hour then.
 check-gerbil-bootstrap: all
 	tests/gerbil/bootstrap.sh
 
@@ -329,4 +394,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gerbil-bootstrap fuzz bench reproduce clean
+.PHONY: all install install generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gambit-mode check-gambit-wrong check-gambit-smp check-gerbil-bootstrap fuzz bench reproduce clean

@@ -110,6 +110,7 @@ struct processor {
     word untouched;             /* see CHECK_SPACE */
     const char *must_test;      /* see RARE_FRAME */
 #endif
+    word urgent;                /* as `reserve`, but only for what cannot wait: see QUIET_SPACE_FOR */
 };
 
 
@@ -142,7 +143,7 @@ word rt_dynamic_binding(word key);
 /* The processor we run on. An OS thread is a processor, so this is a variable
 ** of the thread: on x86-64, reached through %fs in a single instruction. */
 #if defined(FOR_MODULE) && !defined(FOR_EXECUTABLE)
-extern _Thread_local struct processor vm;
+extern _Thread_local struct processor vm __attribute__((tls_model("initial-exec")));    /* the program's own thread variable, known when a module is loaded */
 #else                           /* in the same executable: its offset is a constant, and no register is needed for it */
 extern _Thread_local struct processor vm __attribute__((tls_model("local-exec")));
 #endif
@@ -161,7 +162,9 @@ extern _Thread_local struct processor vm __attribute__((tls_model("local-exec"))
 #endif
 
 typedef CONVENTION word (*segment)(REGISTERS);
-#define DECLARE(name)   CONVENTION word name(REGISTERS)
+/* By a type, so that GCC need not make the parameters of each: a large program declares 90,000, in its part with the data 0.4 GB. */
+typedef CONVENTION word segment_type(REGISTERS);
+#define DECLARE(name)   extern segment_type name
 #define SEGMENT(name)   PIECE_CODE CONVENTION word name(REGISTERS)
 
 /* The library is divided into pieces: below. Its C defines DIVIDED, and PIECE to be the number of the present one. */
@@ -199,6 +202,31 @@ typedef CONVENTION word (*segment)(REGISTERS);
 #endif
 
 #define GOTO  __attribute__((musttail)) return
+/* Functions d_... call each other with `musttail' in tail position. clang takes it only between functions with the same parameters,
+** so with it each has as many words as any may have (direct-args in src/direct.scm), and calls pass zeros for the rest. */
+#ifdef __clang__
+# define DIRECT_PAD1  , word unused1_
+# define DIRECT_PAD2  DIRECT_PAD1, word unused2_
+# define DIRECT_PAD3  DIRECT_PAD2, word unused3_
+# define DIRECT_PAD4  DIRECT_PAD3, word unused4_
+# define DIRECT_PAD5  DIRECT_PAD4, word unused5_
+# define DIRECT_FILL1 , 0
+# define DIRECT_FILL2 , 0, 0
+# define DIRECT_FILL3 , 0, 0, 0
+# define DIRECT_FILL4 , 0, 0, 0, 0
+# define DIRECT_FILL5 , 0, 0, 0, 0, 0
+#else
+# define DIRECT_PAD1
+# define DIRECT_PAD2
+# define DIRECT_PAD3
+# define DIRECT_PAD4
+# define DIRECT_PAD5
+# define DIRECT_FILL1
+# define DIRECT_FILL2
+# define DIRECT_FILL3
+# define DIRECT_FILL4
+# define DIRECT_FILL5
+#endif
 
 /* Jump to a segment with n arguments in registers. S is what to put in `self`: a closure, or UNUSED. The arguments are
 ** evaluated first: one that is a FLO may move hp, and C does not say in which order the arguments of a call are read. */
@@ -337,8 +365,30 @@ _Noreturn void space_error(const char *segment);
 /* Another thread may change it. For gcc, any operation __atomic may change all of memory, and it would not see that a frame is already in place: FRAME_AGAIN. */
 #ifndef __SANITIZE_THREAD__
 # define RESERVE_NOW   (*(volatile word *)&vm.reserve)
+# define URGENT_NOW    (*(volatile word *)&vm.urgent)
 #else
 # define RESERVE_NOW   __atomic_load_n(&vm.reserve, __ATOMIC_RELAXED)
+# define URGENT_NOW    __atomic_load_n(&vm.urgent, __ATOMIC_RELAXED)
+#endif
+
+/*
+** The same tests in code under (declare (not interrupts-enabled)), which no other thread gets into (src/declare.scm). They look at
+** `urgent`, which is made huge only if the heap must be collected: not when the time slice is over, a signal has come or somebody has
+** asked the thread to do something. So they fail for space alone, and what waits is done at the next test of other code, as `reserve`
+** stays huge until then. Under -DREPLAY and -DEXPLORE they are the usual ones.
+*/
+#if !defined(REPLAY) && !defined(EXPLORE)
+# define QUIET_ENOUGH(words)  LIKELY((sword)SPACE_LEFT >= (sword)(URGENT_NOW + (words) * sizeof(word)))
+# ifdef CHECK_HEAP
+#  define QUIET_SPACE_FOR(words) \
+    (vm.must_test = NULL, QUIET_ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
+# else
+#  define QUIET_SPACE_FOR(words)  QUIET_ENOUGH(words)
+# endif
+# define NO_COLLECT    LIKELY(URGENT_NOW == RESERVE_BYTES)
+#else
+# define QUIET_SPACE_FOR(words)  SPACE_FOR(words)
+# define NO_COLLECT              NO_INTERRUPT
 #endif
 
 /* Rounds of a counted loop without tests, before others may run: src/counted.scm. `a`, which is below `limit`, grows by `step`. */
@@ -385,8 +435,12 @@ _Noreturn void space_error(const char *segment);
 ** goto. The compiler calls them LABEL_POLL when asked to (--replay-build).
 */
 #if defined(REPLAY) && !defined(TESTS_DO_NOT_COUNT)
-# define COUNTED() \
+# ifdef __x86_64__
+#  define COUNTED() \
     __extension__({ int out_; __asm__("subq $1, %0" : "+m"(vm.fuel), "=@ccs"(out_)); LIKELY(!out_); })
+# else
+#  define COUNTED()  LIKELY(__atomic_sub_fetch(&vm.fuel, 1, __ATOMIC_RELAXED) >= 0)   /* one step, for signals */
+# endif
 # undef  SPACE_FOR
 # define SPACE_FOR(words)   ((vm.enough = SPACE_LEFT_FOR(words)) && COUNTED())
 # undef  NO_INTERRUPT
@@ -460,6 +514,48 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 extern word rt_no_frame[NO_FRAME + RESERVE];
 #define FIRST(...)  FIRST_(__VA_ARGS__ __VA_OPT__(,) , , , , , , )
 #define FIRST_(a, b, c, d, e, f, g, ...)  a b c d e f g
+
+/* The tests in quiet code: see QUIET_SPACE_FOR. */
+#if !defined(REPLAY) && !defined(EXPLORE)
+DECLARE(rt_retry_quiet);
+DECLARE(rt_retry_return_quiet);
+# define QUIET_POLL_MORE(name, n, words, ...)  QUIET_POLL_IF(name, n, words, 0, __VA_ARGS__)
+# define QUIET_POLL_POPPED(name, n, words, k, ...)  QUIET_POLL_IF(name, n, words, k, __VA_ARGS__)
+# define QUIET_POLL_IF(name, n, words, k, ...)                            \
+    do {                                                                  \
+        if (!QUIET_SPACE_FOR(words)) {                                    \
+            FIRST(__VA_ARGS__)                                            \
+            sp -= (k);                                                    \
+            vm.retry_segment = (word)(uintptr_t)(name);                   \
+            vm.retry_count = (n) | (word)(words) << 16;                   \
+            FORWARD(rt_retry_quiet);                                      \
+        }                                                                 \
+    } while (0)
+# define QUIET_POLL_RETURN_POPPED(words, k, ...)                          \
+    do {                                                                  \
+        if (!QUIET_SPACE_FOR(words)) {                                    \
+            FIRST(__VA_ARGS__)                                            \
+            sp -= (k);                                                    \
+            vm.retry_count = (word)(words) << 16;                         \
+            FORWARD(rt_retry_return_quiet);                               \
+        }                                                                 \
+    } while (0)
+# define QUIET_POLL_INTERRUPT_RETURN(k)                                   \
+    do {                                                                  \
+        if (!NO_COLLECT) {                                                \
+            sp -= (k);                                                    \
+            vm.retry_count = 0;                                           \
+            FORWARD(rt_retry_return_quiet);                               \
+        }                                                                 \
+    } while (0)
+#else
+# define QUIET_POLL_MORE              POLL_MORE
+# define QUIET_POLL_POPPED            POLL_POPPED
+# define QUIET_POLL_RETURN_POPPED     POLL_RETURN_POPPED
+# define QUIET_POLL_INTERRUPT_RETURN  POLL_INTERRUPT_RETURN
+#endif
+#define QUIET_POLL(name, n, ...)  QUIET_POLL_MORE(name, n, 0, __VA_ARGS__)
+#define QUIET_POLL_RETURN(words)  QUIET_POLL_RETURN_POPPED(words, 0)
 
 /* Or when it needs no test, as it takes at most `words`, and pops as many. */
 #define UNTESTED_RETURN(words)  CHECK_SPACE_FOR(words)
@@ -1026,15 +1122,27 @@ typedef double __attribute__((may_alias)) any_double;
 #endif
 #define DOUBLE_AT(p)        (*(any_double *)(uintptr_t)SEEN(p))
 #define BYTE_AT_ADDRESS(p)  (*(unsigned char *)(uintptr_t)SEEN(p))
+typedef float __attribute__((may_alias)) any_float;
+#define FLOAT_AT(p)         (*(any_float *)(uintptr_t)SEEN(p))
 
 
 /* ---- What the generated file provides ---------------------------------------------------------- */
+
+/*
+** STATIC_CELLS: the C of a program for Gambit whose data is not in assembler. Its words are initialized without casts, as `cell`s; else
+** they are words. Both are the same in memory. See `static-cells?' in src/backend-c.scm.
+*/
+typedef union cell { word w; const char *p; } cell;
 
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
     __attribute__((packed, aligned(8))) segment code;      /* or gcc aligns it as it aligns functions, to 16 */
     word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
+};
+struct code_row {                        /* the same, as it is written with STATIC_CELLS */
+    __attribute__((packed, aligned(8))) segment code;
+    union cell info, saved;
 };
 
 /*
@@ -1047,11 +1155,40 @@ struct code_info {
 #else
 # define FIXED  const
 #endif
+#ifdef STATIC_CELLS
+#define PIECE_DATA(n)                                                     \
+    extern cell data##n[];         /* pairs and vectors from the program: it can change them, so all of them */ \
+    extern cell symbols##n[];      /* only the values, the global variables */ \
+    extern cell names##n[];        /* strings and numbers: nothing */    \
+    extern FIXED cell info##n[];   /* descriptions of procedures, closures: nothing, as nobody can change them */ \
+    BYTES(data, n); BYTES(symbols, n); BYTES(names, n); BYTES(info, n)
+
+/*
+** A word of the static data, as it is initialized. An address is written as one of bytes, without a cast, and a constant
+** without one too: with casts, GCC needed 2.3 KB of memory for each word of a large program's data, and now 0.7.
+** BYTES(data, 0) comes before the first of them: the names a##_B are the same arrays, as bytes. The tags are 1 and 2.
+*/
+#define BYTES(a, n)      extern const char a##n##_B[] __asm__(#a #n)
+#define D_PAIR(n, i)     {.p = &data##n##_B[8 * (i) + 1]}
+#define D_OBJECT(n, i)   {.p = &data##n##_B[8 * (i) + 2]}
+#define D_SYMBOL(n, i)   {.p = &symbols##n##_B[8 * (i) + 2]}
+#define D_NAME(n, i)     {.p = &names##n##_B[8 * (i) + 2]}
+#define D_IPAIR(n, i)    {.p = &info##n##_B[8 * (i) + 1]}
+#define D_INFO(n, i)     {.p = &info##n##_B[8 * (i) + 2]}
+#define D_FALSE          {0x05u}
+#define D_TRUE           {0x15u}
+#define D_NIL            {0x25u}
+#define D_VOID           {0x35u}
+#define D_EOFVAL         {0x45u}
+#define D_UNBOUND        {0x55u}
+#define D_CLAUSES        {0x75u}
+#else
 #define PIECE_DATA(n)                                                     \
     extern word data##n[];         /* pairs and vectors from the program: it can change them, so all of them */ \
     extern word symbols##n[];      /* only the values, the global variables */ \
     extern word names##n[];        /* strings and numbers: nothing */    \
     extern FIXED word info##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
+#endif
 
 /* Pointers to them */
 #define PAIR(n, i)       ((word)(uintptr_t)&data##n[i] + TAG_PAIR)
@@ -1072,6 +1209,22 @@ struct code_info {
 #else
 # define IN_TABLE(name, n)  __attribute__((aligned(8), section(name)))
 #endif
+#ifdef STATIC_CELLS
+#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) cell symbols##n[]
+#define NAMES(n)         cell names##n[]
+#define INFO(n)          FIXED cell info##n[]
+#ifdef FOR_MODULE                   /* module.c knows where they are */
+# define DATA(n)         cell data##n[]
+# define SYMBOLS(n)      cell symbols##n[]
+# define ROWS(n)         const struct code_row rows##n[]
+#else
+# define DATA(n)         IN_TABLE("tower_data", n) cell data##n[]
+# define SYMBOLS(n)      IN_TABLE("tower_symbols", n) cell symbols##n[]
+# define ROWS(n)         REFER_TO(".Lrows" #n); \
+    static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_row rows##n[] __asm__(".Lrows" #n)
+#endif
+#else
+#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols##n[]
 #define NAMES(n)         word names##n[]
 #define INFO(n)          FIXED word info##n[]
 #ifdef FOR_MODULE                   /* module.c knows where they are */
@@ -1084,6 +1237,8 @@ struct code_info {
 # define ROWS(n)         REFER_TO(".Lrows" #n); \
     static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
+#endif
+
 struct binding { word symbol, value; };
 _Static_assert(sizeof(struct code_info) == 3 * sizeof(word) && sizeof(struct binding) == 2 * sizeof(word), "as ROWS_ASM and BINDINGS_ASM have them");
 #define BINDINGS(n)      REFER_TO(".Lbindings" #n);                        \
@@ -1156,10 +1311,18 @@ struct module {
     int *first_host_export, host_exports;
     struct module *next;
 };
+#ifdef STATIC_CELLS
+#define MODULE(name, ...)                                                 \
+    __attribute__((visibility("default"))) struct module name = {         \
+        &data0->w, sizeof data0 / sizeof data0[0], (word *)symbols0, sizeof symbols0 / sizeof symbols0[0] - 1, \
+        (word *)info0, sizeof info0 / sizeof info0[0], (word *)symbols, sizeof symbols / sizeof symbols[0] - 1, \
+        (const struct code_info *)rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
+#else
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
         data0, sizeof data0 / sizeof data0[0], symbols0, sizeof symbols0 / sizeof symbols0[0] - 1, info0, sizeof info0 / sizeof info0[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
         rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
+#endif
 
 /* A program and the modules it uses, in the order in which they run. The name says for which collector they are: module.c looks for it, and
 ** other names of modules end in _generational (src/backend-c.scm), so that the linker refuses to mix them. */

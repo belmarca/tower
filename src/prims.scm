@@ -27,6 +27,8 @@
     (fixnum? 1 bool test pure) (flonum? 1 bool test pure)
     (char? 1 bool test pure) (symbol? 1 bool test pure)
     (string? 1 bool test pure) (vector? 1 bool test pure)
+    (%special? 1 bool test pure)         ; an object that is only itself, for each number: see lib/output.scm
+    (%special 1 any pure) (%special-number 1 fix pure)
     (procedure? 1 bool test pure) (record? 1 bool test pure)
 
     ;; Generic arithmetic
@@ -58,6 +60,7 @@
     (%sum-fits? 2 bool test pure) (%difference-fits? 2 bool test pure) (%product-fits? 2 bool test pure)
     (%fx-sum-fits? 2 bool test pure) (%fx-difference-fits? 2 bool test pure) (%fx-product-fits? 2 bool test pure)
     (%index? 2 bool test pure)
+    (%vector-index? 2 bool test pure) (%bytes-index? 2 bool test pure)     ; of the right kind, and an index inside: any operands
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)
@@ -104,7 +107,7 @@
     (%dynamic 0 any fails) (%set-dynamic! 1 none) (%dynamic-binding 1 any fails)     ; the innermost pair with this key in (%dynamic), or #f
     (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
     (%line 1 none)                       ; the call that follows is here: see src/expand.scm
-    (%unchecked 0 none) (%inlining 1 none)       ; marks: see src/declare.scm
+    (%unchecked 0 none) (%inlining 1 none) (%uninterrupted 0 none)       ; marks: see src/declare.scm
     (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test)
     (%record-word-cas! 4 bool test)      ; the same for the library, which knows that it is a record of a type of its own
     (%hold! 0 none) (%let-go! 0 none)        ; no interruptions between these: HOLD in runtime/c/vm.h
@@ -113,13 +116,14 @@
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures
   '((make-vector 2) (make-f64vector 2) (%make-record 2) (make-string 2) (substring 3) (%string-append 2) (%short-subtext 3) (%short-append 3) (%make-digits 1) (%new-digits 1)
-    (string->symbol 1) (%substring->symbol 3) (make-symbol 1) (apply 2) (call/cc 1) (%call/cc-or 2) (%exit-to 2) (%call-at 2)
-    (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
+    (string->symbol 1) (%interned-symbol 1) (%substring->symbol 3) (make-symbol 1) (apply 2) (call/cc 1) (%call/cc-or 2) (%exit-to 2) (%call-at 2)
+    (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%gambit-heartbeat! 1) (%gambit-beat 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
     (%read 4) (%write 4) (%open 2) (%close 1) (%error-text 1) (%exit 1) (%clock 0) (%deadline 1) (%passed? 1) (%any-of 1) (%terminal? 1) (%edit-terminal 2)
     (%stack-frame 2) (%closure-parts 1)
     (%load-module 1) (%run-command 1) (%temporary-directory 1) (%remove-directory 1) (command-line 0) (%on-signal 2) (%replay 3)
-    (%change-files 3) (%file-status 2) (%open-directory 1) (%next-entry 1) (%real-path 1) ; for lib/files.scm
+    (%change-files 3) (%file-status 3) (%set-file-times 3) (%open-directory 1) (%next-entry 1) (%real-path 1) ; for lib/files.scm
     (%start-program 2) (%wait-for-program 1)
+    (%javascript 2)                     ; for the host of WebAssembly: docs/HOST.md
     (%rank! 1)                          ; for lib/priorities.scm
     (%ready? 1) (%wall-clock 0) (%gc-count 0) (%usage 1))) ; for lib/r7rs/
 

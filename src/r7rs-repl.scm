@@ -27,7 +27,7 @@
 
 ;; ---- Read, evaluate, print --------------------------------------------------------------------
 
-(define (typed-into port) (make-reader port (lambda (pair line) (identity-set! source-places pair (cons "typed" line))) #f '()))
+(define (typed-into port) (make-reader port (lambda (pair line) (identity-set! source-places pair (cons "typed" line))) #f '() #f))
 (define typed-forms                      ; its port is also that of (current-input-port)
   (typed-into stdin))
 (set! input-changed (lambda () (set! typed-forms (typed-into repl-input))))
@@ -60,9 +60,9 @@
 (set! note-library-file (lambda (name path) (if (ours?) (set! library-files (cons (cons name path) library-files)))))
 (set! read-source-file
   (let ((read read-source-file))
-    (lambda (path fold?)
+    (lambda (path fold? . gambit)
       (if (ours?) (set! files-read (cons (cons source-file (cons path (hash-of path))) files-read)))
-      (read path fold?))))
+      (apply read path fold? gambit))))
 
 (set! help-of-language
   (lambda (text)

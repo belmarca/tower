@@ -82,6 +82,7 @@ enum { everything = 1 };
 static size_t blocks_top;                                   /* no block beyond was ever used */
 static size_t first_free;                                   /* no free block before this one */
 
+#define STATIC_ROUNDS   4                                   /* ... and not before this many times the static data: see collect */
 #define MINIMUM_BLOCKS  4                                   /* for each processor, never collect more often than every... */
 #define USUAL_BLOCKS    16                                  /* and hardly ever more often than every...: see `space` */
 
@@ -1323,10 +1324,14 @@ static void collect(struct processor *P, int nobody_helps)
 
 static int running, stop;
 
-/* Who wants something of P writes down what, then sets its reserve to HUGE; and P resets it, then looks what there is to do. An exchange, and not
-** just a store: so whoever takes back the sign of another one also sees what that one wrote before, on processors that do not keep
-** the order of stores by themselves (ARM), and nothing is forgotten. */
-static void set_reserve(struct processor *P, word n) { (void)__atomic_exchange_n(&P->reserve, n, __ATOMIC_ACQ_REL); }
+/* For space: quiet code notices, too. Who wants something of P writes down what, then sets its reserve to HUGE; and P resets it, then looks what
+** there is to do. An exchange, and not just a store: so whoever takes back the sign of another one also sees what that one wrote before, on
+** processors that do not keep the order of stores by themselves (ARM), and nothing is forgotten. */
+static void set_reserve(struct processor *P, word n)
+{
+    (void)__atomic_exchange_n(&P->reserve, n, __ATOMIC_ACQ_REL);
+    (void)__atomic_exchange_n(&P->urgent, n, __ATOMIC_ACQ_REL);
+}
 
 /* Call with heap_lock. Until the end of the collection, if there is one, help. */
 static void wait_while_stopped(void)
@@ -1559,4 +1564,4 @@ size_t heap_bytes(void) { return blocks_used * BLOCK_BYTES; }
 void keep_objects_in_place(void) { blocks_limit += ((size_t)1 << 30) / BLOCK_BYTES; }
 #endif
 
-void interrupt(struct processor *P) { set_reserve(P, HUGE_RESERVE); }
+void interrupt(struct processor *P) { (void)__atomic_exchange_n(&P->reserve, HUGE_RESERVE, __ATOMIC_ACQ_REL); }

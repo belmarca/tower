@@ -195,6 +195,37 @@ with `,compile`: *what was compiled together may keep using the old one*, becaus
 `shapes.scm` do. Other modules use the new one, unless it was so small that it was inlined there. The REPL says so. For
 your own definitions, `,compile` again brings all up to date, and `,compile area` that one and those compiled before that call it; for modules, change the file and use it again.
 
+## Modules loaded into a program that runs
+
+For R7RS and `--gambit` programs: a module is compiled by itself into a shared object, and a program that runs links it in. Neither needs the
+other's source. (The same in WebAssembly: [SIDE-MODULES.md](SIDE-MODULES.md).)
+
+    $ tower --with-modules main.scm -o main           # modules can be loaded into it
+    $ tower --loadable-module part.scm -o part.so     # against Tower's library alone; part.scm may import libraries
+    $ tower --native-abi                              # the hash both carry
+
+In the program, `(load "part.so")` of `(gambit)`, or `%import-modules` of `(tower core)` with a list of paths. A shared object is known by
+its first bytes, and is never read as Scheme. `--gambit`, `--cc-option X` and `--ld-option Y` go with both commands; further `.c` and `.o`
+files after the source are linked in. (`--base main.scm` is accepted and makes no difference: a module fits any program.)
+
+**What is shared.** Global variables, by name: the module reads, assigns and defines those of the program and of other modules. So in a
+program built `--with-modules`, and in a module, no value of an own variable is put into the code, and calls of own procedures look at the
+variable; in an ordinary program they do not. Libraries of both (record types, macros, variables) are one: the program has all of its own.
+
+**What is checked**, before the module changes anything:
+
+- The hash: compiler, runtime and Tower's library, C compiler and machine, collector. Both must be equal. It is read from the file before
+  it is opened.
+- What the module relied on: that the program has each of its libraries, with the same source; that the program assigns no variable of a
+  library that may be in the module's code; and that they define no name both.
+
+A module that is refused, or lacks a shared library of C, leaves the program as it was, and can be loaded later: the file corrected, or the
+library installed. An error of its top level is raised as itself; what it did until then stays. Two threads that ask for a module run it
+once. Nothing is unloaded.
+
+Limits: ELF only. A module that assigns a variable of a *library* does not change what the program and other modules have compiled in.
+`(declare (block))` is not looked at: a program with modules loses its direct calls all the same.
+
 ## What it costs
 
 **Building.** CPU time, the minimum of 2 interleaved builds (Ryzen 6850U, gcc 16, `-O2`, much other work on the machine), before and

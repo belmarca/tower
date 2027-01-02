@@ -442,11 +442,13 @@
 ;; stays in a register. In each procedure, not more than so many operations are copied.
 (define split-limit 400)
 (define split-budget 0)
+(define split-only-in-loops? #f)         ; --small
+(define split-loop-depth 0)
 (define (worth-splitting? params after body)
   (define (index? t)                     ; is a parameter used as one? Then it is no flonum.
     (let* ((s (case (car t) ((let) (caddr t)) ((do if) (cadr t)) (else #f))) (e (and (pair? s) (table-ref checked-operations (car s) #f))))
       (and e (not (every-pair? (lambda (a wanted) (not (and (memq wanted '(fix divisor)) (memq a params)))) (cdr s) (car e))))))
-  (and (> split-budget 0) (pair? params) (<= (tail-size after) split-budget)
+  (and (> split-budget 0) (or (not split-only-in-loops?) (> split-loop-depth 0)) (pair? params) (<= (tail-size after) split-budget)
        (unusual-path? body)
        (not (some-part? index? after))))
 (define (unusual-path? body)
@@ -620,7 +622,8 @@
        ((_ j params after body)
         (let* ((split? (worth-splitting? params after body)) (narrower (and (not split?) (narrower-join t))))
           (if narrower (specialize-types narrower) (specialize-join t split?))))))
-    ((loop) (specialize-loop (promise-before-loop t)))
+    ((loop) (set! split-loop-depth (+ split-loop-depth 1))
+            (let ((loop (specialize-loop (promise-before-loop t)))) (set! split-loop-depth (- split-loop-depth 1)) loop))
     (else t)))
 (define (specialize-loop t)
   (if (eq? (car t) 'let) (specialize-types t)
